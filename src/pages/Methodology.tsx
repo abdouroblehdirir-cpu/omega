@@ -5,11 +5,17 @@ const FORMULAS: Record<string, string> = {
   dc_long: 'log λh = μ + γ + αh + δa  ·  w = 0.5^(days/420)',
   dc_mid: 'log λh = μ + γ + αh + δa  ·  w = 0.5^(days/150)',
   dc_short: 'log λh = μ + γ + αh + δa  ·  w = 0.5^(days/60)',
+  dc_vlong: 'log λh = μ + γ + αh + δa  ·  w = 0.5^(days/800)',
+  dc_reg: 'log λh = μ + γ + αh + δa  ·  w = 0.5^(days/150), ridge = 4.0',
   venue: 'λh = ḡh · (HAh/ḡh)^0.9 · (ADa/ḡh)^0.9',
   elo: 'λh = ḡh · exp(0.34 · (Rh + 65 − Ra)/400)',
+  elo_plain: 'λh = ḡh · exp(0.30 · (Rh + 60 − Ra)/400), K = 20, no margin bonus',
   form: 'w = 0.5^(days/45), last 200 days  ·  λ = ḡ · att^0.9 · def^0.9',
   xg: 'λh = 1.07 · ½(xGatt,h + xGdef,a), w = 0.5^(days/90)',
+  xg_long: 'xG attack/defence, w = 0.5^(days/300), shrink = 8',
+  xg_venue: 'xG home/away split · λh = ḡh · (HAh/ḡh)^0.9 · (ADa/ḡh)^0.9',
   negbin: 'P(k) = C(k+r−1,k)·(r/(r+λ))^r·(λ/(r+λ))^k, r = 7',
+  negbin_tail: 'Same negative binomial with r = 4 on 420-day Dixon-Coles means',
   baseline: 'λh = ḡh, λa = ḡa  ·  w = 0.5^(days/365)',
   davidson: 'P(h) = sh/(sh+sa+ν√(sh·sa)), P(d) = ν√(sh·sa)/(…)',
 }
@@ -31,7 +37,7 @@ export default function Methodology({ data }: { data: any }) {
           <div className="hero-meta">
             <span className="chip gold"><i className="dot" /> {bi('Edition', 'Édition')} {meta.snapshot_date}</span>
             <span className="chip">Ω SHA-256 {(meta.data_sha256 || '').slice(0, 16)}…</span>
-            <span className="chip">{bi('10 models', '10 modèles')}</span>
+            <span className="chip">{meta.models} {bi('models', 'modèles')}</span>
             <span className="chip">{bi('No LLM calls', 'Aucun appel LLM')}</span>
           </div>
         </div>
@@ -43,8 +49,8 @@ export default function Methodology({ data }: { data: any }) {
             <div className="flow-step">
               <div className="n">01 / {bi('FETCH', 'COLLECTE')}</div>
               <h3>{bi('Public sources', 'Sources publiques')}</h3>
-              <p>{bi('Three free, keyless sources. Downloads are cached and re-fetched on every daily build.', 'Trois sources gratuites, sans clé. Les téléchargements sont mis en cache et rafraîchis à chaque build quotidien.')}</p>
-              <div className="big">3<small>{bi('sources', 'sources')}</small></div>
+              <p>{bi('Four free, keyless sources: football-data.co.uk (38 competitions), openfootball, the LiveScore daily feed and four RSS news feeds. Downloads are refreshed on every automated build.', 'Quatre sources gratuites, sans clé : football-data.co.uk (38 compétitions), openfootball, le flux quotidien LiveScore et quatre flux RSS d’actualité. Les téléchargements sont rafraîchis à chaque build automatique.')}</p>
+              <div className="big">4<small>{bi('sources', 'sources')}</small></div>
             </div>
             <div className="flow-step">
               <div className="n">02 / {bi('CLEAN', 'NETTOYAGE')}</div>
@@ -55,8 +61,8 @@ export default function Methodology({ data }: { data: any }) {
             <div className="flow-step">
               <div className="n">03 / {bi('MODEL', 'MODÉLISATION')}</div>
               <h3>{bi('Self-calibrating ensemble', 'Ensemble auto-calibré')}</h3>
-              <p>{bi('Ten models scored on every match. Weights and temperature updated after full time, never before kickoff.', 'Dix modèles notés à chaque match. Poids et température mis à jour après le coup de sifflet, jamais avant.')}</p>
-              <div className="big">10<small>{bi('quantitative models', 'modèles quantitatifs')}</small></div>
+              <p>{bi('Sixteen models scored on every match. Weights and temperature updated after full time, never before kickoff.', 'Seize modèles notés à chaque match. Poids et température mis à jour après le coup de sifflet, jamais avant.')}</p>
+              <div className="big">{meta.models}<small>{bi('quantitative models', 'modèles quantitatifs')}</small></div>
             </div>
             <div className="flow-step">
               <div className="n">04 / {bi('VERIFY', 'VÉRIFICATION')}</div>
@@ -99,7 +105,7 @@ export default function Methodology({ data }: { data: any }) {
           <div className="section-head" style={{ marginTop: 54 }}>
             <div>
               <span className="label">{bi('Models', 'Modèles')} · 01</span>
-              <h2 style={{ marginTop: 14 }}>{bi('Ten models, each', 'Dix modèles, chacun')}<br /><em className="italic gold">{bi('individually scored.', 'noté individuellement.')}</em></h2>
+              <h2 style={{ marginTop: 14 }}>{`${meta.models} ${bi('models, each', 'modèles, chacun')}`}<br /><em className="italic gold">{bi('individually scored.', 'noté individuellement.')}</em></h2>
             </div>
             <p style={{ maxWidth: 460, color: 'var(--muted)', fontSize: 15 }}>{bi(
               'The ensemble is a weighted average of full scoreline matrices. Every market — 1X2, double chance, totals, team goals, BTTS, halves, correct scores — is derived from the same matrix, so the numbers cannot contradict each other.',
@@ -144,7 +150,7 @@ export default function Methodology({ data }: { data: any }) {
           <div className="two-col">
             <div className="card">
               <h3 style={{ fontFamily: 'var(--serif)', fontWeight: 360, fontSize: '1.4rem', marginBottom: 12 }}>{bi('Ensemble weights', 'Poids de l’ensemble')}</h3>
-              <div className="formula" style={{ whiteSpace: 'normal', marginBottom: 12 }}>wₘ ∝ exp(−η · EMA(ℓₘ)), η = 16, EMA decay 0.997, burn-in 120 matches</div>
+              <div className="formula" style={{ whiteSpace: 'normal', marginBottom: 12 }}>wₘ ∝ exp(−η · EMA(ℓₘ)), η = 16, EMA decay 0.995, burn-in 300 matches</div>
               <p style={{ fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.75 }}>{bi(
                 'After each settled match, every model receives a composite log-loss: 50% 1X2, 30% over/under 2.5, 20% BTTS. An exponential moving average tracks recent skill, and weights are recomputed from it before the next match. A model that goes cold loses influence; a model that reads the current season well gains it.',
                 'Après chaque match réglé, chaque modèle reçoit une perte logarithmique composite : 50 % 1X2, 30 % plus/moins 2,5, 20 % BTTS. Une moyenne mobile exponentielle suit la compétence récente, et les poids sont recalculés avant le match suivant. Un modèle qui refroidit perd de l’influence ; un modèle qui lit bien la saison en cours en gagne.'
@@ -185,15 +191,16 @@ export default function Methodology({ data }: { data: any }) {
           </div>
           <div className="limits">
             <div className="limit"><span className="x">✗</span><span><b>{bi('No 20 frontier AI models.', 'Pas 20 modèles d’IA de pointe.')}</b> {bi('OMEGA makes zero LLM API calls. There is no “AI consensus layer”. No frontier model was available free of charge, and simulating one would be fake. The intelligence here is quantitative and reproducible.', 'OMEGA n’appelle aucune API de LLM. Il n’y a pas de « couche de consensus IA ». Aucun modèle de pointe n’était disponible gratuitement, et en simuler un serait faux. L’intelligence ici est quantitative et reproductible.')}</span></div>
-            <div className="limit"><span className="x">✗</span><span><b>{bi('No 100 models.', 'Pas 100 modèles.')}</b> {bi('Ten distinct, documented quantitative models, each scored individually. Not one model renamed a hundred times.', 'Dix modèles quantitatifs distincts et documentés, notés individuellement. Pas un modèle renommé cent fois.')}</span></div>
+            <div className="limit"><span className="x">✗</span><span><b>{bi('No 100 models.', 'Pas 100 modèles.')}</b> {bi('Sixteen distinct, documented quantitative models, each scored individually. Not one model renamed a hundred times.', 'Seize modèles quantitatifs distincts et documentés, notés individuellement. Pas un modèle renommé cent fois.')}</span></div>
             <div className="limit"><span className="x">✗</span><span><b>{bi('No guaranteed hit rate.', 'Aucun taux de réussite garanti.')}</b> {bi('Every probability is an estimate. A 90% pick loses one time in ten. Nobody can promise “true-best” outcomes in football.', 'Chaque probabilité est une estimation. Un pari à 90 % échoue une fois sur dix. Personne ne peut promettre des résultats « certains » au football.')}</span></div>
             <div className="limit"><span className="x">✗</span><span><b>{bi('No live odds for fixtures.', 'Pas de cotes en direct pour les matchs.')}</b> {bi('“Value” is only tested in the backtest, against real closing odds. Upcoming fixtures show model probabilities and baseline edge, not a bookmaker price.', 'La « value » n’est testée que dans le backtest, face à de vraies cotes de clôture. Les matchs à venir montrent les probabilités du modèle et l’écart à la moyenne, pas une cote bookmaker.')}</span></div>
-            <div className="limit"><span className="x">✗</span><span><b>{bi('Not every league on Earth.', 'Pas toutes les ligues du monde.')}</b> {bi('Eight European leagues with reliable free data for goals, corners, cards and xG. No minor leagues outside that set yet.', 'Huit ligues européennes avec des données gratuites fiables pour les buts, corners, cartons et xG. Pas encore de ligues mineures hors de cet ensemble.')}</span></div>
+            <div className="limit"><span className="x">✗</span><span><b>{bi('Not every league on Earth.', 'Pas toutes les ligues du monde.')}</b> {bi('Every competition with reliable free historical data is modelled: 38 competitions in 27 countries. Every other match in the global daily feed is still listed with live scores and results, but has no model probability.', 'Chaque compétition disposant de données historiques gratuites fiables est modélisée : 38 compétitions dans 27 pays. Tous les autres matchs du flux quotidien mondial restent listés avec scores et résultats en direct, mais sans probabilité du modèle.')}</span></div>
             <div className="limit"><span className="x">✗</span><span><b>{bi('No half-time corner or card markets.', 'Pas de marchés corners ou cartons en mi-temps.')}</b> {bi('The free sources do not publish half-time corner or card totals, so those markets are not modelled rather than invented.', 'Les sources gratuites ne publient pas les totaux de corners ou cartons à la mi-temps ; ces marchés ne sont donc pas modélisés plutôt qu’inventés.')}</span></div>
             <div className="limit"><span className="x">✗</span><span><b>{bi('No injuries, lineups or weather.', 'Pas de blessures, compositions ou météo.')}</b> {bi('Those signals are not in the dataset. A surprise lineup can move a true probability by several points.', 'Ces signaux ne figurent pas dans le jeu de données. Une composition surprise peut déplacer une vraie probabilité de plusieurs points.')}</span></div>
             <div className="limit"><span className="x">✗</span><span><b>{bi('No betting facilitation.', 'Aucune incitation aux paris.')}</b> {bi('No bookmaker links, no ads, no accounts. 18+. Gamble only what you can afford to lose.', 'Aucun lien bookmaker, aucune publicité, aucun compte. 18+. Ne jouez que ce que vous pouvez perdre.')}</span></div>
-            <div className="limit"><span className="v">✓</span><span><b>{bi('Real data, real dates.', 'De vraies données, de vraies dates.')}</b> {bi('4 seasons, 8 leagues, 4,140 walk-forward matches, 399 verified kickoffs, 76,678 candidate selections evaluated.', '4 saisons, 8 ligues, 4 140 matchs évalués en glissant, 399 coups d’envoi vérifiés, 76 678 sélections candidates évaluées.')}</span></div>
-            <div className="limit"><span className="v">✓</span><span><b>{bi('Reproducible & public.', 'Reproductible et public.')}</b> {bi('The data hash, the pipeline and the daily GitHub Actions workflow are public. Re-run it yourself and compare.', 'L’empreinte des données, le pipeline et le workflow quotidien GitHub Actions sont publics. Relancez-le et comparez.')}</span></div>
+            <div className="limit"><span className="v">✓</span><span><b>{bi('Real data, real dates.', 'De vraies données, de vraies dates.')}</b> {bi(`4 seasons, ${meta.leagues.length} competitions, ${s.matches.toLocaleString('en-US')} walk-forward matches, ${s.candidates.toLocaleString('en-US')} candidate selections evaluated, refreshed every 30 minutes.`, `4 saisons, ${meta.leagues.length} compétitions, ${s.matches.toLocaleString('fr-FR')} matchs évalués en glissant, ${s.candidates.toLocaleString('fr-FR')} sélections candidates évaluées, rafraîchi toutes les 30 minutes.`)}</span></div>
+            <div className="limit"><span className="x">✗</span><span><b>{bi('No in-play model.', 'Pas de modèle en direct.')}</b> {bi('Team probabilities are pre-match estimates. The live board shows the current minute and score from the LiveScore feed (it can lag by a few minutes) and does not recompute probabilities for the running score.', 'Les probabilités d’équipe sont des estimations pré-match. Le tableau live affiche la minute et le score actuels du flux LiveScore (quelques minutes de retard possibles) et ne recalcule pas les probabilités selon le score en cours.')}</span></div>
+            <div className="limit"><span className="v">✓</span><span><b>{bi('Reproducible & public.', 'Reproductible et public.')}</b> {bi('The data hash, the pipeline and the GitHub Actions workflow (scheduled every 30 minutes) are public. Re-run it yourself and compare.', 'L’empreinte des données, le pipeline et le workflow GitHub Actions (planifié toutes les 30 minutes) sont publics. Relancez-le et comparez.')}</span></div>
           </div>
         </Reveal>
 
@@ -204,8 +211,8 @@ export default function Methodology({ data }: { data: any }) {
               <span className="mono">Ω SHA-256 {(meta.data_sha256 || '').slice(0, 20)}…</span>
             </div>
             <p className="card-sub">{bi(
-              'The full pipeline is in the public repository. The scheduled workflow refreshes sources, rebuilds the backtest and releases a new dataset every day.',
-              'Le pipeline complet est dans le dépôt public. Le workflow planifié rafraîchit les sources, relance le backtest et publie un nouveau jeu de données chaque jour.'
+              'The full pipeline is in the public repository. The scheduled workflow refreshes sources, rebuilds the backtest and releases a new dataset every 30 minutes.',
+              'Le pipeline complet est dans le dépôt public. Le workflow planifié rafraîchit les sources, relance le backtest et publie un nouveau jeu de données toutes les 30 minutes.'
             )}</p>
             <div className="checklist">
               <div className="check"><i>01</i><span><b>{bi('Fetch & build data', 'Collecter et construire les données')}</b><br /><span className="hash">python3 scripts/build_data.py</span></span></div>
