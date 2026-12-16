@@ -35,7 +35,7 @@ export default function About({ data }: { data: any }) {
 
         <Reveal delay={100}>
           <div className="about-facts">
-            <div className="about-fact"><div className="v">{data.fixtures.length.toLocaleString('en-US')}</div><div className="k">{bi('Upcoming fixtures modelled with full markets', 'Matchs à venir modélisés avec tous les marchés')}</div></div>
+            <div className="about-fact"><div className="v">{data.meta.predicted_count.toLocaleString('en-US')}</div><div className="k">{bi('Listed matches with model probabilities', 'Matchs listés avec probabilités du modèle')}</div></div>
             <div className="about-fact"><div className="v">{s.matches.toLocaleString('en-US')}</div><div className="k">{bi('Walk-forward matches in the public backtest', 'Matchs évalués en glissant dans le backtest public')}</div></div>
             <div className="about-fact"><div className="v">{data.meta.models}</div><div className="k">{bi('Quantitative models, each individually scored', 'Modèles quantitatifs, notés individuellement')}</div></div>
             <div className="about-fact"><div className="v">€0</div><div className="k">{bi('Price. No ads. No bookmaker links. Ever.', 'Prix. Aucune pub. Aucun lien bookmaker. Jamais.')}</div></div>
@@ -75,8 +75,8 @@ export default function About({ data }: { data: any }) {
             <div className="card">
               <h3 style={{ fontFamily: 'var(--serif)', fontWeight: 360, fontSize: '1.4rem', marginBottom: 12 }}>{bi('How it is made', 'Comment c’est fait')}</h3>
               <p style={{ color: 'var(--muted)', fontSize: 13.5, lineHeight: 1.8 }}>{bi(
-                'A Python data pipeline fetches public football data, fits the models, runs the walk-forward backtest and freezes the result into a versioned JSON snapshot with a SHA-256 hash. A React + TypeScript interface reads that snapshot and derives every market in the browser from the same stored parameters. A GitHub Actions workflow rebuilds everything every day and redeploys the site.',
-                'Un pipeline Python collecte les données publiques de football, ajuste les modèles, exécute le backtest glissant et fige le résultat dans un instantané JSON versionné avec une empreinte SHA-256. Une interface React + TypeScript lit cet instantané et dérive chaque marché dans le navigateur à partir des mêmes paramètres stockés. Un workflow GitHub Actions reconstruit tout chaque jour et redéploie le site.'
+                'A Python data pipeline fetches public football data, fits the models, runs the walk-forward backtest and freezes the result into a versioned JSON snapshot with a SHA-256 hash. A React + TypeScript interface reads that snapshot and derives every market in the browser from the same stored parameters. A GitHub Actions workflow rebuilds everything every 30 minutes and redeploys the site. The browser checks the dataset hash every minute and reloads itself when a new edition is published.',
+                'Un pipeline Python collecte les données publiques de football, ajuste les modèles, exécute le backtest glissant et fige le résultat dans un instantané JSON versionné avec une empreinte SHA-256. Une interface React + TypeScript lit cet instantané et dérive chaque marché dans le navigateur à partir des mêmes paramètres stockés. Un workflow GitHub Actions reconstruit tout toutes les 30 minutes et redéploie le site. Le navigateur vérifie l’empreinte toutes les minutes et se recharge dès qu’une nouvelle édition est publiée.'
               )}</p>
               <p style={{ color: 'var(--muted)', fontSize: 13.5, lineHeight: 1.8, marginTop: 12 }}>{bi(
                 'Typography: Fraunces, Manrope and JetBrains Mono, self-hosted. Colour: obsidian black, burnished gold, clay, umber, olive and sand. Motion: purposeful, reduced-motion aware.',

@@ -2,10 +2,7 @@
 
 A free, independent, bilingual (EN / FR) football intelligence website: evidence-led fixtures, a transparent self-calibrating quantitative model ensemble, a walk-forward backtest, and a public record of every miss.
 
-**Live sites**
-
-- GitHub Pages: https://abdouroblehdirir-cpu.github.io/omega/
-- Mirror (Cloudflare): https://omega-football-intelligence-zc6pa1.freebuff.site/
+**Live project:** https://github.com/abdouroblehdirir-cpu/omega
 
 > OMEGA is free forever. No ads, no accounts, no bookmaker links, no "guaranteed" picks.
 
@@ -13,30 +10,34 @@ A free, independent, bilingual (EN / FR) football intelligence website: evidence
 
 | Piece | Source / method |
 | --- | --- |
-| Results, half-time scores, corners, yellow cards, shots, closing odds | [football-data.co.uk](https://www.football-data.co.uk/englandm.php), seasons 2023/24 → 2026/27, 8 leagues |
+| Results, half-time scores, corners, yellow cards, shots, closing odds | [football-data.co.uk](https://www.football-data.co.uk/englandm.php) + its extra-country files: 22 main divisions + 16 country leagues = 38 competitions, 27 countries, seasons 2023/24 → 2026/27 (4 season years) |
 | xG (2026/27) and shots-on-target proxy (`0.33 × SoT`) for older seasons | football-data.co.uk |
-| 2026/27 fixture calendar | [openfootball/football.json](https://github.com/openfootball/football.json) |
-| Kickoff date/time verification | [TheSportsDB](https://www.thesportsdb.com/free_sports_api) free feed (optional) |
-| Models | 10 quantitative models: 3× Dixon-Coles Poisson (420/150/60-day memory), venue-split Poisson, Elo, momentum form, xG, negative binomial, league baseline, Bradley-Terry-Davidson |
+| 2026/27 fixture calendar | [openfootball/football.json](https://github.com/openfootball/football.json) (8 leagues) |
+| Global daily match feed: fixtures, kickoff times, live minutes, scores | Free public [LiveScore](https://www.livescore.com/) JSON feed (all listed matches per day, worldwide) |
+| Daily news | Public RSS feeds: BBC Sport, Sky Sports, The Guardian, 90min |
+| Models | 16 quantitative models: Dixon-Coles Poisson at 5 memory windows (800/420/300/150/60 days), venue-split Poisson, Elo, plain Elo, momentum form, xG, xG venue-split, negative binomial, negative-binomial tail, league baseline, Bradley-Terry-Davidson |
 | Calibration | Online ensemble weights from recent composite log-loss + online temperature scaling of 1X2 |
 | Corners & cards | Venue-split, shrunk team rates from four seasons with a 50/50 Poisson / negative-binomial mixture |
 | Halves | Real half-time scoring shares, shrunk toward the league share |
-| Backtest | Strict walk-forward over 2025/26 + 2026/27 (4,140 matches, 76,678 candidate selections) |
+| Backtest | Strict walk-forward over 2025/26 + 2026/27 (about 9,100 matches, about 140,000 candidate selections); extra leagues are scored on 2026 |
+| Live & daily ledger | Every listed match of the day; picks graded hit/miss after full time from the safest pre-match pick |
 
 ## What is NOT claimed
 
 - **No LLM ensemble.** The pipeline makes zero LLM API calls. There is no "20 frontier AI models" layer — simulating one would be fake.
-- **No 100 models.** Ten distinct models, each scored individually.
+- **No 100 models.** Sixteen distinct models, each scored individually.
 - **No guaranteed hit rates.** Probabilities are estimates.
 - **No live odds for upcoming fixtures.** "Value" is only tested in the backtest against real closing odds (and it lost money there — this is published).
-- **Not global.** Eight European leagues with reliable free data. No first-half corner/card markets (the free sources do not publish those splits), no injuries/lineups/weather.
+- **Not every match is modelled.** 38 competitions have team history and model probabilities. Other matches from the global feed are listed with live score and result, marked "No model coverage". No first-half corner/card markets (the free sources do not publish those splits), no injuries/lineups/weather.
+- **No in-play model.** Live probabilities are pre-match estimates and do not update with the current score.
+- **Live scores can lag.** The site polls for a new data snapshot; the workflow rebuilds every 30 minutes, so live scores can trail the source by a few minutes.
 - **No betting facilitation.** 18+. No bookmaker links.
 
 ## Stack
 
-- **Data pipeline:** Python 3.12 + NumPy (`scripts/build_data.py`) → `public/data/omega.json` (versioned snapshot with SHA-256).
+- **Data pipeline:** Python 3.12 + NumPy (`scripts/build_data.py`) → `public/data/omega.json` (core snapshot with SHA-256) and `public/data/fixtures.json` (full fixture list).
 - **Frontend:** React 19 + TypeScript + Vite, custom CSS design system, self-hosted Fraunces / Manrope / JetBrains Mono, custom canvas + SVG motion, hash routing for static hosting.
-- **Automation:** GitHub Actions (`.github/workflows/refresh.yml`) refreshes data, reruns the backtest and redeploys daily at 06:00 UTC and on every push to `main`.
+- **Automation:** GitHub Actions (`.github/workflows/refresh.yml`) refreshes data, reruns the backtest and redeploys every 30 minutes and on every push to `main`. The client checks the snapshot hash every 60 seconds and reloads when a new edition is published.
 - **Design:** obsidian black, burnished gold, clay / umber / olive / sand earth tones.
 
 ## Run locally
@@ -45,7 +46,7 @@ A free, independent, bilingual (EN / FR) football intelligence website: evidence
 # 1. Python dependencies
 pip install numpy
 
-# 2. Fetch real data, fit models, run the backtest (~90 s) → public/data/omega.json
+# 2. Fetch real data, fit models, run the backtest (~5 min) → public/data/
 python3 scripts/build_data.py
 
 # 3. Web dependencies + dev server (http://localhost:3000)
@@ -56,6 +57,8 @@ npm run dev
 npm run build
 ```
 
+Fonts are committed under `src/assets/fonts`. If you start from a checkout without them, run `bash scripts/fetch_fonts.sh`.
+
 ## Project layout
 
 ```
@@ -65,23 +68,25 @@ src/lib/data.ts             types + data loader
 src/lib/markets.ts          client-side market derivation, picks, reasons, bilingual labels
 src/lib/i18n.tsx            EN / FR context
 src/components/             chrome (loader, cursor, canvas, header, footer), UI atoms, match panel
-src/pages/                  Home, Fixtures, Intelligence, Methodology, About, FAQ
+src/pages/                  Home, Fixtures, Live, News, Intelligence, Methodology, About, FAQ
 src/styles/                 design system (base, chrome, home, fixtures, pages)
 data/raw/                   cached public source files (git-ignored)
-public/data/omega.json      generated data snapshot (served statically)
+public/data/               generated snapshots: omega.json, fixtures.json, omega.meta.json (served statically)
 ```
 
 ## Pages
 
-- **Home** — immersive identity, next fixtures, method, real performance snapshot, top picks, coverage.
-- **Fixtures & Predictions** — all 1,692 remaining 2026/27 fixtures with probabilities, picks, risk, filters, and a full match dossier: 1X2, double chance, totals, team goals, BTTS, both halves, correct scores, corners, yellow cards, ten-model breakdown, season evidence.
+- **Home** — immersive identity, live board preview, daily hit/miss ledger, next fixtures, method, real performance snapshot, top picks, news preview, coverage.
+- **Fixtures & Predictions** — every listed match in the feed (all leagues, next 3 days / 7 days / full season) with live scores; all 1,500+ modelled fixtures show probabilities, picks, risk and a full match dossier: 1X2, double chance, totals, team goals, BTTS, both halves, correct scores, corners, yellow cards, 16-model breakdown, season evidence. Unmodelled matches stay listed with score and result.
+- **Live** — every match of the day from the global feed with live minute and score, model probabilities where covered, plus the daily ledger of which safest picks hit and which missed.
+- **News** — daily football headlines from BBC Sport, Sky Sports, The Guardian and 90min (original language, links to the publisher).
 - **Intelligence & Performance** — walk-forward ledger: accuracy, log-loss vs closing market, calibration, model weights, backtest snapshots, rule tests, settled predictions.
 - **Verification & Methodology** — sources, data flow, formulas, calibration rules, explicit limits, reproducibility hash.
 - **About** & **FAQ** — principles and straight answers.
 
 ## Reproducibility
 
-`omega.json.meta.data_sha256` is the SHA-256 of the serialized dataset before the hash field is inserted. Every build prints it and it also appears in the site footer. Live refreshes re-fetch the public sources, so values can move slightly between builds; the walk-forward metrics are stable.
+`omega.json.meta.data_sha256` is the SHA-256 of the serialized dataset before the hash field is inserted. Every build prints it and it also appears in the site footer.
 
 ## License
 

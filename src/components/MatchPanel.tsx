@@ -91,12 +91,15 @@ export function MatchPanel({ fx, data, onClose }: { fx: Fixture | null; data: Om
   const open = !!fx
   if (!f) return createPortal(<><div className="panel-overlay" /><aside className="panel" /></>, document.body)
 
+  if (!f.p || !f.lam) return null
+  const fp = f.p
+  const md = f.md
   const lg = leagueByCode(data, f.lg)
   const mk = marketsFor(f, lg)
   const pk = picksFor(f, lg)
   const H = (data.teams[f.lg] || {})[f.h]
   const A = (data.teams[f.lg] || {})[f.a]
-  const hotIdx = f.p.indexOf(Math.max(...f.p))
+  const hotIdx = fp.indexOf(Math.max(...fp))
   const h1 = mk.candidates.find((c) => c.key === 'ht1x2:1')!, hx = mk.candidates.find((c) => c.key === 'ht1x2:X')!, h2 = mk.candidates.find((c) => c.key === 'ht1x2:2')!
   const s1 = mk.candidates.find((c) => c.key === 'sh1x2:1')!, sx = mk.candidates.find((c) => c.key === 'sh1x2:X')!, s2 = mk.candidates.find((c) => c.key === 'sh1x2:2')!
   const htHot = [h1, hx, h2].map((c) => c.p).indexOf(Math.max(h1.p, hx.p, h2.p))
@@ -138,17 +141,18 @@ export function MatchPanel({ fx, data, onClose }: { fx: Fixture | null; data: Om
           </div>
           <div style={{ display: 'flex', justifyContent: 'center', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
             <span className="mono" style={{ color: 'var(--muted)', fontSize: 10 }}>{fmtDate(f.d, lang, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })} · {f.t || 'TBC'} {f.tz === 'UTC' ? 'UTC' : bi('local', 'local')}</span>
-            <span className="chip">{f.src === 'thesportsdb' ? bi('Kickoff verified · TheSportsDB', 'Coup d’envoi vérifié · TheSportsDB') : bi('Calendar · openfootball', 'Calendrier · openfootball')}</span>
+            <span className="chip">{f.src === 'livescore' ? bi('Daily feed · LiveScore', 'Flux quotidien · LiveScore') : f.src === 'thesportsdb' ? bi('Kickoff verified · TheSportsDB', 'Coup d’envoi vérifié · TheSportsDB') : bi('Calendar · openfootball', 'Calendrier · openfootball')}</span>
+            {f.k === 'cross' && <span className="chip gold">{bi('Cross-competition ratings model', 'Modèle de notes inter-compétitions')}</span>}
           </div>
           <div className="panel-xg" style={{ marginTop: 12 }}>
             <span>{bi('Model expected goals', 'Buts attendus du modèle')}</span>
             <b>{fmtNum(mk.expH, 2)}</b><span>–</span><b>{fmtNum(mk.expA, 2)}</b>
           </div>
-          <div style={{ marginTop: 14 }}><TriBar p={f.p} /></div>
+          <div style={{ marginTop: 14 }}><TriBar p={fp} /></div>
           <div className="fx-probs" style={{ marginTop: 8 }}>
-            <span>{f.h} <b>{fmtPct(f.p[0], 1)}</b></span>
-            <span>{bi('Draw', 'Nul')} <b>{fmtPct(f.p[1], 1)}</b></span>
-            <span>{f.a} <b>{fmtPct(f.p[2], 1)}</b></span>
+            <span>{f.h} <b>{fmtPct(fp[0], 1)}</b></span>
+            <span>{bi('Draw', 'Nul')} <b>{fmtPct(fp[1], 1)}</b></span>
+            <span>{f.a} <b>{fmtPct(fp[2], 1)}</b></span>
           </div>
           {tabsEl}
         </div>
@@ -157,7 +161,7 @@ export function MatchPanel({ fx, data, onClose }: { fx: Fixture | null; data: Om
             <>
               <section>
                 <h4>{bi('Result · regular time', 'Résultat · temps réglementaire')} <span>{bi('ensemble, calibrated', 'ensemble, calibré')}</span></h4>
-                <OneX2 p={f.p} base={mk.baseP} labels={[`1 · ${f.h}`, `X · ${bi('Draw', 'Nul')}`, `2 · ${f.a}`]} hotIdx={hotIdx} bi={bi} />
+                <OneX2 p={fp} base={mk.baseP} labels={[`1 · ${f.h}`, `X · ${bi('Draw', 'Nul')}`, `2 · ${f.a}`]} hotIdx={hotIdx} bi={bi} />
               </section>
               <section>
                 <h4>{bi('Safest picks', 'Paris les plus sûrs')} <span>{bi('high probability, lower risk', 'forte probabilité, risque réduit')}</span></h4>
@@ -296,15 +300,16 @@ export function MatchPanel({ fx, data, onClose }: { fx: Fixture | null; data: Om
           {tab === 'models' && (
             <>
               <section>
-                <h4>{bi('Ensemble and members', 'Ensemble et membres')} <span>{bi('10 quantitative models · self-calibrating weights', '10 modèles quantitatifs · poids auto-calibrés')}</span></h4>
+                <h4>{bi('Ensemble and members', 'Ensemble et membres')} <span>{data.models.length} {bi('quantitative models · self-calibrating weights', 'modèles quantitatifs · poids auto-calibrés')}</span></h4>
                 <div className="models-list">
                   <div className="model-row ens">
                     <span className="mn">{bi('Ensemble · temperature-calibrated', 'Ensemble · calibré en température')} <span style={{ color: 'var(--dim)' }}>T={fmtNum(T, 2)}</span></span>
-                    <span className="model-probs"><b>{fmtPct(f.p[0], 1)}</b><b>{fmtPct(f.p[1], 1)}</b><b>{fmtPct(f.p[2], 1)}</b></span>
+                    <span className="model-probs"><b>{fmtPct(fp[0], 1)}</b><b>{fmtPct(fp[1], 1)}</b><b>{fmtPct(fp[2], 1)}</b></span>
                     <span className="mw">100%</span>
                   </div>
-                  {data.models.map((m, i) => {
-                    const pr = f.md[i] || [0, 0, 0]
+                  {!md && <p className="panel-note">{bi('Cross-competition fixture: the probability comes from the cross-league ratings model (each team’s home/away scoring and conceding strength relative to its own league average). The per-model breakdown is computed for same-league fixtures only.', 'Match inter-compétitions : la probabilité vient du modèle de notes inter-ligues (force de marque et de défense domicile/extérieur de chaque équipe par rapport à la moyenne de sa propre ligue). Le détail par modèle n’est calculé que pour les matchs de même ligue.')}</p>}
+                  {md && data.models.map((m, i) => {
+                    const pr = md[i] || [0, 0, 0]
                     return (
                       <div className="model-row" key={m.id}>
                         <span className="mn">{lang === 'fr' ? m.name_fr : m.name_en}</span>
