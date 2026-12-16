@@ -269,6 +269,8 @@ export function Cursor() {
 const NAV = [
   { to: '/', key: 'home', en: 'Home', fr: 'Accueil' },
   { to: '/fixtures', key: 'fixtures', en: 'Fixtures', fr: 'Matchs' },
+  { to: '/live', key: 'live', en: 'Live', fr: 'Direct' },
+  { to: '/news', key: 'news', en: 'News', fr: 'Actus' },
   { to: '/intelligence', key: 'intel', en: 'Intelligence', fr: 'Performance' },
   { to: '/methodology', key: 'method', en: 'Methodology', fr: 'Méthode' },
   { to: '/about', key: 'about', en: 'About', fr: 'À propos' },
@@ -312,8 +314,8 @@ export function Header() {
           </nav>
           <div className="header-right">
             {data && (
-              <span className="snap-pill" title={bi('Data snapshot (UTC)', 'Instantané des données (UTC)')}>
-                <i className="dot" /> {bi('Edition', 'Édition')} {data.meta.snapshot_date}
+              <span className="snap-pill" title={bi('Data snapshot (UTC) — refreshed automatically', 'Instantané des données (UTC) — rafraîchi automatiquement')}>
+                <i className="dot" /> {data.meta.snapshot_date} · {data.meta.generated_at.slice(11, 16)} UTC
               </span>
             )}
             <div className="lang" role="group" aria-label={bi('Language', 'Langue')}>
@@ -374,7 +376,7 @@ export function Footer() {
           <div className="footer-col">
             <h4>{bi('Project', 'Projet')}</h4>
             <a href="https://github.com/abdouroblehdirir-cpu/omega" target="_blank" rel="noreferrer">GitHub · abdouroblehdirir-cpu/omega ↗</a>
-            {data && <a href={`https://github.com/abdouroblehdirir-cpu/omega/actions`} target="_blank" rel="noreferrer">{bi('Daily refresh workflow', 'Workflow de mise à jour quotidienne')} ↗</a>}
+            {data && <a href={`https://github.com/abdouroblehdirir-cpu/omega/actions`} target="_blank" rel="noreferrer">{bi('Continuous refresh workflow (every 30 min)', 'Workflow de mise à jour continu (toutes les 30 min)')} ↗</a>}
             <p className="footer-note">{bi(
               '18+. No betting links, no ads, no accounts. Probabilities are estimates, not certainties. If gambling stops being a game, seek help.',
               '18+. Aucun lien de paris, aucune publicité, aucun compte. Les probabilités sont des estimations, pas des certitudes. Si le jeu cesse d’être un jeu, demandez de l’aide.'
@@ -385,7 +387,7 @@ export function Footer() {
       <div className="footer-mega" aria-hidden="true">OMEGA</div>
       <div className="wrap footer-bottom">
         <span>© {year} OMEGA · {bi('Football Intelligence', 'Intelligence football')}</span>
-        <span>{data ? <>Ω {bi('Data', 'Données')} {data.meta.snapshot_date} · SHA-256 {(data.meta.data_sha256 || '').slice(0, 12)}</> : 'Ω'}</span>
+        <span>{data ? <>Ω {bi('Updated', 'Mis à jour')} {data.meta.generated_at.slice(11, 16)} UTC · {(data.meta.data_sha256 || '').slice(0, 12)}</> : 'Ω'}</span>
         <span>{bi('Built in the open · Free forever', 'Construit ouvertement · Gratuit pour toujours')}</span>
       </div>
     </footer>
