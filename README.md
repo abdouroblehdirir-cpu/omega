@@ -2,7 +2,10 @@
 
 A free, independent, bilingual (EN / FR) football intelligence website: evidence-led fixtures, a transparent self-calibrating quantitative model ensemble, a walk-forward backtest, and a public record of every miss.
 
-**Live project:** https://github.com/abdouroblehdirir-cpu/omega
+**Live sites**
+
+- GitHub Pages: https://abdouroblehdirir-cpu.github.io/omega/
+- Mirror (Cloudflare): https://omega-football-intelligence-zc6pa1.freebuff.site/
 
 > OMEGA is free forever. No ads, no accounts, no bookmaker links, no "guaranteed" picks.
 
@@ -53,8 +56,6 @@ npm run dev
 npm run build
 ```
 
-Fonts are committed under `src/assets/fonts`. If you start from a checkout without them, run `bash scripts/fetch_fonts.sh`.
-
 ## Project layout
 
 ```
@@ -80,7 +81,7 @@ public/data/omega.json      generated data snapshot (served statically)
 
 ## Reproducibility
 
-`omega.json.meta.data_sha256` is the SHA-256 of the serialized dataset before the hash field is inserted. Every build prints it and it also appears in the site footer.
+`omega.json.meta.data_sha256` is the SHA-256 of the serialized dataset before the hash field is inserted. Every build prints it and it also appears in the site footer. Live refreshes re-fetch the public sources, so values can move slightly between builds; the walk-forward metrics are stable.
 
 ## License
 
