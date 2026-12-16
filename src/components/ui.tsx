@@ -36,7 +36,7 @@ export function PickCard({ fx, c, data, onOpen, ring = true }: { fx: Fixture; c:
   const lg = leagueByCode(data, fx.lg)
   const r = 20, circ = 2 * Math.PI * r
   const volatile = c.family === 'corners' || c.family === 'cards'
-  const risk = c.p >= 0.8 && !volatile ? 1 : c.p >= 0.7 && !volatile ? 2 : c.p >= 0.6 || (c.p >= 0.8 && volatile) ? 3 : 4
+  const risk = c.p >= 0.8 && !volatile ? 0 : c.p >= 0.7 && !volatile ? 1 : c.p >= 0.6 || (c.p >= 0.8 && volatile) ? 2 : 3
   return (
     <div className="pick" role="button" tabIndex={0} onClick={() => onOpen?.(fx)} onKeyDown={(e) => { if (e.key === 'Enter') onOpen?.(fx) }}>
       {ring && (
