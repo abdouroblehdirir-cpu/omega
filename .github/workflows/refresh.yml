@@ -4,8 +4,8 @@ on:
   push:
     branches: [main]
   schedule:
-    # Every day at 06:00 UTC
-    - cron: '0 6 * * *'
+    # Every 30 minutes — continuous automatic refresh (GitHub may delay scheduled runs under load)
+    - cron: '*/30 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -37,6 +37,13 @@ jobs:
 
       - name: Install Python dependencies
         run: pip install numpy
+
+      - name: Cache raw source downloads
+        uses: actions/cache@v4
+        with:
+          path: data/raw
+          key: omega-raw-${{ github.run_id }}
+          restore-keys: omega-raw-
 
       - name: Fetch self-hosted fonts
         run: bash scripts/fetch_fonts.sh

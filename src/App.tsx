@@ -4,6 +4,8 @@ import { LangProvider, useT } from './lib/i18n'
 import { useOmega } from './lib/data'
 import Home from './pages/Home'
 import Fixtures from './pages/Fixtures'
+import Live from './pages/Live'
+import News from './pages/News'
 import Intelligence from './pages/Intelligence'
 import Methodology from './pages/Methodology'
 import About from './pages/About'
@@ -42,10 +44,12 @@ function Shell() {
           <Routes>
             <Route path="/" element={<Home data={data} />} />
             <Route path="/fixtures" element={<Fixtures data={data} />} />
+            <Route path="/live" element={<Live data={data} />} />
+            <Route path="/news" element={<News data={data} />} />
             <Route path="/intelligence" element={<Intelligence data={data} />} />
             <Route path="/methodology" element={<Methodology data={data} />} />
             <Route path="/about" element={<About data={data} />} />
-            <Route path="/faq" element={<FAQ />} />
+            <Route path="/faq" element={<FAQ data={data} />} />
             <Route path="*" element={<Home data={data} />} />
           </Routes>
         )}
