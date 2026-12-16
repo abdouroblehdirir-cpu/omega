@@ -36,7 +36,7 @@ export function PickCard({ fx, c, data, onOpen, ring = true }: { fx: Fixture; c:
   const lg = leagueByCode(data, fx.lg)
   const r = 20, circ = 2 * Math.PI * r
   const volatile = c.family === 'corners' || c.family === 'cards'
-  const risk = c.p >= 0.8 && !volatile ? 0 : c.p >= 0.7 && !volatile ? 1 : c.p >= 0.6 || (c.p >= 0.8 && volatile) ? 2 : 3
+  const risk = c.p >= 0.8 && !volatile ? 1 : c.p >= 0.7 && !volatile ? 2 : c.p >= 0.6 || (c.p >= 0.8 && volatile) ? 3 : 4
   return (
     <div className="pick" role="button" tabIndex={0} onClick={() => onOpen?.(fx)} onKeyDown={(e) => { if (e.key === 'Enter') onOpen?.(fx) }}>
       {ring && (
@@ -68,7 +68,8 @@ export interface TopPick { fx: Fixture; c: Cand }
 export function topPicks(data: OmegaData, fromDate: string, toDate: string, limit = 6): { safe: TopPick[]; strong: TopPick[] } {
   const safe: TopPick[] = [], strong: TopPick[] = []
   for (const fx of data.fixtures) {
-    if (fx.d < fromDate || fx.d > toDate) continue
+    if (fx.d < fromDate || fx.d > toDate || !fx.p || !fx.lam) continue
+    if (fx.st === 'FT') continue
     const lg = leagueByCode(data, fx.lg)
     const pk = picksFor(fx, lg)
     for (const c of pk.safe) safe.push({ fx, c })
@@ -79,34 +80,71 @@ export function topPicks(data: OmegaData, fromDate: string, toDate: string, limi
   return { safe: safe.slice(0, limit), strong: strong.slice(0, limit) }
 }
 
+export function statusLabel(st: string | undefined, min: number | null | undefined, bi: (en: string, fr: string) => string) {
+  if (st === 'LIVE') return min != null ? `${min}'` : bi('Live', 'En direct')
+  if (st === 'HT') return bi('HT', 'Mi-temps')
+  if (st === 'FT') return bi('FT', 'Terminé')
+  if (st === 'OFF') return bi('Off', 'Reporté')
+  return ''
+}
+
 /* ---------------- fixture row ---------------- */
 export function FixtureRow({ fx, data, onOpen }: { fx: Fixture; data: OmegaData; onOpen: (fx: Fixture) => void }) {
   const { lang, bi } = useT()
-  const lg = leagueByCode(data, fx.lg)
-  const pk = picksFor(fx, lg)
-  const pick = pk.safe[0] || pk.strong[0]
-  return (
-    <button className="fx-row" onClick={() => onOpen(fx)} aria-label={`${fx.h} vs ${fx.a}`}>
+  const modelled = !!(fx.p && fx.lam)
+  const comp = fx.lg ? leagueName(leagueByCode(data, fx.lg), lang) : (fx.comp || '')
+  const suffix = fx.r ? `${bi('MD', 'J')} ${fx.r}` : (fx.c && !comp.toLowerCase().includes(fx.c.toLowerCase()) ? fx.c : '')
+  const pk = modelled ? picksFor(fx, leagueByCode(data, fx.lg)) : null
+  const pick = pk ? (pk.safe[0] || pk.strong[0]) : null
+  const live = fx.st === 'LIVE' || fx.st === 'HT'
+  const finished = fx.st === 'FT'
+  const hasScore = (live || finished) && fx.hs != null && fx.as != null
+  const stText = statusLabel(fx.st, null, bi)
+  const inner = (
+    <>
       <div className="fx-time">
-        {fx.t || 'TBC'}
-        <small>{fx.tz === 'UTC' ? 'UTC' : bi('local', 'local')}</small>
+        {hasScore ? <span className="fx-score">{fx.hs}–{fx.as}</span> : (fx.t || 'TBC')}
+        <small>{live ? <span className="live-min">{stText}</span> : finished ? stText : fx.tz === 'UTC' ? 'UTC' : bi('local', 'local')}</small>
       </div>
       <div className="fx-teams">
-        <div className="fx-league">{leagueName(lg, lang)} <span>{fx.r ? `${bi('MD', 'J')} ${fx.r}` : ''}</span></div>
+        <div className="fx-league">{comp} <span>{suffix}</span></div>
         <div className="fx-names">{fx.h} <em>vs</em> {fx.a}</div>
       </div>
-      <div className="fx-mid">
-        <TriBar p={fx.p} thin />
-        <div className="fx-probs">
-          <span>1 <b>{fmtPct(fx.p[0])}</b></span>
-          <span>X <b>{fmtPct(fx.p[1])}</b></span>
-          <span>2 <b>{fmtPct(fx.p[2])}</b></span>
+      {modelled && fx.p ? (
+        <div className="fx-mid">
+          <TriBar p={fx.p} thin />
+          <div className="fx-probs">
+            <span>1 <b>{fmtPct(fx.p[0])}</b></span>
+            <span>X <b>{fmtPct(fx.p[1])}</b></span>
+            <span>2 <b>{fmtPct(fx.p[2])}</b></span>
+          </div>
         </div>
-      </div>
+      ) : (
+        <div className="fx-mid fx-nomodel">
+          <span className="chip">{bi('No model coverage', 'Hors couverture du modèle')}</span>
+        </div>
+      )}
       <div className="fx-pick">
-        <span className="lbl">{bi('Safest', 'Plus sûr')}</span>
-        <span className="val">{pick ? sideName(pick.market, pick.side, fx, lang) : '—'}{pick && <small>{fmtPct(pick.p)}</small>}</span>
+        {modelled && fx.p ? (
+          <>
+            <span className="lbl">{fx.k === 'cross' ? bi('Cross-league model', 'Modèle inter-ligues') : bi('Safest', 'Plus sûr')}</span>
+            <span className="val">{pick ? sideName(pick.market, pick.side, fx, lang) : '—'}{pick && <small>{fmtPct(pick.p)}</small>}</span>
+          </>
+        ) : (
+          <>
+            <span className="lbl">{bi('Listed only', 'Listé seulement')}</span>
+            <span className="val">{live ? bi('Live score', 'Score en direct') : finished ? bi('Final score', 'Score final') : bi('Fixture', 'Match')}</span>
+          </>
+        )}
       </div>
+    </>
+  )
+  if (!modelled) {
+    return <div className="fx-row fx-unmodelled" aria-label={`${fx.h} vs ${fx.a}`}>{inner}</div>
+  }
+  return (
+    <button className={`fx-row ${live ? 'fx-live' : ''}`} onClick={() => onOpen(fx)} aria-label={`${fx.h} vs ${fx.a}`}>
+      {inner}
     </button>
   )
 }
