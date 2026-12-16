@@ -11,12 +11,18 @@ export default function Home({ data }: { data: any }) {
   const meta = data.meta
   const bt = data.backtest
   const s = bt.summary
-  const featured = data.fixtures.filter((f: any) => ['E0', 'SP1', 'I1', 'D1', 'F1'].includes(f.lg)).slice(0, 3)
-  const tickerItems = data.fixtures.slice(0, 14)
+  const featured = data.fixtures.filter((f: any) => ['E0', 'SP1', 'I1', 'D1', 'F1'].includes(f.lg) && f.p && f.lam && f.d >= meta.snapshot_date && f.st !== 'FT').slice(0, 3)
+  const tickerItems = data.fixtures.filter((f: any) => f.p && f.lam && f.d >= meta.snapshot_date).slice(0, 14)
+  const liveNow = [...data.live.m].sort((a: any, b: any) => {
+    const o = (st: string) => (st === 'LIVE' || st === 'HT' ? 0 : st === 'NS' ? 1 : 2)
+    return o(a.st) - o(b.st) || a.t.localeCompare(b.t)
+  }).slice(0, 6)
+  const yesterday = data.daily.days[data.daily.days.length - 1]
+  const hitList = yesterday ? yesterday.m.filter((m: any) => m.pk && m.pk.hit != null).slice(0, 4) : []
   const end = windowEnd(data, 14)
   const top = topPicks(data, meta.snapshot_date, end, 3)
   const openFixture = (fx: any) => nav(`/fixtures?m=${fx.id}`)
-  const maxUpcoming = Math.max(...data.leagues.map((l: any) => l.upcoming))
+  const maxUpcoming = Math.max(1, ...data.leagues.map((l: any) => l.upcoming))
 
   const onMove = (e: React.PointerEvent<HTMLElement>) => {
     const r = e.currentTarget.getBoundingClientRect()
@@ -62,8 +68,8 @@ export default function Home({ data }: { data: any }) {
           </div>
           <div className="hero-side">
             <p>{bi(
-              'A free global football intelligence desk. Real fixture data, ten quantitative models in a self-calibrating ensemble, and every miss on the record. No bookmaker links. No hype. No guarantees.',
-              'Une cellule mondiale gratuite d’intelligence football. De vraies données de matchs, dix modèles quantitatifs en ensemble auto-calibré, et chaque erreur consignée. Aucun lien bookmaker. Aucune promesse. Aucune garantie.'
+              'A free global football intelligence desk. Real fixture data, sixteen quantitative models in a self-calibrating ensemble, live scores and a daily hit/miss ledger. Every miss stays on the record. No bookmaker links. No hype. No guarantees.',
+              'Une cellule mondiale gratuite d’intelligence football. De vraies données de matchs, seize modèles quantitatifs en ensemble auto-calibré, scores en direct et registre quotidien réussite/échec. Chaque erreur reste consignée. Aucun lien bookmaker. Aucune promesse. Aucune garantie.'
             )}</p>
             <div className="hero-ctas">
               <Magnetic><Link to="/fixtures" className="btn btn-solid"><span>{bi('Enter the fixture room', 'Entrer dans la salle des matchs')}</span><span className="arr">→</span></Link></Magnetic>
@@ -71,7 +77,7 @@ export default function Home({ data }: { data: any }) {
             </div>
             <div className="hero-tags">
               <span className="chip gold"><i className="dot" /> {bi('Free forever', 'Gratuit pour toujours')}</span>
-              <span className="chip">{bi('10 models', '10 modèles')}</span>
+              <span className="chip">{data.meta.models} {bi('models', 'modèles')}</span>
               <span className="chip">{bi('4 seasons of data', '4 saisons de données')}</span>
               <span className="chip">{bi('EN / FR', 'EN / FR')}</span>
             </div>
@@ -79,8 +85,8 @@ export default function Home({ data }: { data: any }) {
         </div>
 
         <div className="wrap hero-stats">
-          <div className="hero-stat"><div className="v"><Counter value={meta.fixture_count} /> <small>Ω</small></div><div className="k">{bi('Fixtures with full markets', 'Matchs avec marchés complets')}</div></div>
-          <div className="hero-stat"><div className="v"><Counter value={meta.leagues.length} /> <small>LG</small></div><div className="k">{bi('Leagues · 8 countries', 'Ligues · 8 pays')}</div></div>
+          <div className="hero-stat"><div className="v"><Counter value={meta.fixture_count} /> <small>Ω</small></div><div className="k">{bi('Listed matches · predicted where covered', 'Matchs listés · prédits si couverts')}</div></div>
+          <div className="hero-stat"><div className="v"><Counter value={meta.leagues.length} /> <small>LG</small></div><div className="k">{bi('Modelled competitions', 'Compétitions modélisées')} · {meta.countries} {bi('countries', 'pays')}</div></div>
           <div className="hero-stat"><div className="v"><Counter value={s.matches} /> <small>M</small></div><div className="k">{bi('Walk-forward backtest matches', 'Matchs de backtest glissant')}</div></div>
           <div className="hero-stat"><div className="v"><Counter value={meta.models} /> <small>MDL</small></div><div className="k">{bi('Quantitative models · ensemble', 'Modèles quantitatifs · ensemble')}</div></div>
         </div>
@@ -117,7 +123,7 @@ export default function Home({ data }: { data: any }) {
           </Reveal>
           <Reveal delay={160}>
             <div className="manifesto-meta">
-              <span><b>01</b> {bi('Every fixture in eight leagues', 'Chaque match de huit ligues')}</span>
+              <span><b>01</b> {bi('Every modelled league plus the global daily feed', 'Chaque ligue modélisée plus le flux quotidien mondial')}</span>
               <span><b>02</b> {bi('Every model probability shown', 'Chaque probabilité de modèle affichée')}</span>
               <span><b>03</b> {bi('Every error counted', 'Chaque erreur comptée')}</span>
               <span><b>04</b> {bi('Zero bookmaker links', 'Zéro lien bookmaker')}</span>
@@ -172,6 +178,56 @@ export default function Home({ data }: { data: any }) {
         </div>
       </section>
 
+      {/* ---------------- LIVE & LEDGER ---------------- */}
+      <section className="section" style={{ paddingTop: 0 }}>
+        <div className="wrap">
+          <div className="section-head">
+            <div>
+              <Reveal><span className="label">{bi('Live board & daily ledger', 'Tableau live et registre quotidien')} · 01b</span></Reveal>
+              <Reveal delay={70}><h2>{bi('Today live.', 'Aujourd’hui en direct.')}<br /><em className="italic gold">{bi('Yesterday graded.', 'Hier noté.')}</em></h2></Reveal>
+            </div>
+            <Reveal delay={140}>
+              <p>{bi(
+                `All ${data.meta.live_count} matches in today’s global feed — live minutes and scores — with model probabilities where we have team history. Yesterday’s safest picks are graded hit or miss in public: ${data.daily.hit} hit, ${data.daily.miss} missed over the last two days.`,
+                `Tous les ${data.meta.live_count} matchs du flux mondial du jour — minutes et scores en direct — avec les probabilités du modèle quand nous avons l’historique des équipes. Les paris les plus sûrs d’hier sont notés réussite ou échec en public : ${data.daily.hit} réussis, ${data.daily.miss} manqués sur les deux derniers jours.`
+              )}</p>
+            </Reveal>
+          </div>
+          <div className="home-live-grid">
+            <Reveal>
+              <div className="home-live-col">
+                <h3>● {bi('Live & today', 'En direct et aujourd’hui')} <span>· {data.live.counts.live} {bi('in play', 'en cours')}</span></h3>
+                {liveNow.map((m: any) => (
+                  <Link key={m.id} to="/live" className="hl-row">
+                    <span className={`hl-st ${m.st === 'LIVE' || m.st === 'HT' ? 'on' : ''}`}>
+                      {m.st === 'LIVE' ? (m.min != null ? `${m.min}'` : 'LIVE') : m.st === 'HT' ? 'HT' : m.st === 'FT' ? 'FT' : m.t}
+                    </span>
+                    <span className="hl-teams"><small>{m.comp}</small>{m.h} <em>vs</em> {m.a}</span>
+                    <span className="hl-score">{m.hs != null && m.as != null ? `${m.hs}–${m.as}` : '–'}</span>
+                  </Link>
+                ))}
+                {!liveNow.length && <div className="empty-state">{bi('No matches in today’s feed.', 'Aucun match dans le flux du jour.')}</div>}
+                <Link to="/live" className="btn" style={{ marginTop: 14 }}><span>{bi('Open the live board', 'Ouvrir le tableau live')}</span><span className="arr">→</span></Link>
+              </div>
+            </Reveal>
+            <Reveal delay={110}>
+              <div className="home-live-col">
+                <h3>✓ {bi('Yesterday’s ledger', 'Registre d’hier')} <span>· {yesterday ? yesterday.hit : 0} {bi('hit', 'réussis')} · {yesterday ? yesterday.miss : 0} {bi('missed', 'manqués')}</span></h3>
+                {hitList.map((m: any) => (
+                  <Link key={m.id} to="/live" className="hl-row hl-graded">
+                    <span className={`hl-mark ${m.pk.hit ? 'ok' : 'no'}`}>{m.pk.hit ? '✓' : '✗'}</span>
+                    <span className="hl-teams"><small>{fmtDate(yesterday.d, lang)} · {m.comp}</small>{m.h} {m.hs}–{m.as} {m.a}</span>
+                    <span className="hl-pick">{m.pk.p ? fmtPct(m.pk.p) : ''}</span>
+                  </Link>
+                ))}
+                {!hitList.length && <div className="empty-state">{bi('No graded picks for yesterday.', 'Aucun pari noté pour hier.')}</div>}
+                <Link to="/live" className="btn" style={{ marginTop: 14 }}><span>{bi('See every hit and miss', 'Voir chaque réussite et échec')}</span><span className="arr">→</span></Link>
+              </div>
+            </Reveal>
+          </div>
+        </div>
+      </section>
+
       {/* ---------------- METHOD ---------------- */}
       <section className="section" style={{ paddingTop: 0 }}>
         <div className="wrap">
@@ -182,8 +238,8 @@ export default function Home({ data }: { data: any }) {
             </div>
             <Reveal delay={140}>
               <p>{bi(
-                'Three movements, repeated every day. Nothing hidden, nothing simulated: the same pipeline that builds this page also runs the backtest and the public accounting.',
-                'Trois mouvements, répétés chaque jour. Rien de caché, rien de simulé : le même pipeline qui construit cette page exécute le backtest et la reddition de comptes.'
+                'Three movements, repeated automatically every 30 minutes. Nothing hidden, nothing simulated: the same pipeline that builds this page also runs the backtest and the public accounting.',
+                'Trois mouvements, répétés automatiquement toutes les 30 minutes. Rien de caché, rien de simulé : le même pipeline qui construit cette page exécute le backtest et la reddition de comptes.'
               )}</p>
             </Reveal>
           </div>
@@ -192,8 +248,8 @@ export default function Home({ data }: { data: any }) {
               <div className="num">01 / {bi('Gather', 'Collecter')}</div>
               <h3>{bi('Real data, real dates', 'De vraies données, de vraies dates')}</h3>
               <p>{bi(
-                'Four seasons of results, half-time scores, corners, cards, xG and closing odds from football-data.co.uk. The 2026/27 calendar from openfootball. Kickoff times verified by TheSportsDB where available.',
-                'Quatre saisons de résultats, scores à la mi-temps, corners, cartons, xG et cotes de clôture via football-data.co.uk. Le calendrier 2026/27 via openfootball. Heures de coup d’envoi vérifiées par TheSportsDB quand disponible.'
+                `Four seasons of results, half-time scores, corners, cards, xG and closing odds for ${data.meta.leagues.length} competitions in ${data.meta.countries} countries from football-data.co.uk. The 2026/27 calendar from openfootball. Every day’s worldwide fixtures, live minutes and scores from the LiveScore feed. Fresh headlines from four public RSS feeds.`,
+                `Quatre saisons de résultats, scores à la mi-temps, corners, cartons, xG et cotes de clôture pour ${data.meta.leagues.length} compétitions dans ${data.meta.countries} pays via football-data.co.uk. Le calendrier 2026/27 via openfootball. Les matchs mondiaux du jour, minutes et scores en direct via le flux LiveScore. Des titres frais via quatre flux RSS publics.`
               )}</p>
               <div className="method-visual">
                 <div className="mv-bars">
@@ -203,10 +259,10 @@ export default function Home({ data }: { data: any }) {
             </Reveal>
             <Reveal className="method-card" delay={110}>
               <div className="num">02 / {bi('Model', 'Modéliser')}</div>
-              <h3>{bi('Ten models, one ensemble', 'Dix modèles, un ensemble')}</h3>
+              <h3>{bi('Sixteen models, one ensemble', 'Seize modèles, un ensemble')}</h3>
               <p>{bi(
-                'Dixon-Coles Poisson at three memory lengths, venue splits, Elo, momentum, xG, negative binomial and Bradley-Terry-Davidson. Each member earns its weight from walk-forward log-loss — online, match by match.',
-                'Poisson Dixon-Coles à trois mémoires, splits domicile/extérieur, Elo, dynamique, xG, binomiale négative et Bradley-Terry-Davidson. Chaque membre gagne son poids via la perte logarithmique glissante — en ligne, match par match.'
+                'Five Dixon-Coles Poisson fits at different memory lengths and regularisation, venue splits, two Elo ratings, momentum, three xG models, two negative-binomial tails, league baseline and Bradley-Terry-Davidson. Each member earns its weight from walk-forward log-loss — online, match by match.',
+                'Cinq ajustements Poisson Dixon-Coles (mémoires et régularisation différentes), splits domicile/extérieur, deux Elo, dynamique, trois modèles xG, deux queues binomiales négatives, moyenne de ligue et Bradley-Terry-Davidson. Chaque membre gagne son poids via la perte logarithmique glissante — en ligne, match par match.'
               )}</p>
               <div className="method-visual">
                 <div className="mv-rows">
@@ -249,8 +305,8 @@ export default function Home({ data }: { data: any }) {
             <Reveal delay={70}><h2>{bi('Close to the market.', 'Proche du marché.')}<br /><em className="italic gold">{bi('Honest about it.', 'Honnête à ce sujet.')}</em></h2></Reveal>
             <Reveal delay={130}>
               <p>{bi(
-                'Across 4,140 walk-forward matches in eight leagues, the calibrated ensemble lands within a hair of the closing market on log-loss and slightly behind it on 1X2 accuracy. On the 76,678 candidate selections we evaluated, probabilities are well calibrated: when the model says 70%, it happens about 70% of the time.',
-                'Sur 4 140 matchs évalués en glissant dans huit ligues, l’ensemble calibré reste à un cheveu du marché de clôture en perte logarithmique et légèrement derrière en précision 1X2. Sur les 76 678 sélections candidates évaluées, les probabilités sont bien calibrées : quand le modèle dit 70 %, cela arrive environ 70 % du temps.'
+                `Across ${s.matches.toLocaleString('en-US')} walk-forward matches in ${s.leagues} competitions, the calibrated ensemble lands close to the closing market on log-loss and slightly behind it on 1X2 accuracy. On the ${s.candidates.toLocaleString('en-US')} candidate selections we evaluated, probabilities are well calibrated: when the model says 70%, it happens about 70% of the time.`,
+                `Sur ${s.matches.toLocaleString('fr-FR')} matchs évalués en glissant dans ${s.leagues} compétitions, l’ensemble calibré reste proche du marché de clôture en perte logarithmique et légèrement derrière en précision 1X2. Sur les ${s.candidates.toLocaleString('fr-FR')} sélections candidates évaluées, les probabilités sont bien calibrées : quand le modèle dit 70 %, cela arrive environ 70 % du temps.`
               )}</p>
               <p>{bi(
                 'We do not claim to beat the market, and we do not sell picks. We show the scoreboard either way.',
@@ -320,18 +376,56 @@ export default function Home({ data }: { data: any }) {
         </div>
       </section>
 
+      {/* ---------------- NEWS PREVIEW ---------------- */}
+      <section className="section" style={{ paddingTop: 0 }}>
+        <div className="wrap">
+          <div className="section-head">
+            <div>
+              <Reveal><span className="label">{bi('Daily news wire', 'Fil d’actualité quotidien')} · 04b</span></Reveal>
+              <Reveal delay={70}><h2>{bi('The game,', 'Le jeu,')}<br /><em className="italic gold">{bi('in headlines.', 'en titres.')}</em></h2></Reveal>
+            </div>
+            <Reveal delay={140}>
+              <p>{bi(
+                `Fresh football headlines from ${data.meta.news_count} public RSS items — BBC Sport, Sky Sports, The Guardian and 90min — refreshed on every automated build. Headlines link to the original publisher.`,
+                `${data.meta.news_count} titres football frais issus de flux RSS publics — BBC Sport, Sky Sports, The Guardian et 90min — rafraîchis à chaque build automatique. Les titres renvoient à l’éditeur d’origine.`
+              )}</p>
+            </Reveal>
+          </div>
+          <div className="home-news-grid">
+            {data.news.slice(0, 3).map((n: any, i: number) => (
+              <Reveal key={n.id} delay={i * 80}>
+                <a className="news-card" href={n.link} target="_blank" rel="noreferrer">
+                  {n.img && <div className="news-img"><img src={n.img} alt="" loading="lazy" onError={(e) => { (e.currentTarget.parentElement as HTMLElement).style.display = 'none' }} /></div>}
+                  <div className="news-body">
+                    <div className="news-meta"><span className="chip gold">{n.source}</span></div>
+                    <h3>{n.title}</h3>
+                    {n.summary && <p>{n.summary}</p>}
+                    <span className="news-go">{bi('Read at source', 'Lire à la source')} ↗</span>
+                  </div>
+                </a>
+              </Reveal>
+            ))}
+          </div>
+          <Reveal>
+            <div style={{ display: 'flex', justifyContent: 'center', marginTop: 34 }}>
+              <Magnetic><Link to="/news" className="btn"><span>{bi('All football headlines', 'Tous les titres football')}</span><span className="arr">→</span></Link></Magnetic>
+            </div>
+          </Reveal>
+        </div>
+      </section>
+
       {/* ---------------- COVERAGE ---------------- */}
       <section className="section" style={{ paddingTop: 0 }}>
         <div className="wrap">
           <div className="section-head">
             <div>
               <Reveal><span className="label">{bi('Coverage', 'Couverture')} · 05</span></Reveal>
-              <Reveal delay={70}><h2>{bi('Eight leagues.', 'Huit ligues.')}<br /><em className="italic gold">{bi('One standard.', 'Un seul standard.')}</em></h2></Reveal>
+              <Reveal delay={70}><h2>{`${data.meta.leagues.length} ${bi('competitions.', 'compétitions.')}`}<br /><em className="italic gold">{bi('One standard.', 'Un seul standard.')}</em></h2></Reveal>
             </div>
             <Reveal delay={140}>
               <p>{bi(
-                'Every remaining fixture of the 2026/27 season is modelled. The 1,692 upcoming matches below all carry full market sets — no cherry-picking of “safe” fixtures.',
-                'Chaque match restant de la saison 2026/27 est modélisé. Les 1 692 rencontres à venir ci-dessous portent toutes l’ensemble des marchés — aucune sélection opportuniste de matchs « sûrs ».'
+                `Every league we can model from free historical data is here: ${data.meta.leagues.length} competitions in ${data.meta.countries} countries, plus every other match in the global daily feed. ${data.meta.predicted_count.toLocaleString('en-US')} listed matches carry full model predictions; matches outside our team history stay visible with live scores and are marked “No model coverage”.`,
+                `Chaque ligue que nous pouvons modéliser avec des données historiques gratuites est ici : ${data.meta.leagues.length} compétitions dans ${data.meta.countries} pays, plus tous les autres matchs du flux quotidien mondial. ${data.meta.predicted_count.toLocaleString('fr-FR')} matchs listés portent des prédictions complètes ; les matchs hors de notre historique d’équipes restent visibles avec les scores en direct et sont marqués « Hors couverture du modèle ».`
               )}</p>
             </Reveal>
           </div>
