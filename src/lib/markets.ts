@@ -146,12 +146,12 @@ export function lineOf(market: string): number {
 export function marketsFor(fx: Fixture, lg: LeagueMeta): Markets {
   const hit = cache.get(fx.id)
   if (hit) return hit
-  const [lh, la] = fx.lam
+  const [lh, la] = fx.lam as Pair
   const M = scoreMatrix(lh, la)
   const baseM = scoreMatrix(lg.bl[0], lg.bl[1])
   const baseP = mat1x2(baseM)
-  const hM = scoreMatrix(fx.ht[0], fx.ht[1])
-  const sM = scoreMatrix(Math.max(lh - fx.ht[0], 0.08), Math.max(la - fx.ht[1], 0.08))
+  const hM = scoreMatrix((fx.ht as Pair)[0], (fx.ht as Pair)[1])
+  const sM = scoreMatrix(Math.max(lh - (fx.ht as Pair)[0], 0.08), Math.max(la - (fx.ht as Pair)[1], 0.08))
   const baseHM = scoreMatrix(lg.bl[0] * lg.hts, lg.bl[1] * lg.hts)
   const baseSM = scoreMatrix(lg.bl[0] * (1 - lg.hts), lg.bl[1] * (1 - lg.hts))
 
@@ -159,12 +159,12 @@ export function marketsFor(fx: Fixture, lg: LeagueMeta): Markets {
   const add = (market: string, side: string, p: number, base: number, family: Family) =>
     cands.push({ key: `${market}:${side}`, market, side, p, base, family })
 
-  add('ft1x2', '1', fx.p[0], baseP[0], 'result')
-  add('ft1x2', 'X', fx.p[1], baseP[1], 'result')
-  add('ft1x2', '2', fx.p[2], baseP[2], 'result')
-  add('dc', '1X', fx.p[0] + fx.p[1], baseP[0] + baseP[1], 'double')
-  add('dc', '12', fx.p[0] + fx.p[2], baseP[0] + baseP[2], 'double')
-  add('dc', 'X2', fx.p[1] + fx.p[2], baseP[1] + baseP[2], 'double')
+  add('ft1x2', '1', (fx.p as Tri)[0], baseP[0], 'result')
+  add('ft1x2', 'X', (fx.p as Tri)[1], baseP[1], 'result')
+  add('ft1x2', '2', (fx.p as Tri)[2], baseP[2], 'result')
+  add('dc', '1X', (fx.p as Tri)[0] + (fx.p as Tri)[1], baseP[0] + baseP[1], 'double')
+  add('dc', '12', (fx.p as Tri)[0] + (fx.p as Tri)[2], baseP[0] + baseP[2], 'double')
+  add('dc', 'X2', (fx.p as Tri)[1] + (fx.p as Tri)[2], baseP[1] + baseP[2], 'double')
 
   const mb = bttsMat(M), bb = bttsMat(baseM)
   add('btts', 'yes', mb, bb, 'btts')
@@ -233,8 +233,8 @@ export function marketsFor(fx: Fixture, lg: LeagueMeta): Markets {
   const expA = M.reduce((s, row, i) => s + row.reduce((a, b, j) => a + j * b, 0), 0)
 
   const mk: Markets = {
-    p: fx.p, baseP, M, baseM, hM, sM, baseHM, baseSM,
-    lamH1: fx.ht[0], lamA1: fx.ht[1], lamH2: Math.max(lh - fx.ht[0], 0.08), lamA2: Math.max(la - fx.ht[1], 0.08),
+    p: fx.p as Tri, baseP, M, baseM, hM, sM, baseHM, baseSM,
+    lamH1: (fx.ht as Pair)[0], lamA1: (fx.ht as Pair)[1], lamH2: Math.max(lh - (fx.ht as Pair)[0], 0.08), lamA2: Math.max(la - (fx.ht as Pair)[1], 0.08),
     correct: correct.slice(0, 6), cnOver, ycOver, candidates: cands, expH, expA,
   }
   cache.set(fx.id, mk)
@@ -401,10 +401,10 @@ export function reasonFor(c: Cand, fx: Fixture, mk: Markets, lg: LeagueMeta, dat
       : (en ? `${home ? Hn : An} average ${n2(T.gf, lang)} goals per match; line at ${n2(line, lang, 1)}. ${edge}` : `${home ? Hn : An} moyenne ${n2(T.gf, lang)} but par match ; ligne à ${n2(line, lang, 1)}. ${edge}`)
   }
   if (m === 'ht1x2' || m.startsWith('ht_ou')) {
-    const share = (fx.ht[0] + fx.ht[1]) / (fx.lam[0] + fx.lam[1])
+    const share = ((fx.ht as Pair)[0] + (fx.ht as Pair)[1]) / ((fx.lam as Pair)[0] + (fx.lam as Pair)[1])
     return en
-      ? `First-half model expects ${n2(fx.ht[0] + fx.ht[1], lang)} goals (${pct(share, lang)} of the full-time total). ${edge}`
-      : `Le modèle attend ${n2(fx.ht[0] + fx.ht[1], lang)} but en 1re mi-temps (${pct(share, lang)} du total). ${edge}`
+      ? `First-half model expects ${n2((fx.ht as Pair)[0] + (fx.ht as Pair)[1], lang)} goals (${pct(share, lang)} of the full-time total). ${edge}`
+      : `Le modèle attend ${n2((fx.ht as Pair)[0] + (fx.ht as Pair)[1], lang)} but en 1re mi-temps (${pct(share, lang)} du total). ${edge}`
   }
   if (m === 'sh1x2' || m.startsWith('sh_ou')) {
     const tot = mk.lamH2 + mk.lamA2

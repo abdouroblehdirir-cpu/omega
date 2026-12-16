@@ -4,7 +4,7 @@ import { useT } from '../lib/i18n'
 
 interface QA { q_en: string; q_fr: string; a_en: string; a_fr: string }
 
-const QA: QA[] = [
+const QA_RAW: QA[] = [
   {
     q_en: 'Is OMEGA really free?', q_fr: 'OMEGA est-il vraiment gratuit ?',
     a_en: 'Yes. No subscription, no account, no ads, no bookmaker affiliate links. The site is static, the data sources are public and the code is open on GitHub. There is no hidden product to sell.',
@@ -17,8 +17,8 @@ const QA: QA[] = [
   },
   {
     q_en: 'How do I read a probability such as 68%?', q_fr: 'Comment lire une probabilité comme 68 % ?',
-    a_en: 'It means: across many similar situations, the model expects the event to happen about 68 times out of 100. On real backtest selections, the observed frequency matches the stated probability closely (calibration error below 0.5 points across 76,678 candidate selections). It never means “this will happen”.',
-    a_fr: 'Cela signifie : sur beaucoup de situations similaires, le modèle attend que l’événement se produise environ 68 fois sur 100. Sur de vraies sélections de backtest, la fréquence observée correspond de près à la probabilité annoncée (erreur de calibration inférieure à 0,5 point sur 76 678 sélections candidates). Cela ne veut jamais dire « cela va arriver ».',
+    a_en: 'It means: across many similar situations, the model expects the event to happen about 68 times out of 100. On real backtest selections, the observed frequency matches the stated probability closely (calibration error {{ece}} points across {{candidates}} candidate selections). It never means “this will happen”.',
+    a_fr: 'Cela signifie : sur beaucoup de situations similaires, le modèle attend que l’événement se produise environ 68 fois sur 100. Sur de vraies sélections de backtest, la fréquence observée correspond de près à la probabilité annoncée (erreur de calibration de {{ece}} point sur {{candidates}} sélections candidates). Cela ne veut jamais dire « cela va arriver ».',
   },
   {
     q_en: 'What is the difference between “Safest” and “Most approved”?', q_fr: 'Quelle différence entre « Plus sûr » et « Plus approuvé » ?',
@@ -27,23 +27,23 @@ const QA: QA[] = [
   },
   {
     q_en: 'Do you really use 20 frontier AI models and 100 football models?', q_fr: 'Utilisez-vous vraiment 20 modèles d’IA de pointe et 100 modèles de football ?',
-    a_en: 'No — and we will not pretend to. OMEGA runs zero LLM API calls. It uses ten genuinely distinct quantitative models (three Dixon-Coles Poisson fits, venue splits, Elo, momentum, xG, negative binomial, league baseline and Bradley-Terry-Davidson), each scored individually in the backtest. Exaggerating the count would be marketing, not intelligence.',
-    a_fr: 'Non — et nous ne ferons pas semblant. OMEGA n’effectue aucun appel à une API de LLM. Il utilise dix modèles quantitatifs réellement distincts (trois ajustements de Poisson Dixon-Coles, splits domicile/extérieur, Elo, dynamique, xG, binomiale négative, moyenne de ligue et Bradley-Terry-Davidson), chacun noté individuellement dans le backtest. Gonfler le nombre serait du marketing, pas de l’intelligence.',
+    a_en: 'No — and we will not pretend to. OMEGA runs zero LLM API calls. It uses {{models}} genuinely distinct quantitative models (five Dixon-Coles Poisson fits with different memory and regularisation, venue splits, two Elo ratings, momentum, three xG models, two negative-binomial tails, league baseline and Bradley-Terry-Davidson), each scored individually in the backtest. Exaggerating the count would be marketing, not intelligence.',
+    a_fr: 'Non — et nous ne ferons pas semblant. OMEGA n’effectue aucun appel à une API de LLM. Il utilise {{models}} modèles quantitatifs réellement distincts (cinq ajustements de Poisson Dixon-Coles avec mémoires et régularisation différentes, splits domicile/extérieur, deux Elo, dynamique, trois modèles xG, deux queues binomiales négatives, moyenne de ligue et Bradley-Terry-Davidson), chacun noté individuellement dans le backtest. Gonfler le nombre serait du marketing, pas de l’intelligence.',
   },
   {
     q_en: 'Does the model beat the bookmakers?', q_fr: 'Le modèle bat-il les bookmakers ?',
-    a_en: 'Not on average. In our walk-forward backtest, the ensemble’s 1X2 log-loss is about 0.022 worse than the closing market average, and a naive value rule against closing odds lost 7.3% over 650 bets. We publish this because knowing the limit of a model is part of the product.',
-    a_fr: 'Pas en moyenne. Dans notre backtest glissant, la perte logarithmique 1X2 de l’ensemble est supérieure d’environ 0,022 à la moyenne du marché de clôture, et une règle value naïve face aux cotes de clôture a perdu 7,3 % sur 650 paris. Nous le publions car connaître la limite d’un modèle fait partie du produit.',
+    a_en: 'Not on average. In our walk-forward backtest, the ensemble’s 1X2 log-loss is {{lldelta}} worse than the closing market average, and a naive value rule against closing odds returned {{roi}} over {{valuen}} bets. We publish this because knowing the limit of a model is part of the product.',
+    a_fr: 'Pas en moyenne. Dans notre backtest glissant, la perte logarithmique 1X2 de l’ensemble est supérieure de {{lldelta}} à la moyenne du marché de clôture, et une règle value naïve face aux cotes de clôture a rapporté {{roi}} sur {{valuen}} paris. Nous le publions car connaître la limite d’un modèle fait partie du produit.',
   },
   {
     q_en: 'How often does the data change?', q_fr: 'À quelle fréquence les données changent-elles ?',
-    a_en: 'The GitHub Actions workflow runs every day at 06:00 UTC and on every push: it fetches the sources, rebuilds the backtest, regenerates predictions for all remaining fixtures and redeploys. The edition date and UTC timestamp are shown in the header and footer, with the dataset SHA-256 hash.',
-    a_fr: 'Le workflow GitHub Actions s’exécute chaque jour à 06:00 UTC et à chaque push : il collecte les sources, relance le backtest, régénère les prédictions de tous les matchs restants et redéploie. La date d’édition et l’horodatage UTC sont affichés en en-tête et en pied de page, avec l’empreinte SHA-256 du jeu de données.',
+    a_en: 'The GitHub Actions workflow runs every 30 minutes (and on every push): it fetches the sources, rebuilds the backtest, regenerates predictions for the next days and the live board, pulls fresh RSS headlines and redeploys. The page also checks the dataset hash every minute and reloads itself when a new edition is out. The rebuild takes a few minutes, so live scores can lag behind the source. The UTC timestamp is shown in the header and footer, with the dataset SHA-256 hash.',
+    a_fr: 'Le workflow GitHub Actions s’exécute toutes les 30 minutes (et à chaque push) : il collecte les sources, relance le backtest, régénère les prédictions des prochains jours et le tableau live, récupère de nouveaux titres RSS et redéploie. La page vérifie aussi l’empreinte toutes les minutes et se recharge dès qu’une nouvelle édition est publiée. La reconstruction prend quelques minutes ; les scores en direct peuvent donc avoir du retard sur la source. L’horodatage UTC est affiché en en-tête et en pied de page, avec l’empreinte SHA-256.',
   },
   {
     q_en: 'Which leagues and markets are covered?', q_fr: 'Quelles ligues et quels marchés sont couverts ?',
-    a_en: 'Eight European leagues: Premier League, Championship, La Liga, Serie A, Bundesliga, Ligue 1, Eredivisie and Primeira Liga. For every remaining 2026/27 fixture: regular-time 1X2 and double chance, total goals and team goals over/under, both teams to score, first-half and second-half 1X2 and totals, full-time corners and yellow cards over/under, plus top correct scores. Every match also shows the ten-model breakdown.',
-    a_fr: 'Huit ligues européennes : Premier League, Championship, Liga, Serie A, Bundesliga, Ligue 1, Eredivisie et Liga Portugal. Pour chaque match restant de 2026/27 : 1X2 et double chance temps réglementaire, plus/moins buts totaux et par équipe, les deux équipes marquent, 1X2 et totaux première et deuxième mi-temps, plus/moins corners et cartons jaunes fin de match, ainsi que les meilleurs scores exacts. Chaque match affiche aussi le détail des dix modèles.',
+    a_en: '{{leagues}} competitions in {{countries}} countries — every league with reliable free historical data from football-data.co.uk, from the Premier League to Argentina, Brazil, Japan, Mexico and MLS. Every modelled match has: regular-time 1X2 and double chance, total goals and team goals over/under, both teams to score, first-half and second-half 1X2 and totals, full-time corners and yellow cards over/under (where the source has them), plus top correct scores and the full {{models}}-model breakdown.',
+    a_fr: '{{leagues}} compétitions dans {{countries}} pays — chaque ligue disposant de données historiques gratuites fiables via football-data.co.uk, de la Premier League à l’Argentine, au Brésil, au Japon, au Mexique et à la MLS. Chaque match modélisé dispose de : 1X2 et double chance temps réglementaire, plus/moins buts totaux et par équipe, les deux équipes marquent, 1X2 et totaux première et deuxième mi-temps, plus/moins corners et cartons jaunes fin de match (quand la source les fournit), les meilleurs scores exacts et le détail des {{models}} modèles.',
   },
   {
     q_en: 'Why are there no first-half corner or card markets?', q_fr: 'Pourquoi n’y a-t-il pas de marchés corners ou cartons en mi-temps ?',
@@ -60,11 +60,37 @@ const QA: QA[] = [
     a_en: 'Yes. The methodology page lists the exact sources and counts. The repository contains the full pipeline: run python3 scripts/build_data.py and compare the dataset hash with the one printed in the footer. If the numbers do not match, open an issue.',
     a_fr: 'Oui. La page méthodologie liste les sources et compteurs exacts. Le dépôt contient tout le pipeline : lancez python3 scripts/build_data.py et comparez l’empreinte du jeu de données avec celle du pied de page. Si les chiffres ne correspondent pas, ouvrez un ticket.',
   },
+  {
+    q_en: 'Are all matches in the world predicted?', q_fr: 'Tous les matchs du monde sont-ils prédits ?',
+    a_en: 'Not all. The global daily feed lists {{listed}} matches over the coming days, and {{predicted}} of them have a full model prediction because both teams are in our historical database. The remaining matches are between clubs outside our 38 modelled competitions; they stay visible with live scores and results, marked “No model coverage”, rather than receiving an invented probability. On some days (for example cup days) the share with a prediction is lower.',
+    a_fr: 'Pas tous. Le flux quotidien mondial liste {{listed}} matchs sur les prochains jours, et {{predicted}} d’entre eux ont une prédiction complète car les deux équipes figurent dans notre base historique. Les autres matchs opposent des clubs hors de nos 38 compétitions modélisées ; ils restent visibles avec scores et résultats en direct, marqués « Hors couverture du modèle », plutôt que d’inventer une probabilité. Certains jours (par exemple les jours de coupe), la part prédite est plus faible.',
+  },
+  {
+    q_en: 'Where do live scores, results and news come from?', q_fr: 'D’où viennent les scores en direct, les résultats et les actualités ?',
+    a_en: 'Scores, live minutes, half-time scores and match status come from the public LiveScore feed, which covers all soccer matches worldwide. Yesterday’s hit/miss ledger is computed by rebuilding the model with only the data available before each matchday, then grading the safest pick against the final score. Headlines and summaries come from public RSS feeds (BBC Sport, Sky Sports, The Guardian, 90min) and link to the original publisher. OMEGA does not translate or rewrite headlines.',
+    a_fr: 'Les scores, minutes en direct, scores à la mi-temps et statuts viennent du flux public LiveScore, qui couvre tous les matchs de football dans le monde. Le registre réussite/échec d’hier est calculé en reconstruisant le modèle avec uniquement les données disponibles avant chaque journée, puis en notant le pari le plus sûr face au score final. Les titres et résumés viennent de flux RSS publics (BBC Sport, Sky Sports, The Guardian, 90min) et renvoient à l’éditeur d’origine. OMEGA ne traduit ni ne réécrit les titres.',
+  },
 ]
 
-export default function FAQ() {
+export default function FAQ({ data }: { data: any }) {
   const { bi } = useT()
   const [open, setOpen] = useState<number | null>(0)
+  const m = data.meta
+  const b = data.backtest.summary
+  const vars: Record<string, string> = {
+    ece: (Math.abs(b.ece) * 100).toFixed(2),
+    candidates: b.candidates.toLocaleString('en-US'),
+    models: String(m.models),
+    lldelta: Math.abs(b.log_loss - (b.market_log_loss ?? 0)).toFixed(3),
+    roi: `${(data.backtest.rules.value.roi * 100).toFixed(1)}%`,
+    valuen: String(data.backtest.rules.value.n),
+    leagues: String(m.leagues.length),
+    countries: String(m.countries),
+    listed: m.fixture_count.toLocaleString('en-US'),
+    predicted: m.predicted_count.toLocaleString('en-US'),
+  }
+  const fill = (t: string) => t.replace(/\{\{(\w+)\}\}/g, (_, k) => vars[k] ?? '')
+  const QA: QA[] = QA_RAW.map((q) => ({ ...q, a_en: fill(q.a_en), a_fr: fill(q.a_fr) }))
   return (
     <div className="page">
       <section className="page-hero">
