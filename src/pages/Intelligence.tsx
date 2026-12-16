@@ -21,14 +21,14 @@ export default function Intelligence({ data }: { data: any }) {
           <div className="kicker mono"><span className="label">{bi('Walk-forward ledger', 'Registre glissant')}</span></div>
           <h1>{bi('Intelligence', 'Intelligence')}<br /><em className="gold">& {bi('performance.', 'performance.')}</em></h1>
           <p className="lede">{bi(
-            'Every number on this page comes from a strict walk-forward backtest: the model predicts a match using only data available before kickoff, then learns from the result. Two full seasons, eight leagues, 4,140 matches, no peeking.',
-            'Chaque chiffre de cette page provient d’un backtest strictement glissant : le modèle prédit un match avec uniquement les données disponibles avant le coup d’envoi, puis apprend du résultat. Deux saisons complètes, huit ligues, 4 140 matchs, aucune anticipation.'
+            `Every number on this page comes from a strict walk-forward backtest: the model predicts a match using only data available before kickoff, then learns from the result. ${s.matches.toLocaleString('en-US')} matches in ${s.leagues} competitions, no peeking.`,
+            `Chaque chiffre de cette page provient d’un backtest strictement glissant : le modèle prédit un match avec uniquement les données disponibles avant le coup d’envoi, puis apprend du résultat. ${s.matches.toLocaleString('fr-FR')} matchs dans ${s.leagues} compétitions, aucune anticipation.`
           )}</p>
           <div className="hero-meta">
             <span className="chip gold">2025/26 – 2026/27</span>
             <span className="chip">{s.matches.toLocaleString('en-US')} {bi('matches', 'matchs')}</span>
             <span className="chip">{s.candidates.toLocaleString('en-US')} {bi('candidate selections', 'sélections candidates')}</span>
-            <span className="chip">{bi('10 models', '10 modèles')}</span>
+            <span className="chip">{data.meta.models} {bi('models', 'modèles')}</span>
           </div>
         </div>
       </section>
@@ -57,7 +57,7 @@ export default function Intelligence({ data }: { data: any }) {
               `the ensemble does not beat the closing market. Its 1X2 log-loss (${fmtNum(s.log_loss, 3)}) is ${fmtNum(s.log_loss - (s.market_log_loss || 0), 3)} worse than the market average (${fmtNum(s.market_log_loss || 0, 3)}), and a naive value rule against closing odds lost ${fmtPct(Math.abs(bt.rules.value.roi), 1)} on ${bt.rules.value.n} bets.`,
               `l’ensemble ne bat pas le marché de clôture. Sa perte logarithmique 1X2 (${fmtNum(s.log_loss, 3)}) est supérieure de ${fmtNum(s.log_loss - (s.market_log_loss || 0), 3)} à la moyenne du marché (${fmtNum(s.market_log_loss || 0, 3)}), et une règle value naïve face aux cotes de clôture a perdu ${fmtPct(Math.abs(bt.rules.value.roi), 1)} sur ${bt.rules.value.n} paris.`
             )}</b>{' '}{bi(
-              'What the model does deliver is near-market accuracy, strong calibration and a fully documented, continuously self-correcting process. Everything below is shown whether it flatters us or not.',
+              'What the model does deliver is near-market accuracy, strong calibration and a fully documented, continuously self-correcting process. Everything below is shown whether it flatters us or not. The “last two days” ledger on the Live page adds an out-of-sample, pre-match record that is never edited.',
               'Ce que le modèle apporte : une précision proche du marché, une forte calibration et un processus documenté qui s’auto-corrige en continu. Tout ce qui suit est affiché, que cela nous flatte ou non.'
             )}</p>
           </div>
@@ -68,11 +68,11 @@ export default function Intelligence({ data }: { data: any }) {
             <div className="card">
               <div className="card-h">
                 <h3>{bi('Rolling log-loss', 'Perte logarithmique glissante')}</h3>
-                <span className="mono">{bi('150-match buckets', 'blocs de 150 matchs')}</span>
+                <span className="mono">{bi('400-match buckets', 'blocs de 400 matchs')}</span>
               </div>
               <p className="card-sub">{bi(
-                'Lower is better. Each point is the average 1X2 log-loss over the preceding 150 matches. The dashed line is the closing market average — the benchmark we have not beaten.',
-                'Plus bas est mieux. Chaque point est la perte logarithmique 1X2 moyenne sur les 150 matchs précédents. La ligne pointillée est la moyenne du marché de clôture — la référence que nous n’avons pas battue.'
+                'Lower is better. Each point is the average 1X2 log-loss over the preceding 400 matches. The line is the closing market average — the benchmark we have not beaten.',
+                'Plus bas est mieux. Chaque point est la perte logarithmique 1X2 moyenne sur les 400 matchs précédents. La ligne est la moyenne du marché de clôture — la référence que nous n’avons pas battue.'
               )}</p>
               <RollingChart series={bt.series} />
               <div className="legend" style={{ marginTop: 10 }}>
@@ -102,8 +102,8 @@ export default function Intelligence({ data }: { data: any }) {
               <span className="mono">RULE 01</span>
               <h3>{bi('Safest pick', 'Pari le plus sûr')}</h3>
               <p>{bi(
-                'Per match: the candidate selection with the highest calibrated probability of at least 68%, one per market family. Backtested on all 4,140 matches.',
-                'Par match : la sélection à la probabilité calibrée la plus élevée, au moins 68 %, une par famille de marché. Testé sur les 4 140 matchs.'
+                `Per match: the candidate selection with the highest calibrated probability of at least 68%, one per market family. Backtested on all ${s.matches.toLocaleString('en-US')} matches.`,
+                `Par match : la sélection à la probabilité calibrée la plus élevée, au moins 68 %, une par famille de marché. Testé sur les ${s.matches.toLocaleString('fr-FR')} matchs.`
               )}</p>
               <div className="rule-figs">
                 <div><b>{fmtPct(bt.rules.safe.hit_rate, 1)}</b>{bi('hit rate', 'taux de réussite')}</div>
@@ -153,8 +153,8 @@ export default function Intelligence({ data }: { data: any }) {
                 <span className="mono">{bi('final backtest state', 'état final du backtest')}</span>
               </div>
               <p className="card-sub">{bi(
-                'Weights are exponential of recent composite log-loss (half-life ≈ 230 matches). Each model is scored on 1X2, over/under 2.5 and BTTS.',
-                'Les poids sont l’exponentielle de la perte logarithmique composite récente (demi-vie ≈ 230 matchs). Chaque modèle est noté sur 1X2, plus/moins 2,5 et BTTS.'
+                'Weights are exponential of recent composite log-loss (effective half-life ≈ 140 matches). Each model is scored on 1X2, over/under 2.5 and BTTS.',
+                'Les poids sont l’exponentielle de la perte logarithmique composite récente (demi-vie effective ≈ 140 matchs). Chaque modèle est noté sur 1X2, plus/moins 2,5 et BTTS.'
               )}</p>
               <div className="weights">
                 {bt.models.map((m: any, i: number) => (
@@ -197,8 +197,8 @@ export default function Intelligence({ data }: { data: any }) {
                 </tbody>
               </table>
               <p className="panel-note">{bi(
-                'The league baseline is the toughest benchmark in the Championship and Bundesliga, where home advantage and goal totals differ most.',
-                'La moyenne de ligue est la référence la plus exigeante en Championship et en Bundesliga, où l’avantage du terrain et les totaux de buts diffèrent le plus.'
+                'Every one of the modelled competitions is scored separately. Smaller samples (second divisions, cups and cross-league fixtures) swing more; read them with that in mind.',
+                'Chaque compétition modélisée est notée séparément. Les petits échantillons (deuxièmes divisions, coupes et matchs inter-ligues) varient davantage ; lisez-les avec cette réserve.'
               )}</p>
             </div>
           </Reveal>
@@ -225,7 +225,7 @@ export default function Intelligence({ data }: { data: any }) {
                         <td><b>{sn.n.toLocaleString('en-US')}</b></td>
                         <td>{fmtPct(sn.acc, 1)}</td>
                         <td>{fmtNum(sn.T, 3)}</td>
-                        <td><span className="lg-name" style={{ fontSize: 13 }}>{modelById[data.models[mi].id]?.id}</span></td>
+                        <td><span className="lg-name" style={{ fontSize: 13 }}>{data.models[mi].id}</span></td>
                         <td><b>{fmtPct(sn.w[mi], 1)}</b></td>
                       </tr>
                     )
@@ -233,8 +233,8 @@ export default function Intelligence({ data }: { data: any }) {
                 </tbody>
               </table>
               <p className="panel-note">{bi(
-                'Weight rule: wₘ ∝ exp(−η · EMA(log-lossₘ)), η = 16, EMA decay = 0.997, after a 120-match burn-in. Temperature gradient step: −0.0015 per match, clamped to [0.65, 1.60].',
-                'Règle des poids : wₘ ∝ exp(−η · EMA(perteₘ)), η = 16, décroissance EMA = 0,997, après 120 matchs d’amorçage. Pas de gradient de température : −0,0015 par match, borné à [0,65 ; 1,60].'
+                'Weight rule: wₘ ∝ exp(−η · EMA(log-lossₘ)), η = 16, EMA decay = 0.995, after a 300-match burn-in. Temperature gradient step: −0.0015 per match, clamped to [0.65, 1.60].',
+                'Règle des poids : wₘ ∝ exp(−η · EMA(perteₘ)), η = 16, décroissance EMA = 0,995, après 300 matchs d’amorçage. Pas de gradient de température : −0,0015 par match, borné à [0,65 ; 1,60].'
               )}</p>
             </div>
           </Reveal>
