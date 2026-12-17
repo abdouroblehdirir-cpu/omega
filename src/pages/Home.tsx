@@ -68,8 +68,8 @@ export default function Home({ data }: { data: any }) {
           </div>
           <div className="hero-side">
             <p>{bi(
-              'A free global football intelligence desk. Real fixture data, sixteen quantitative models in a self-calibrating ensemble, live scores and a daily hit/miss ledger. Every miss stays on the record. No bookmaker links. No hype. No guarantees.',
-              'Une cellule mondiale gratuite d’intelligence football. De vraies données de matchs, seize modèles quantitatifs en ensemble auto-calibré, scores en direct et registre quotidien réussite/échec. Chaque erreur reste consignée. Aucun lien bookmaker. Aucune promesse. Aucune garantie.'
+              'A free global football intelligence desk. Real fixture data, twenty quantitative models in a self-calibrating ensemble, live scores and a daily hit/miss ledger. Every miss stays on the record. No bookmaker links. No hype. No guarantees.',
+              'Une cellule mondiale gratuite d’intelligence football. De vraies données de matchs, vingt modèles quantitatifs en ensemble auto-calibré, scores en direct et registre quotidien réussite/échec. Chaque erreur reste consignée. Aucun lien bookmaker. Aucune promesse. Aucune garantie.'
             )}</p>
             <div className="hero-ctas">
               <Magnetic><Link to="/fixtures" className="btn btn-solid"><span>{bi('Enter the fixture room', 'Entrer dans la salle des matchs')}</span><span className="arr">→</span></Link></Magnetic>
@@ -198,7 +198,7 @@ export default function Home({ data }: { data: any }) {
               <div className="home-live-col">
                 <h3>● {bi('Live & today', 'En direct et aujourd’hui')} <span>· {data.live.counts.live} {bi('in play', 'en cours')}</span></h3>
                 {liveNow.map((m: any) => (
-                  <Link key={m.id} to="/live" className="hl-row">
+                  <Link key={m.id} to="/fixtures?live=1" className="hl-row">
                     <span className={`hl-st ${m.st === 'LIVE' || m.st === 'HT' ? 'on' : ''}`}>
                       {m.st === 'LIVE' ? (m.min != null ? `${m.min}'` : 'LIVE') : m.st === 'HT' ? 'HT' : m.st === 'FT' ? 'FT' : m.t}
                     </span>
@@ -207,21 +207,21 @@ export default function Home({ data }: { data: any }) {
                   </Link>
                 ))}
                 {!liveNow.length && <div className="empty-state">{bi('No matches in today’s feed.', 'Aucun match dans le flux du jour.')}</div>}
-                <Link to="/live" className="btn" style={{ marginTop: 14 }}><span>{bi('Open the live board', 'Ouvrir le tableau live')}</span><span className="arr">→</span></Link>
+                <Link to="/fixtures?live=1" className="btn" style={{ marginTop: 14 }}><span>{bi('Open the live board', 'Ouvrir le tableau live')}</span><span className="arr">→</span></Link>
               </div>
             </Reveal>
             <Reveal delay={110}>
               <div className="home-live-col">
                 <h3>✓ {bi('Yesterday’s ledger', 'Registre d’hier')} <span>· {yesterday ? yesterday.hit : 0} {bi('hit', 'réussis')} · {yesterday ? yesterday.miss : 0} {bi('missed', 'manqués')}</span></h3>
                 {hitList.map((m: any) => (
-                  <Link key={m.id} to="/live" className="hl-row hl-graded">
+                  <Link key={m.id} to="/fixtures?live=1" className="hl-row hl-graded">
                     <span className={`hl-mark ${m.pk.hit ? 'ok' : 'no'}`}>{m.pk.hit ? '✓' : '✗'}</span>
                     <span className="hl-teams"><small>{fmtDate(yesterday.d, lang)} · {m.comp}</small>{m.h} {m.hs}–{m.as} {m.a}</span>
                     <span className="hl-pick">{m.pk.p ? fmtPct(m.pk.p) : ''}</span>
                   </Link>
                 ))}
                 {!hitList.length && <div className="empty-state">{bi('No graded picks for yesterday.', 'Aucun pari noté pour hier.')}</div>}
-                <Link to="/live" className="btn" style={{ marginTop: 14 }}><span>{bi('See every hit and miss', 'Voir chaque réussite et échec')}</span><span className="arr">→</span></Link>
+                <Link to="/fixtures?live=1" className="btn" style={{ marginTop: 14 }}><span>{bi('See every hit and miss', 'Voir chaque réussite et échec')}</span><span className="arr">→</span></Link>
               </div>
             </Reveal>
           </div>
@@ -259,10 +259,10 @@ export default function Home({ data }: { data: any }) {
             </Reveal>
             <Reveal className="method-card" delay={110}>
               <div className="num">02 / {bi('Model', 'Modéliser')}</div>
-              <h3>{bi('Sixteen models, one ensemble', 'Seize modèles, un ensemble')}</h3>
+              <h3>{bi('Twenty models, one ensemble', 'Vingt modèles, un ensemble')}</h3>
               <p>{bi(
-                'Five Dixon-Coles Poisson fits at different memory lengths and regularisation, venue splits, two Elo ratings, momentum, three xG models, two negative-binomial tails, league baseline and Bradley-Terry-Davidson. Each member earns its weight from walk-forward log-loss — online, match by match.',
-                'Cinq ajustements Poisson Dixon-Coles (mémoires et régularisation différentes), splits domicile/extérieur, deux Elo, dynamique, trois modèles xG, deux queues binomiales négatives, moyenne de ligue et Bradley-Terry-Davidson. Chaque membre gagne son poids via la perte logarithmique glissante — en ligne, match par match.'
+                'Nine Dixon-Coles Poisson fits at different memory lengths and regularisation, venue splits, two Elo ratings, momentum, three xG models, two negative-binomial tails, league baseline and Bradley-Terry-Davidson. Each member earns its weight from walk-forward log-loss — online, match by match.',
+                'Neuf ajustements Poisson Dixon-Coles (mémoires et régularisation différentes), splits domicile/extérieur, deux Elo, dynamique, trois modèles xG, deux queues binomiales négatives, moyenne de ligue et Bradley-Terry-Davidson. Chaque membre gagne son poids via la perte logarithmique glissante — en ligne, match par match.'
               )}</p>
               <div className="method-visual">
                 <div className="mv-rows">
@@ -408,7 +408,7 @@ export default function Home({ data }: { data: any }) {
           </div>
           <Reveal>
             <div style={{ display: 'flex', justifyContent: 'center', marginTop: 34 }}>
-              <Magnetic><Link to="/news" className="btn"><span>{bi('All football headlines', 'Tous les titres football')}</span><span className="arr">→</span></Link></Magnetic>
+              <Magnetic><Link to="/fixtures?news=1" className="btn"><span>{bi('All football headlines', 'Tous les titres football')}</span><span className="arr">→</span></Link></Magnetic>
             </div>
           </Reveal>
         </div>
