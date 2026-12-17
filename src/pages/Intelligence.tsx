@@ -57,8 +57,8 @@ export default function Intelligence({ data }: { data: any }) {
               `the ensemble does not beat the closing market. Its 1X2 log-loss (${fmtNum(s.log_loss, 3)}) is ${fmtNum(s.log_loss - (s.market_log_loss || 0), 3)} worse than the market average (${fmtNum(s.market_log_loss || 0, 3)}), and a naive value rule against closing odds lost ${fmtPct(Math.abs(bt.rules.value.roi), 1)} on ${bt.rules.value.n} bets.`,
               `l’ensemble ne bat pas le marché de clôture. Sa perte logarithmique 1X2 (${fmtNum(s.log_loss, 3)}) est supérieure de ${fmtNum(s.log_loss - (s.market_log_loss || 0), 3)} à la moyenne du marché (${fmtNum(s.market_log_loss || 0, 3)}), et une règle value naïve face aux cotes de clôture a perdu ${fmtPct(Math.abs(bt.rules.value.roi), 1)} sur ${bt.rules.value.n} paris.`
             )}</b>{' '}{bi(
-              'What the model does deliver is near-market accuracy, strong calibration and a fully documented, continuously self-correcting process. Everything below is shown whether it flatters us or not. The “last two days” ledger on the Live page adds an out-of-sample, pre-match record that is never edited.',
-              'Ce que le modèle apporte : une précision proche du marché, une forte calibration et un processus documenté qui s’auto-corrige en continu. Tout ce qui suit est affiché, que cela nous flatte ou non.'
+              'What the model does deliver is near-market accuracy, strong calibration and a fully documented, continuously self-correcting process. Everything below is shown whether it flatters us or not. The “last two days” ledger in the Live board toggle on the Match centre adds an out-of-sample, pre-match record that is never edited.',
+              'Ce que le modèle apporte : une précision proche du marché, une forte calibration et un processus documenté qui s’auto-corrige en continu. Tout ce qui suit est affiché, que cela nous flatte ou non. Le registre « deux derniers jours » du tableau live, dans le centre des matchs, ajoute un historique hors échantillon, pré-match, qui n’est jamais modifié.'
             )}</p>
           </div>
         </Reveal>
@@ -225,7 +225,7 @@ export default function Intelligence({ data }: { data: any }) {
                         <td><b>{sn.n.toLocaleString('en-US')}</b></td>
                         <td>{fmtPct(sn.acc, 1)}</td>
                         <td>{fmtNum(sn.T, 3)}</td>
-                        <td><span className="lg-name" style={{ fontSize: 13 }}>{data.models[mi].id}</span></td>
+                        <td><span className="lg-name" style={{ fontSize: 13 }}>{modelById[data.models[mi].id]?.id}</span></td>
                         <td><b>{fmtPct(sn.w[mi], 1)}</b></td>
                       </tr>
                     )
