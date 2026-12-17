@@ -15,17 +15,17 @@ A free, independent, bilingual (EN / FR) football intelligence website: evidence
 | 2026/27 fixture calendar | [openfootball/football.json](https://github.com/openfootball/football.json) (8 leagues) |
 | Global daily match feed: fixtures, kickoff times, live minutes, scores | Free public [LiveScore](https://www.livescore.com/) JSON feed (all listed matches per day, worldwide) |
 | Daily news | Public RSS feeds: BBC Sport, Sky Sports, The Guardian, 90min |
-| Models | 16 quantitative models: Dixon-Coles Poisson at 5 memory windows (800/420/300/150/60 days), venue-split Poisson, Elo, plain Elo, momentum form, xG, xG venue-split, negative binomial, negative-binomial tail, league baseline, Bradley-Terry-Davidson |
+| Models | 20 quantitative models: Dixon-Coles Poisson at 5 memory windows (800/420/300/150/60 days) plus 4 regularised variants (ridge 4 / 9 / 16, 150- and 480-day memory), venue-split Poisson, Elo, plain Elo, momentum form, xG, xG venue-split, negative binomial, negative-binomial tail, league baseline, Bradley-Terry-Davidson |
 | Calibration | Online ensemble weights from recent composite log-loss + online temperature scaling of 1X2 |
 | Corners & cards | Venue-split, shrunk team rates from four seasons with a 50/50 Poisson / negative-binomial mixture |
 | Halves | Real half-time scoring shares, shrunk toward the league share |
-| Backtest | Strict walk-forward over 2025/26 + 2026/27 (about 9,100 matches, about 140,000 candidate selections); extra leagues are scored on 2026 |
+| Backtest | Strict walk-forward over 2025/26 + 2026/27 (about 9,100 matches, about 190,000 candidate selections); extra leagues are scored on 2026 |
 | Live & daily ledger | Every listed match of the day; picks graded hit/miss after full time from the safest pre-match pick |
 
 ## What is NOT claimed
 
 - **No LLM ensemble.** The pipeline makes zero LLM API calls. There is no "20 frontier AI models" layer — simulating one would be fake.
-- **No 100 models.** Sixteen distinct models, each scored individually.
+- **No 100 models.** Twenty distinct models, each scored individually.
 - **No guaranteed hit rates.** Probabilities are estimates.
 - **No live odds for upcoming fixtures.** "Value" is only tested in the backtest against real closing odds (and it lost money there — this is published).
 - **Not every match is modelled.** 38 competitions have team history and model probabilities. Other matches from the global feed are listed with live score and result, marked "No model coverage". No first-half corner/card markets (the free sources do not publish those splits), no injuries/lineups/weather.
@@ -62,14 +62,18 @@ Fonts are committed under `src/assets/fonts`. If you start from a checkout witho
 ## Project layout
 
 ```
-scripts/build_data.py       data fetch, models, walk-forward backtest, snapshot writer
+scripts/build_data.py       entry point (imports the modules below)
+scripts/omega_data.py       constants, leagues, model list, fetch helpers, football-data loader
+scripts/omega_teams.py      openfootball, team resolver, LiveScore feed, RSS news
+scripts/omega_core.py       model math, state fitting, predictions, grading
+scripts/omega_run.py        walk-forward backtest, prediction assembly, snapshot writer
 scripts/fetch_fonts.sh      restores the self-hosted fonts (CI / clean checkout)
 src/lib/data.ts             types + data loader
 src/lib/markets.ts          client-side market derivation, picks, reasons, bilingual labels
 src/lib/i18n.tsx            EN / FR context
 src/components/             chrome (loader, cursor, canvas, header, footer), UI atoms, match panel
-src/pages/                  Home, Fixtures, Live, News, Intelligence, Methodology, About, FAQ
-src/styles/                 design system (base, chrome, home, fixtures, pages)
+src/pages/                  Home, Fixtures (match centre with Live / News toggles), Intelligence, Methodology, About, FAQ
+src/styles/                 design system (base, chrome, home, fixtures, pages, upgrade, toggles)
 data/raw/                   cached public source files (git-ignored)
 public/data/               generated snapshots: omega.json, fixtures.json, omega.meta.json (served statically)
 ```
@@ -77,9 +81,10 @@ public/data/               generated snapshots: omega.json, fixtures.json, omega
 ## Pages
 
 - **Home** — immersive identity, live board preview, daily hit/miss ledger, next fixtures, method, real performance snapshot, top picks, news preview, coverage.
-- **Fixtures & Predictions** — every listed match in the feed (all leagues, next 3 days / 7 days / full season) with live scores; all 1,500+ modelled fixtures show probabilities, picks, risk and a full match dossier: 1X2, double chance, totals, team goals, BTTS, both halves, correct scores, corners, yellow cards, 16-model breakdown, season evidence. Unmodelled matches stay listed with score and result.
-- **Live** — every match of the day from the global feed with live minute and score, model probabilities where covered, plus the daily ledger of which safest picks hit and which missed.
-- **News** — daily football headlines from BBC Sport, Sky Sports, The Guardian and 90min (original language, links to the publisher).
+- **Match centre (Fixtures)** — every listed match in the feed, grouped by day. A calendar toggle picks any match day (with match counts per day) and shows every prediction for that day; previous / next day arrows and an “All days” view are included. All 1,500+ modelled fixtures show probabilities, picks, risk and a full match dossier: 1X2, double chance, totals, team goals, BTTS, both halves, correct scores, corners, yellow cards, 20-model breakdown, season evidence. Unmodelled matches stay listed with score and result.
+  - **Live toggle** — every match of the day from the global feed with live minute and score, model probabilities where covered, plus the daily ledger of which safest picks hit and which missed.
+  - **News toggle** — daily football headlines from BBC Sport, Sky Sports, The Guardian and 90min (original language, links to the publisher).
+  - Old `/live` and `/news` links redirect to the matching toggle on the Match centre.
 - **Intelligence & Performance** — walk-forward ledger: accuracy, log-loss vs closing market, calibration, model weights, backtest snapshots, rule tests, settled predictions.
 - **Verification & Methodology** — sources, data flow, formulas, calibration rules, explicit limits, reproducibility hash.
 - **About** & **FAQ** — principles and straight answers.

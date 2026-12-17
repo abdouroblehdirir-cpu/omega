@@ -268,9 +268,7 @@ export function Cursor() {
 /* ---------------- header ---------------- */
 const NAV = [
   { to: '/', key: 'home', en: 'Home', fr: 'Accueil' },
-  { to: '/fixtures', key: 'fixtures', en: 'Fixtures', fr: 'Matchs' },
-  { to: '/live', key: 'live', en: 'Live', fr: 'Direct' },
-  { to: '/news', key: 'news', en: 'News', fr: 'Actus' },
+  { to: '/fixtures', key: 'fixtures', en: 'Match centre', fr: 'Matchs' },
   { to: '/intelligence', key: 'intel', en: 'Intelligence', fr: 'Performance' },
   { to: '/methodology', key: 'method', en: 'Methodology', fr: 'Méthode' },
   { to: '/about', key: 'about', en: 'About', fr: 'À propos' },
@@ -290,6 +288,11 @@ export function Header() {
     return () => window.removeEventListener('scroll', onScroll)
   }, [])
   useEffect(() => { setOpen(false) }, [loc.pathname])
+  useEffect(() => {
+    const onResize = () => { if (window.innerWidth > 980) setOpen(false) }
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
   useEffect(() => {
     document.body.style.overflow = open ? 'hidden' : ''
     return () => { document.body.style.overflow = '' }
