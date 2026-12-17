@@ -210,7 +210,9 @@ def build_state(D, cut, ref_ord, elo=None):
     st.g_away = float(min(max((wb * ag).sum() / den if den > 0 else 1.15, 0.7), 1.9))
 
     for key, hl, ridge, iters in [("dc_long", 420.0, 1.5, 115), ("dc_mid", 150.0, 1.5, 115), ("dc_short", 60.0, 1.5, 115),
-                                  ("dc_vlong", 800.0, 1.5, 90), ("dc_reg", 150.0, 4.0, 80)]:
+                                  ("dc_vlong", 800.0, 1.5, 90), ("dc_reg", 150.0, 4.0, 80),
+                                  ("dc_reg_long", 480.0, 4.0, 85), ("dc_reg_strong", 150.0, 9.0, 70),
+                                  ("dc_reg_strong_long", 480.0, 9.0, 70), ("dc_reg_ultra", 150.0, 16.0, 60)]:
         setattr(st, key, fit_dc(hi, ai, hg, ag, w_hl(days, hl), n, ridge=ridge, iters=iters))
 
     st.venue = venue_params(hi, ai, hg, ag, w_hl(days, 300.0), n)
@@ -276,7 +278,7 @@ def predict_models(st, h, a, elo_h=None, elo_a=None, elo2_h=None, elo2_a=None):
     out = {}
     ex = {"ih": ih, "ia": ia}
 
-    for key in ("dc_long", "dc_mid", "dc_short", "dc_vlong", "dc_reg"):
+    for key in ("dc_long", "dc_mid", "dc_short", "dc_vlong", "dc_reg", "dc_reg_long", "dc_reg_strong", "dc_reg_strong_long", "dc_reg_ultra"):
         p = getattr(st, key)
         lh = math.exp(p["mu"] + p["gam"] + _g(p["att"], ih) + _g(p["dfn"], ia))
         la = math.exp(p["mu"] + _g(p["att"], ia) + _g(p["dfn"], ih))
@@ -499,3 +501,6 @@ def actual_hit(key, m):
         tot = m["hy"] + m["ay"]
         return (tot > line) if side == "over" else (tot < line)
     return None
+
+
+# ---------------------------------------------------------------- league container

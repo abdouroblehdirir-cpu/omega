@@ -1,5 +1,3 @@
-import { Link } from 'react-router-dom'
-import { Reveal } from '../components/Chrome'
 import { TriBar } from '../components/ui'
 import type { DailyMatch, Fixture, LiveMatch, OmegaData } from '../lib/data'
 import { fmtDate, fmtDateTime, fmtPct, useT } from '../lib/i18n'
@@ -20,7 +18,7 @@ function order(st: string) {
   return 3
 }
 
-function LiveRow({ m, modelled, data, lang, bi }: { m: LiveMatch; modelled: boolean; data: OmegaData; lang: 'en' | 'fr'; bi: (en: string, fr: string) => string }) {
+function LiveRow({ m, fx, onOpen, lang, bi }: { m: LiveMatch; fx?: Fixture; onOpen?: (fx: Fixture) => void; lang: 'en' | 'fr'; bi: (en: string, fr: string) => string }) {
   const isLive = m.st === 'LIVE' || m.st === 'HT'
   const isFT = m.st === 'FT'
   const hasScore = m.hs != null && m.as != null
@@ -65,11 +63,11 @@ function LiveRow({ m, modelled, data, lang, bi }: { m: LiveMatch; modelled: bool
       </div>
     </>
   )
-  if (modelled) {
-    return <Link to={`/fixtures?m=${m.id}`} className={`lv-row ${isLive ? 'lv-is-live' : ''}`}>{inner}</Link>
+  const cls = `lv-row ${isLive ? 'lv-is-live' : ''} ${fx ? '' : 'lv-plain'}`
+  if (fx && onOpen) {
+    return <button type="button" className={cls} onClick={() => onOpen(fx)} aria-label={`${m.h} vs ${m.a}`}>{inner}</button>
   }
-  void data
-  return <div className={`lv-row lv-plain ${isLive ? 'lv-is-live' : ''}`}>{inner}</div>
+  return <div className={cls}>{inner}</div>
 }
 
 function pickText(m: DailyMatch, lang: 'en' | 'fr') {
@@ -103,105 +101,90 @@ function DailyRow({ m, lang, bi }: { m: DailyMatch; lang: 'en' | 'fr'; bi: (en: 
   )
 }
 
-export default function Live({ data }: { data: OmegaData }) {
+/* Live board + daily hit/miss ledger. Shown inside the Fixtures page as a toggle. */
+export function LiveBoard({ data, onOpen }: { data: OmegaData; onOpen?: (fx: Fixture) => void }) {
   const { lang, bi } = useT()
   const live = data.live
   const matches = [...live.m].sort((a, b) => order(a.st) - order(b.st) || a.t.localeCompare(b.t) || a.comp.localeCompare(b.comp))
-  const fxIds = new Set(data.fixtures.filter((f) => f.p && f.lam).map((f) => f.id))
   const days = [...data.daily.days].sort((a, b) => b.d.localeCompare(a.d))
   const nLive = matches.filter((m) => m.st === 'LIVE' || m.st === 'HT').length
   const nPred = matches.filter((m) => m.p).length
+  const fxById = new Map(data.fixtures.filter((f) => f.p && f.lam).map((f) => [f.id, f]))
 
   return (
-    <div className="page">
-      <section className="page-hero">
-        <div className="wrap">
-          <div className="kicker mono"><span className="label">{bi('Live board & daily ledger', 'Tableau live et registre quotidien')}</span></div>
-          <h1>{bi('Today live.', 'Aujourd’hui en direct.')}<br /><em className="gold">{bi('Yesterday graded.', 'Hier noté.')}</em></h1>
-          <p className="lede">{bi(
-            'Every football match in the global daily feed — live minutes, scores, model probabilities where we have team history, and a public hit/miss ledger for yesterday’s picks. The board refreshes automatically when a new edition is published.',
-            'Tous les matchs de football du flux quotidien mondial — minutes en direct, scores, probabilités du modèle quand nous avons l’historique des équipes, et un registre public réussite/échec pour les paris d’hier. Le tableau se rafraîchit automatiquement dès qu’une nouvelle édition est publiée.'
-          )}</p>
-          <div className="hero-meta">
-            <span className="chip gold"><i className="dot" /> {bi('Live feed', 'Flux live')} {live.date}</span>
-            <span className="chip">{matches.length} {bi('matches today', 'matchs aujourd’hui')}</span>
-            <span className="chip">{nLive} {bi('in play now', 'en cours')}</span>
-            <span className="chip">{nPred} {bi('with model probabilities', 'avec probabilités')}</span>
-            <span className="chip">{bi('Updated', 'Mis à jour')} {fmtDateTime(live.updated_at, lang).replace(' UTC', '')} UTC</span>
-          </div>
+    <div className="tg-panel-inner">
+      <div className="sec-head-row">
+        <div>
+          <span className="label">{bi('Live board', 'Tableau live')} · {fmtDate(live.date, lang, { weekday: 'long', day: 'numeric', month: 'long' })}</span>
+          <h2 className="sec-title">{bi('Today live.', 'Aujourd’hui en direct.')}<br /><em className="gold">{bi('Yesterday graded.', 'Hier noté.')}</em></h2>
         </div>
-      </section>
+        <div className="tg-meta">
+          <span className="chip gold"><i className="dot" /> {nLive} {bi('in play now', 'en cours')}</span>
+          <span className="chip">{matches.length} {bi('matches today', 'matchs aujourd’hui')}</span>
+          <span className="chip">{nPred} {bi('with model probabilities', 'avec probabilités')}</span>
+          <span className="chip">{bi('Updated', 'Mis à jour')} {fmtDateTime(live.updated_at, lang).replace(' UTC', '')} UTC</span>
+        </div>
+      </div>
+      <p className="sec-note" style={{ marginBottom: 16 }}>{bi(
+        'Every match of the day from the global feed — live first, then upcoming, then finished. Probabilities are pre-match model estimates. Live scores can lag the source by a few minutes.',
+        'Tous les matchs du jour du flux mondial — en direct d’abord, puis à venir, puis terminés. Les probabilités sont des estimations pré-match. Les scores en direct peuvent avoir quelques minutes de retard.'
+      )}</p>
+      {!matches.length && (
+        <div className="empty-state"><b>{bi('No matches in today’s feed yet.', 'Aucun match dans le flux du jour pour l’instant.')}</b></div>
+      )}
+      <div className="lv-list">
+        {matches.map((m) => <LiveRow key={m.id} m={m} fx={fxById.get(m.id)} onOpen={onOpen} lang={lang} bi={bi} />)}
+      </div>
 
-      <div className="wrap" style={{ paddingBottom: 70 }}>
-        <Reveal>
-          <div className="sec-head-row">
-            <div>
-              <span className="label">{bi('Today', 'Aujourd’hui')} · {fmtDate(live.date, lang, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</span>
-              <h2 className="sec-title">{bi('All matches, one board.', 'Tous les matchs, un seul tableau.')}</h2>
+      <div className="sec-head-row" style={{ marginTop: 46 }}>
+        <div>
+          <span className="label">{bi('Daily ledger', 'Registre quotidien')}</span>
+          <h2 className="sec-title">{bi('What hit.', 'Ce qui a réussi.')} <em className="gold">{bi('What missed.', 'Ce qui a manqué.')}</em></h2>
+        </div>
+        <p className="sec-note">{bi(
+          'Every settled day is graded from the safest pick the model made before kickoff (data available before that matchday). A hit means the selection came true in regular time. Matches outside our modelled competitions stay on the board without a pick.',
+          'Chaque journée terminée est notée sur le pari le plus sûr fait par le modèle avant le coup d’envoi (données disponibles avant cette journée). Réussi signifie que la sélection s’est réalisée en temps réglementaire. Les matchs hors de nos compétitions modélisées restent au tableau sans pari.'
+        )}</p>
+      </div>
+      <div className="dl-summary">
+        <div className="kpi"><div className="v" style={{ color: 'var(--good)' }}>{data.daily.hit}</div><div className="k">{bi('safest picks hit (last two days)', 'paris plus sûrs réussis (deux derniers jours)')}</div></div>
+        <div className="kpi"><div className="v" style={{ color: 'var(--clay)' }}>{data.daily.miss}</div><div className="k">{bi('safest picks missed', 'paris plus sûrs manqués')}</div></div>
+        <div className="kpi"><div className="v">{data.daily.hit + data.daily.miss > 0 ? fmtPct(data.daily.hit / (data.daily.hit + data.daily.miss), 1) : '—'}</div><div className="k">{bi('observed hit rate on graded picks', 'taux de réussite observé sur les paris notés')}</div></div>
+      </div>
+      {days.map((day) => {
+        const graded = day.m.filter((m) => m.pk && m.pk.hit != null)
+        const others = day.m.filter((m) => !(m.pk && m.pk.hit != null))
+        return (
+          <div className="day-group" key={day.d}>
+            <div className="day-head">
+              <h3>{fmtDate(day.d, lang, { weekday: 'long', day: 'numeric', month: 'long' })}</h3>
+              <span className="rule" />
+              <span className="mono">{graded.length} {bi('graded', 'notés')} · {day.hit ?? 0} ✓ · {day.miss ?? 0} ✗ · {day.m.length} {bi('results', 'résultats')}</span>
             </div>
-            <p className="sec-note">{bi(
-              'Sorted live first, then upcoming, then finished. Probabilities are pre-match model estimates (they do not update for the current score). Refreshed by the automated workflow; live scores can lag behind the source by a few minutes.',
-              'Triés en direct d’abord, puis à venir, puis terminés. Les probabilités sont des estimations pré-match (elles ne tiennent pas compte du score en cours). Rafraîchi par le workflow automatique ; les scores en direct peuvent avoir quelques minutes de retard sur la source.'
-            )}</p>
+            <div className="dl-list">
+              {graded.map((m) => <DailyRow key={m.id} m={m} lang={lang} bi={bi} />)}
+              {!graded.length && <div className="empty-state" style={{ padding: 20 }}>{bi('No modelled matches finished on this day in the feed.', 'Aucun match modélisé terminé ce jour dans le flux.')}</div>}
+            </div>
+            {others.length > 0 && (
+              <details className="dl-more">
+                <summary>{bi('Other results in the global feed', 'Autres résultats du flux mondial')} ({others.length})</summary>
+                <div className="dl-list dl-other">
+                  {others.map((m) => <DailyRow key={m.id} m={m} lang={lang} bi={bi} />)}
+                </div>
+              </details>
+            )}
           </div>
-        </Reveal>
-        {!matches.length && (
-          <div className="empty-state"><b>{bi('No matches in today’s feed yet.', 'Aucun match dans le flux du jour pour l’instant.')}</b></div>
-        )}
-        <div className="lv-list">
-          {matches.map((m) => <LiveRow key={m.id} m={m} modelled={!!(m.p && fxIds.has(m.id))} data={data} lang={lang} bi={bi} />)}
-        </div>
-
-        <Reveal>
-          <div className="sec-head-row" style={{ marginTop: 64 }}>
-            <div>
-              <span className="label">{bi('Daily ledger', 'Registre quotidien')}</span>
-              <h2 className="sec-title">{bi('What hit. What missed.', 'Ce qui a réussi. Ce qui a manqué.')}</h2>
-            </div>
-            <p className="sec-note">{bi(
-              'Every settled day is graded from the safest pick the model made before kickoff (data available before that matchday). A hit means the selection came true in regular time. Matches outside our 38 modelled competitions stay on the board without a pick.',
-              'Chaque journée terminée est notée sur le pari le plus sûr fait par le modèle avant le coup d’envoi (données disponibles avant cette journée). Réussi signifie que la sélection s’est réalisée en temps réglementaire. Les matchs hors de nos 38 compétitions modélisées restent au tableau sans pari.'
-            )}</p>
-          </div>
-        </Reveal>
-        <div className="dl-summary">
-          <div className="kpi"><div className="v" style={{ color: 'var(--good)' }}>{data.daily.hit}</div><div className="k">{bi('safest picks hit (last two days)', 'paris plus sûrs réussis (deux derniers jours)')}</div></div>
-          <div className="kpi"><div className="v" style={{ color: 'var(--clay)' }}>{data.daily.miss}</div><div className="k">{bi('safest picks missed', 'paris plus sûrs manqués')}</div></div>
-          <div className="kpi"><div className="v">{data.daily.hit + data.daily.miss > 0 ? fmtPct(data.daily.hit / (data.daily.hit + data.daily.miss), 1) : '—'}</div><div className="k">{bi('observed hit rate on graded picks', 'taux de réussite observé sur les paris notés')}</div></div>
-        </div>
-        {days.map((day) => {
-          const graded = day.m.filter((m) => m.pk && m.pk.hit != null)
-          const others = day.m.filter((m) => !(m.pk && m.pk.hit != null))
-          return (
-            <div className="day-group" key={day.d}>
-              <div className="day-head">
-                <h3>{fmtDate(day.d, lang, { weekday: 'long', day: 'numeric', month: 'long' })}</h3>
-                <span className="rule" />
-                <span className="mono">{graded.length} {bi('graded', 'notés')} · {day.hit ?? 0} ✓ · {day.miss ?? 0} ✗ · {day.m.length} {bi('results', 'résultats')}</span>
-              </div>
-              <div className="dl-list">
-                {graded.map((m) => <DailyRow key={m.id} m={m} lang={lang} bi={bi} />)}
-                {!graded.length && <div className="empty-state" style={{ padding: 20 }}>{bi('No modelled matches finished on this day in the feed.', 'Aucun match modélisé terminé ce jour dans le flux.')}</div>}
-              </div>
-              {others.length > 0 && (
-                <details className="dl-more">
-                  <summary>{bi('Other results in the global feed', 'Autres résultats du flux mondial')} ({others.length})</summary>
-                  <div className="dl-list dl-other">
-                    {others.map((m) => <DailyRow key={m.id} m={m} lang={lang} bi={bi} />)}
-                  </div>
-                </details>
-              )}
-            </div>
-          )
-        })}
-        <div className="callout" style={{ marginTop: 30 }}>
-          <span className="ic">Ω</span>
-          <p>{bi(
-            'No odds are sold or linked here. Probabilities are model estimates, not certainties. A published hit or miss is never removed or edited. 18+.',
-            'Aucune cote n’est vendue ni liée ici. Les probabilités sont des estimations, pas des certitudes. Un résultat réussi ou manqué n’est jamais supprimé ni modifié. 18+.'
-          )}</p>
-        </div>
+        )
+      })}
+      <div className="callout" style={{ marginTop: 22 }}>
+        <span className="ic">Ω</span>
+        <p>{bi(
+          'No odds are sold or linked here. Probabilities are model estimates, not certainties. A published hit or miss is never removed or edited. 18+.',
+          'Aucune cote n’est vendue ni liée ici. Les probabilités sont des estimations, pas des certitudes. Un résultat réussi ou manqué n’est jamais supprimé ni modifié. 18+.'
+        )}</p>
       </div>
     </div>
   )
 }
+
+export default LiveBoard
