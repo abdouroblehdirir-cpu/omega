@@ -1,11 +1,9 @@
-import { Route, Routes } from 'react-router-dom'
+import { Navigate, Route, Routes } from 'react-router-dom'
 import { Cursor, Footer, Header, Loader, ScrollProgress, ScrollToTop } from './components/Chrome'
 import { LangProvider, useT } from './lib/i18n'
 import { useOmega } from './lib/data'
 import Home from './pages/Home'
 import Fixtures from './pages/Fixtures'
-import Live from './pages/Live'
-import News from './pages/News'
 import Intelligence from './pages/Intelligence'
 import Methodology from './pages/Methodology'
 import About from './pages/About'
@@ -44,8 +42,8 @@ function Shell() {
           <Routes>
             <Route path="/" element={<Home data={data} />} />
             <Route path="/fixtures" element={<Fixtures data={data} />} />
-            <Route path="/live" element={<Live data={data} />} />
-            <Route path="/news" element={<News data={data} />} />
+            <Route path="/live" element={<Navigate to="/fixtures?live=1" replace />} />
+            <Route path="/news" element={<Navigate to="/fixtures?news=1" replace />} />
             <Route path="/intelligence" element={<Intelligence data={data} />} />
             <Route path="/methodology" element={<Methodology data={data} />} />
             <Route path="/about" element={<About data={data} />} />
