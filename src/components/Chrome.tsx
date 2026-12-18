@@ -268,8 +268,8 @@ export function Cursor() {
 /* ---------------- header ---------------- */
 const NAV = [
   { to: '/', key: 'home', en: 'Home', fr: 'Accueil' },
-  { to: '/fixtures', key: 'fixtures', en: 'Match centre', fr: 'Matchs' },
-  { to: '/intelligence', key: 'intel', en: 'Intelligence', fr: 'Performance' },
+  { to: '/fixtures', key: 'fixtures', en: 'Prediction Center', fr: 'Centre des pronostics' },
+  { to: '/intelligence', key: 'intel', en: 'Performance', fr: 'Performance' },
   { to: '/methodology', key: 'method', en: 'Methodology', fr: 'Méthode' },
   { to: '/about', key: 'about', en: 'About', fr: 'À propos' },
   { to: '/faq', key: 'faq', en: 'FAQ', fr: 'FAQ' },
