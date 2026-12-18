@@ -68,7 +68,7 @@ const EAT_SOURCE_ZONES: Record<string, string> = {
   'Czech Republic': 'Europe/Prague', Czechia: 'Europe/Prague', Croatia: 'Europe/Zagreb',
   Serbia: 'Europe/Belgrade', Romania: 'Europe/Bucharest', Japan: 'Asia/Tokyo',
   'South Korea': 'Asia/Seoul', 'South Africa': 'Africa/Johannesburg',
-  India: 'Asia/Kolkata', Saudi Arabia: 'Asia/Riyadh', Qatar: 'Asia/Qatar',
+  India: 'Asia/Kolkata', 'Saudi Arabia': 'Asia/Riyadh', Qatar: 'Asia/Qatar',
   'United Arab Emirates': 'Asia/Dubai'
 }
 
