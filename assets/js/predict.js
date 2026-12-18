@@ -115,7 +115,7 @@
         `<span class="coverage">${esc(O.t(m.cov === 2 ? 'pred.coverage.full' : 'pred.coverage.base'))}</span>` +
         `<button class="mk-toggle" type="button" data-mk="${esc(m.id)}" aria-expanded="${isOpen ? 'true' : 'false'}"><span>${esc(O.t(isOpen ? 'pred.hideMarkets' : 'pred.markets'))}</span> <span class="plus">[${isOpen ? '−' : '+'}]</span></button>` +
       `</div>` +
-      `<div class="collapse mk-collapse${isOpen ? ' open' : ''}"><div class="collapse-in"><div class="markets">` +
+      `<div class="collapse mk-collapse${isOpen ? 'open' : ''}"><div class="collapse-in"><div class="markets">` +
         `<div class="mk-title">${esc(O.t('pred.allmarkets'))}</div><div class="mk-grid">${mk}</div>` +
         `<div class="mk-title">${esc(O.t('pred.cs'))}</div><div class="cs-row">${cs}</div>` +
       `</div></div></div>` +
@@ -150,7 +150,9 @@
     const doc = state.doc;
     const minP = idx.safestMin || 0.68;
     const list = filtered();
-    $('#boardCounts').innerHTML = `<b>${list.length}</b> ${esc(state.safest ? O.t('pred.safest.badge').toLowerCase() : O.t('pred.modelled'))} <span class="dim">/</span> <b>${doc.mod}</b> ${esc(O.t('pred.modelled'))} <span class="dim">/</span> <b>${doc.fx}</b> ${esc(O.t('pred.fixtures'))}`;
+    $('#boardCounts').innerHTML = state.safest
+      ? `<b>${list.length}</b> ${esc(O.t('pred.safest.badge').toLowerCase())} <span class="dim">/</span> <b>${doc.mod}</b> ${esc(O.t('pred.modelled'))} <span class="dim">/</span> <b>${doc.fx}</b> ${esc(O.t('pred.fixtures'))}`
+      : `<b>${doc.mod}</b> ${esc(O.t('pred.modelled'))} <span class="dim">/</span> <b>${doc.fx}</b> ${esc(O.t('pred.fixtures'))}`;
     $('#boardUpdated').textContent = O.t('pred.updatedAt', { t: O.eatTime(doc.updatedAt || idx.generatedAt) });
 
     let notes = '';
