@@ -122,11 +122,13 @@ def main():
         picks=[{'market':k.upper().replace('OVER','OVER ').replace('UNDER','UNDER '),'probability':round(v,4)} for k,v in ordered if v>=.68][:3]
         return {'markets':{k:round(v,4) for k,v in p.items()},'expectedGoals':[round(lh,2),round(la,2)],'picks':picks,'coverage':'12 statistical views','history':[views[0][2],views[0][3]]}
     # Match list only includes forecastable matches. Every omitted sourced fixture is counted explicitly.
-    start=TODAY-dt.timedelta(days=180);end=TODAY+dt.timedelta(days=14);bydate=defaultdict(list);source_count=defaultdict(int)
+    start=TODAY-dt.timedelta(days=180);end=TODAY+dt.timedelta(days=14);bydate=defaultdict(list);bylive=defaultdict(list);source_count=defaultdict(int)
     for e in events:
         d=e['kick'].astimezone(EAT).date()
         if start<=d<=end:source_count[d]+=1
-        if start<=d<=end and e['status'] in ('NS','LIVE'):
+        if start<=d<=end and e['status']=='LIVE':
+            bylive[d].append({'id':e['id'],'ts':e['kick'].isoformat(),'country':e['country'],'competition':e['competition'],'home':e['home'],'away':e['away'],'status':'LIVE'})
+        if start<=d<=end and e['status']=='NS' and e['kick']>NOW:
             m=forecast(e)
             if m:
                 if e['status']=='NS' and e['kick']>NOW and not any(x.get('id')==e['id'] for x in ledger):
@@ -150,7 +152,7 @@ def main():
     days=[]
     for i in range(-180,15):
         d=TODAY+dt.timedelta(days=i);matches=sorted(bydate[d],key=lambda x:x['ts'])
-        days.append({'date':d.isoformat(),'fixtures':source_count[d],'modelled':len(matches),'unmodelled':max(0,source_count[d]-len(matches)),'matches':matches})
+        days.append({'date':d.isoformat(),'fixtures':source_count[d],'modelled':len(matches),'unmodelled':max(0,source_count[d]-len(matches)),'matches':matches,'live':bylive[d]})
     settled=[x for x in ledger if x.get('settled') and x.get('actualOutcome') in ('home','draw','away')]
     hits=sum(1 for x in settled if x.get('hit')); misses=len(settled)-hits
     brier=(sum(sum((x['probabilities'][k]-(1 if x['actualOutcome']==k else 0))**2 for k in ('home','draw','away'))/3 for x in settled)/len(settled)) if settled else None
