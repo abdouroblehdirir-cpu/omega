@@ -4,7 +4,7 @@ import { Reveal } from '../components/Chrome'
 import { MatchPanel } from '../components/MatchPanel'
 import { FixtureRow, PickCard, topPicks, windowEnd } from '../components/ui'
 import { countryName, leagueByCode, leagueName, type Fixture, type OmegaData } from '../lib/data'
-import { fmtDate, useT } from '../lib/i18n'
+import { fmtDate, fmtDateTime, useT } from '../lib/i18n'
 import LiveBoard from './Live'
 import NewsFeed from './News'
 
@@ -212,7 +212,7 @@ export default function Fixtures({ data }: { data: OmegaData }) {
             `Tous les matchs disposant d’une couverture de modèle vérifiée — ${data.meta.predicted_count.toLocaleString('fr-FR')} matchs modélisés dans ${data.meta.leagues.length} compétitions et ${data.meta.countries} pays. Le calendrier n’affiche que les matchs avec probabilités calculées. Choisissez un jour, une ligue ou une sélection sûre. Affichez le tableau live et les actualités ici.`
           )}</p>
           <div className="hero-meta">
-            <span className="chip gold"><i className="dot" /> {bi('Edition', 'Édition')} {snap} · {data.meta.generated_at.slice(11, 16)} UTC</span>
+            <span className="chip gold"><i className="dot" /> {bi('Edition', 'Édition')} {snap} · {fmtDateTime(data.meta.generated_at, lang)}</span>
             <span className="chip">{data.meta.fixture_count.toLocaleString('en-US')} {bi('listed matches', 'matchs listés')}</span>
             <span className="chip">{data.meta.predicted_count.toLocaleString('en-US')} {bi('with model probabilities', 'avec probabilités')}</span>
             <span className="chip">{dayList.length} {bi('match days', 'jours de match')}</span>
