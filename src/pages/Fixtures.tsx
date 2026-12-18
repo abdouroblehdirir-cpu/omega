@@ -206,7 +206,7 @@ export default function Fixtures({ data }: { data: OmegaData }) {
       <section className="page-hero compact">
         <div className="wrap">
           <div className="kicker mono"><span className="label">{bi('Prediction Centre', 'Centre des pronostics')}</span></div>
-          <h1>{bi('Every match prediction.', 'Chaque pronostic de match.')}<br /><em className="gold">{bi('Every day.', 'Chaque jour.')}</em></h1>
+          <h1>{bi('Every day.', 'Chaque jour.')}<br /><em className="gold">{bi('Every match prediction.', 'Chaque pronostic de match.')}</em></h1>
           <p className="lede">{bi(
             `All fixtures with verified model coverage — ${data.meta.predicted_count.toLocaleString('en-US')} modelled matches across ${data.meta.leagues.length} competitions in ${data.meta.countries} countries. The calendar lists only matches with generated probabilities. Open any match day, league or safest-pick selection. Toggle the live board and news feed here.`,
             `Tous les matchs disposant d’une couverture de modèle vérifiée — ${data.meta.predicted_count.toLocaleString('fr-FR')} matchs modélisés dans ${data.meta.leagues.length} compétitions et ${data.meta.countries} pays. Le calendrier n’affiche que les matchs avec probabilités calculées. Choisissez un jour, une ligue ou une sélection sûre. Affichez le tableau live et les actualités ici.`
