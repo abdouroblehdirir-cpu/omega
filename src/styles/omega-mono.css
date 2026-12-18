@@ -117,3 +117,11 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible { 
 @media (prefers-reduced-motion:reduce) {
   *,*::before,*::after { scroll-behavior:auto!important; animation-duration:.01ms!important; animation-iteration-count:1!important; transition-duration:.01ms!important; }
 }
+
+.omega-disclosure { margin: 12px 0 24px; border:1px solid rgba(255,255,255,.2); background:rgba(0,0,0,.55); }
+.omega-disclosure > summary { display:flex; justify-content:space-between; align-items:center; gap:16px; padding:16px 18px; cursor:pointer; list-style:none; color:#f2f2f2; font:500 11px var(--mono); letter-spacing:.1em; text-transform:uppercase; }
+.omega-disclosure > summary::-webkit-details-marker { display:none; }
+.omega-disclosure > summary span { font-size:18px; transition:transform .25s; }
+.omega-disclosure[open] > summary span { transform:rotate(45deg); }
+.omega-disclosure[open] > summary { border-bottom:1px solid rgba(255,255,255,.15); }
+.omega-disclosure > .picks-split,.omega-disclosure > .home-news-grid { padding:16px; }
