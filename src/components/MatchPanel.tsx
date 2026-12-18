@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { leagueByCode, leagueName, countryName, type Fixture, type OmegaData } from '../lib/data'
-import { fmtDate, fmtNum, fmtPct, useT } from '../lib/i18n'
+import { fmtDate, fmtNum, fmtPct, fmtKickoffEAT, useT } from '../lib/i18n'
 import { marketsFor, picksFor, sideName, toPick, type Pick } from '../lib/markets'
 import { FormPills, RiskChip, TriBar, ringStyle } from './ui'
 
@@ -140,7 +140,7 @@ export function MatchPanel({ fx, data, onClose }: { fx: Fixture | null; data: Om
             <div className="tname away">{f.a}</div>
           </div>
           <div style={{ display: 'flex', justifyContent: 'center', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
-            <span className="mono" style={{ color: 'var(--muted)', fontSize: 10 }}>{fmtDate(f.d, lang, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })} · {f.t || 'TBC'} {f.tz === 'UTC' ? 'UTC' : bi('local', 'local')}</span>
+            <span className="mono" style={{ color: 'var(--muted)', fontSize: 10 }}>{fmtDate(f.d, lang, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })} · {fmtKickoffEAT(f.d, f.t, f.tz, f.lg ? leagueByCode(data, f.lg).country_en : '', lang)}</span>
             <span className="chip">{f.src === 'livescore' ? bi('Daily feed · LiveScore', 'Flux quotidien · LiveScore') : f.src === 'thesportsdb' ? bi('Kickoff verified · TheSportsDB', 'Coup d’envoi vérifié · TheSportsDB') : bi('Calendar · openfootball', 'Calendrier · openfootball')}</span>
             {f.k === 'cross' && <span className="chip gold">{bi('Cross-competition ratings model', 'Modèle de notes inter-compétitions')}</span>}
           </div>
