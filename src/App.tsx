@@ -1,5 +1,6 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { Cursor, Footer, Header, Loader, ScrollProgress, ScrollToTop } from './components/Chrome'
+import AsciiField from './components/AsciiField'
 import { LangProvider, useT } from './lib/i18n'
 import { useOmega } from './lib/data'
 import Home from './pages/Home'
@@ -14,6 +15,7 @@ function Shell() {
   const { bi } = useT()
   return (
     <>
+      <AsciiField />
       <Loader />
       <ScrollProgress />
       <Cursor />
