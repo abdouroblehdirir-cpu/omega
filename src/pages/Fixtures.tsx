@@ -46,7 +46,7 @@ export default function Fixtures({ data }: { data: OmegaData }) {
   const [params, setParams] = useSearchParams()
   const [lg, setLg] = useState<string>(params.get('lg') || 'ALL')
   const [floor, setFloor] = useState<string>('0')
-  const [pred, setPred] = useState<PredFilter>('all')
+  const [pred, setPred] = useState<PredFilter>('model')
   const [q, setQ] = useState('')
   const [calOpen, setCalOpen] = useState(false)
   const [shownGroups, setShownGroups] = useState(PAGE_DAYS)
@@ -65,8 +65,7 @@ export default function Fixtures({ data }: { data: OmegaData }) {
     const m = new Map<string, { all: number; model: number }>()
     for (const f of data.fixtures) {
       const e = m.get(f.d) || { all: 0, model: 0 }
-      e.all += 1
-      if (f.p && f.lam) e.model += 1
+      if (f.p && f.lam) { e.all += 1; e.model += 1 }
       m.set(f.d, e)
     }
     return m
@@ -161,8 +160,7 @@ export default function Fixtures({ data }: { data: OmegaData }) {
       if (day ? f.d !== day : f.d < snap) return false
       if (lg !== 'ALL' && f.lg !== lg) return false
       const modelled = !!(f.p && f.lam)
-      if (pred === 'model' && !modelled) return false
-      if (pred === 'none' && modelled) return false
+      if (!modelled) return false
       if (needle) {
         const hay = `${f.h} ${f.a} ${f.comp || ''} ${f.c || ''} ${f.lg ? leagueName(leagueByCode(data, f.lg), 'en') + ' ' + countryName(leagueByCode(data, f.lg), 'en') : ''}`.toLowerCase()
         if (!hay.includes(needle)) return false
@@ -210,8 +208,8 @@ export default function Fixtures({ data }: { data: OmegaData }) {
           <div className="kicker mono"><span className="label">{bi('Match centre', 'Centre des matchs')}</span></div>
           <h1>{bi('Every match.', 'Chaque match.')}<br /><em className="gold">{bi('Every day.', 'Chaque jour.')}</em></h1>
           <p className="lede">{bi(
-            `All remaining fixtures and every match in the global daily feed — ${data.meta.leagues.length} competitions across ${data.meta.countries} countries, plus the rest of the world’s listed matches. Open the calendar to pick any day and see all its predictions. Toggle the live board and the news feed right here.`,
-            `Tous les matchs restants et chaque match du flux quotidien mondial — ${data.meta.leagues.length} compétitions dans ${data.meta.countries} pays, plus tous les autres matchs listés dans le monde. Ouvrez le calendrier pour choisir un jour et voir toutes ses prédictions. Affichez le tableau live et les actualités directement ici.`
+            `All fixtures with verified model coverage — ${data.meta.predicted_count.toLocaleString('en-US')} modelled matches across ${data.meta.leagues.length} competitions in ${data.meta.countries} countries. The calendar lists only matches with generated probabilities. Open any match day, league or safest-pick selection. Toggle the live board and news feed here.`,
+            `Tous les matchs disposant d’une couverture de modèle vérifiée — ${data.meta.predicted_count.toLocaleString('fr-FR')} matchs modélisés dans ${data.meta.leagues.length} compétitions et ${data.meta.countries} pays. Le calendrier n’affiche que les matchs avec probabilités calculées. Choisissez un jour, une ligue ou une sélection sûre. Affichez le tableau live et les actualités ici.`
           )}</p>
           <div className="hero-meta">
             <span className="chip gold"><i className="dot" /> {bi('Edition', 'Édition')} {snap} · {data.meta.generated_at.slice(11, 16)} UTC</span>
@@ -339,9 +337,7 @@ export default function Fixtures({ data }: { data: OmegaData }) {
           </div>
           <div className="select-wrap">
             <select value={pred} onChange={(e) => setPred(e.target.value as PredFilter)} aria-label={bi('Prediction filter', 'Filtre de prédiction')}>
-              <option value="all">{bi('All matches', 'Tous les matchs')}</option>
-              <option value="model">{bi('With model prediction', 'Avec prédiction')}</option>
-              <option value="none">{bi('No model coverage', 'Sans modèle')}</option>
+              <option value="model">{bi('All modelled matches', 'Tous les matchs modélisés')}</option>
             </select>
           </div>
           <div className="select-wrap">
