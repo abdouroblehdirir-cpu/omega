@@ -272,7 +272,6 @@ const NAV = [
   { to: '/intelligence', key: 'intel', en: 'Performance', fr: 'Performance' },
   { to: '/methodology', key: 'method', en: 'Methodology', fr: 'Méthode' },
   { to: '/about', key: 'about', en: 'About', fr: 'À propos' },
-  { to: '/faq', key: 'faq', en: 'FAQ', fr: 'FAQ' },
 ]
 
 export function Header() {
