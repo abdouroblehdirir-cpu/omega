@@ -68,7 +68,15 @@ def main():
     ledger_path=OUT/'ledger.json'
     try: ledger=json.loads(ledger_path.read_text(encoding='utf-8'))
     except Exception: ledger=[]
-    # History used for estimates; published calendar is 7 days back and 14 days forward.
+    try: previous=json.loads((OUT/'index.json').read_text(encoding='utf-8'))
+    except Exception: previous={}
+    previous_matches={m.get('id'):m for day in previous.get('days',[]) for m in day.get('matches',[])}
+    for record in ledger:
+        prior=previous_matches.get(record.get('id'))
+        if prior and not record.get('markets'):
+            for key in ('country','competition','home','away','ts','markets','expectedGoals','picks','coverage','history'):
+                if key in prior: record[key]=prior[key]
+    # Calendar archive: 180 past days plus 14 future days.
     dates=[TODAY+dt.timedelta(days=i) for i in range(-180,15)]
     events=[]
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
@@ -114,7 +122,7 @@ def main():
         picks=[{'market':k.upper().replace('OVER','OVER ').replace('UNDER','UNDER '),'probability':round(v,4)} for k,v in ordered if v>=.68][:3]
         return {'markets':{k:round(v,4) for k,v in p.items()},'expectedGoals':[round(lh,2),round(la,2)],'picks':picks,'coverage':'12 statistical views','history':[views[0][2],views[0][3]]}
     # Match list only includes forecastable matches. Every omitted sourced fixture is counted explicitly.
-    start=TODAY-dt.timedelta(days=7);end=TODAY+dt.timedelta(days=14);bydate=defaultdict(list);source_count=defaultdict(int)
+    start=TODAY-dt.timedelta(days=180);end=TODAY+dt.timedelta(days=14);bydate=defaultdict(list);source_count=defaultdict(int)
     for e in events:
         d=e['kick'].astimezone(EAT).date()
         if start<=d<=end:source_count[d]+=1
@@ -123,18 +131,26 @@ def main():
             if m:
                 if e['status']=='NS' and e['kick']>NOW and not any(x.get('id')==e['id'] for x in ledger):
                     outcome=max(('home','draw','away'),key=lambda k:m['markets'][k])
-                    ledger.append({'id':e['id'],'kickoff':e['kick'].isoformat(),'publishedAt':NOW.isoformat(),'predictedOutcome':outcome,'probabilities':{k:m['markets'][k] for k in ('home','draw','away')},'settled':False})
+                    ledger.append({'id':e['id'],'kickoff':e['kick'].isoformat(),'publishedAt':NOW.isoformat(),'country':e['country'],'competition':e['competition'],'home':e['home'],'away':e['away'],'ts':e['kick'].isoformat(),'markets':m['markets'],'expectedGoals':m['expectedGoals'],'picks':m['picks'],'coverage':m['coverage'],'history':m['history'],'predictedOutcome':outcome,'probabilities':{k:m['markets'][k] for k in ('home','draw','away')},'settled':False})
                 bydate[d].append({'id':e['id'],'ts':e['kick'].isoformat(),'country':e['country'],'competition':e['competition'],'home':e['home'],'away':e['away'],'status':e['status'],'markets':m['markets'],'expectedGoals':m['expectedGoals'],'picks':m['picks'],'coverage':m['coverage'],'history':m['history']})
-    days=[]
-    for i in range(-7,15):
-        d=TODAY+dt.timedelta(days=i);matches=sorted(bydate[d],key=lambda x:x['ts'])
-        days.append({'date':d.isoformat(),'fixtures':source_count[d],'modelled':len(matches),'unmodelled':max(0,source_count[d]-len(matches)),'matches':matches})
     for record in ledger:
         if record.get('settled'): continue
         event=byid.get(record.get('id'))
         if event and event['status']=='FT' and event['hg'] is not None and event['ag'] is not None:
             actual='home' if event['hg']>event['ag'] else ('away' if event['hg']<event['ag'] else 'draw')
             record.update({'settled':True,'actualOutcome':actual,'hit':record.get('predictedOutcome')==actual,'settledAt':NOW.isoformat()})
+    for record in ledger:
+        if not record.get('markets') or not record.get('kickoff'): continue
+        kick=dt.datetime.fromisoformat(record['kickoff'])
+        day=kick.astimezone(EAT).date()
+        if start<=day<=end and not any(m.get('id')==record.get('id') for m in bydate[day]):
+            event=byid.get(record.get('id'))
+            status=event['status'] if event else ('FT' if record.get('settled') else 'NS')
+            bydate[day].append({'id':record['id'],'ts':record.get('ts',record['kickoff']),'country':record.get('country','—'),'competition':record.get('competition','—'),'home':record.get('home','—'),'away':record.get('away','—'),'status':status,'markets':record['markets'],'expectedGoals':record.get('expectedGoals',[]),'picks':record.get('picks',[]),'coverage':record.get('coverage','Archived pre-match forecast'),'history':record.get('history',[]),'outcome':record.get('actualOutcome')})
+    days=[]
+    for i in range(-180,15):
+        d=TODAY+dt.timedelta(days=i);matches=sorted(bydate[d],key=lambda x:x['ts'])
+        days.append({'date':d.isoformat(),'fixtures':source_count[d],'modelled':len(matches),'unmodelled':max(0,source_count[d]-len(matches)),'matches':matches})
     settled=[x for x in ledger if x.get('settled') and x.get('actualOutcome') in ('home','draw','away')]
     hits=sum(1 for x in settled if x.get('hit')); misses=len(settled)-hits
     brier=(sum(sum((x['probabilities'][k]-(1 if x['actualOutcome']==k else 0))**2 for k in ('home','draw','away'))/3 for x in settled)/len(settled)) if settled else None
