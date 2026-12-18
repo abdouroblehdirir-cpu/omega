@@ -67,11 +67,11 @@ export default function Home({ data }: { data: any }) {
           </div>
           <div className="hero-side">
             <p>{bi(
-              'A free global football intelligence desk. Real fixture data, twenty quantitative models in a self-calibrating ensemble, live scores and a daily hit/miss ledger. Every miss stays on the record. No bookmaker links. No hype. No guarantees.',
-              'Une cellule mondiale gratuite d’intelligence football. De vraies données de matchs, vingt modèles quantitatifs en ensemble auto-calibré, scores en direct et registre quotidien réussite/échec. Chaque erreur reste consignée. Aucun lien bookmaker. Aucune promesse. Aucune garantie.'
+              'Free global football intelligence. Modelled fixtures, transparent probabilities, and every result on the record.',
+              'Une intelligence football mondiale et gratuite. Matchs modélisés, probabilités transparentes et résultats consignés.'
             )}</p>
             <div className="hero-ctas">
-              <Magnetic><Link to="/fixtures" className="btn btn-solid"><span>{bi('Enter the fixture room', 'Entrer dans la salle des matchs')}</span><span className="arr">→</span></Link></Magnetic>
+              <Magnetic><Link to="/fixtures" className="btn btn-solid"><span>{bi('Prediction Center', 'Centre des pronostics')}</span><span className="arr">→</span></Link></Magnetic>
               <Magnetic><Link to="/methodology" className="btn"><span>{bi('Read the method', 'Lire la méthode')}</span></Link></Magnetic>
             </div>
             <div className="hero-tags">
@@ -356,7 +356,7 @@ export default function Home({ data }: { data: any }) {
             <div className="picks-split">
             <Reveal>
               <div className="picks-col">
-                <h3>◆ {bi('Safest picks', 'Paris les plus sûrs')} <span>· {bi('next 14 days', '14 prochains jours')}</span></h3>
+                <h3>◆ {bi('Safest picks', 'Paris les plus sûrs')} <span>· {bi('today', 'aujourd’hui')}</span></h3>
                 {top.safe.map((p: any) => <PickCard key={p.fx.id + p.c.key} fx={p.fx} c={p.c} data={data} onOpen={openFixture} />)}
                 {!top.safe.length && <div className="empty-state">{bi('No fixture in the window yet.', 'Aucun match dans la fenêtre.')}</div>}
               </div>
