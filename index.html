@@ -1,16 +1,165 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#070604" />
-    <meta name="description" content="Ω OMEGA — free, independent football intelligence. Modelled football fixtures, transparent probabilities and a public record of every result." />
-    <title>Ω OMEGA — Football Intelligence · 2026</title>
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23070604'/%3E%3Ctext x='32' y='46' font-size='42' text-anchor='middle' fill='%23e3b25b' font-family='Georgia,serif'%3E%CE%A9%3C/text%3E%3C/svg%3E" />
-  </head>
-  <body>
-    <div id="root"></div>
-    <noscript>OMEGA needs JavaScript to display its live football intelligence.</noscript>
-    <script type="module" src="/src/main.tsx"></script>
-  </body>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#000000">
+<title>Ω OMEGA — The game, measured. · 2026</title>
+<meta name="description" content="Ω OMEGA — free, independent, bilingual football match predictions in black and white. Every day, every match, in EAT. Probabilities, not promises.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%23000'/%3E%3Ctext x='32' y='48' font-size='44' text-anchor='middle' fill='%23fff' font-family='Georgia,serif'%3EΩ%3C/text%3E%3C/svg%3E">
+<link rel="preload" href="assets/fonts/vt323-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="assets/css/omega.css?v=20261218c">
+</head>
+<body>
+<canvas id="asciiBg" aria-hidden="true"></canvas>
+<div class="bg-veil" aria-hidden="true"></div>
+
+<div class="boot" id="boot" aria-hidden="true">
+  <div class="boot-in">
+    <div class="boot-glyph">Ω</div>
+    <div class="boot-name">OMEGA · 2026</div>
+    <div class="boot-blocks"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  </div>
+</div>
+
+<header class="site-head" id="siteHead">
+  <a class="brand" href="index.html" aria-label="Ω OMEGA">Ω<i>.</i></a>
+  <nav class="nav-desktop" aria-label="Main">
+    <a href="index.html" data-nav="home" class="active" data-i18n="nav.home">Home</a>
+    <a href="prediction-center.html" data-nav="predict" data-i18n="nav.predict">Prediction Centre</a>
+    <a href="performance.html" data-nav="performance" data-i18n="nav.performance">Performance</a>
+    <a href="methodology.html" data-nav="methodology" data-i18n="nav.methodology">Methodology</a>
+    <a href="about.html" data-nav="about" data-i18n="nav.about">About</a>
+  </nav>
+  <div class="head-right">
+    <span class="eat-chip" title="East Africa Time"><span class="dot blink"></span><span id="headClock">--:--</span> EAT</span>
+    <button class="lang-btn" id="langBtn" type="button" aria-label="Switch language">FR</button>
+    <button class="menu-btn" id="menuBtn" type="button" aria-expanded="false" aria-controls="mobileMenu"><span data-i18n="menu">Menu</span><span class="menu-ico">[+]</span></button>
+  </div>
+</header>
+
+<div class="mobile-menu" id="mobileMenu">
+  <a class="m-link active" href="index.html"><em data-i18n="nav.home" style="font-style:normal">Home</em><span>01</span></a>
+  <a class="m-link" href="prediction-center.html"><em data-i18n="nav.predict" style="font-style:normal">Prediction Centre</em><span>02</span></a>
+  <a class="m-link" href="performance.html"><em data-i18n="nav.performance" style="font-style:normal">Performance</em><span>03</span></a>
+  <a class="m-link" href="methodology.html"><em data-i18n="nav.methodology" style="font-style:normal">Methodology</em><span>04</span></a>
+  <a class="m-link" href="about.html"><em data-i18n="nav.about" style="font-style:normal">About</em><span>05</span></a>
+  <div class="m-foot"><span id="menuClock">--:--:-- EAT</span><span>Ω · OMEGA · 2026</span></div>
+</div>
+
+<main class="page-enter">
+  <section class="hero">
+    <div class="wrap">
+      <div class="hero-tag">
+        <span class="label"><b>Ω</b> <span data-i18n="hero.tag">Daily · EAT (UTC+3)</span></span>
+        <span class="sep">/</span>
+        <span class="eat-chip"><span class="dot blink"></span><span id="heroClock">--:--:--</span> EAT</span>
+      </div>
+      <h1 class="hero-title split" data-i18n="hero.title">The game, measured.</h1>
+      <p class="hero-intro" data-i18n="hero.intro">Every match, measured. Free, in black and white, daily in EAT.</p>
+      <div class="hero-cta">
+        <a class="btn" href="prediction-center.html"><span data-i18n="cta.predict">Prediction Center</span><span class="arr">→</span></a>
+        <span class="hero-meta">Ω · 2026 · EAT</span>
+      </div>
+    </div>
+    <div class="hero-glyph" aria-hidden="true">Ω</div>
+    <a class="scroll-ind" href="#stats"><span data-i18n="scroll">Scroll</span><span class="scroll-line"></span></a>
+  </section>
+
+  <section class="wrap section" id="stats">
+    <div class="sec-head rv">
+      <div><span class="label"><b>01</b> <span data-i18n="home.stats.label">Today’s prediction statistics</span></span></div>
+      <span class="mut" id="statDate" style="font-family:var(--pix);font-size:9px;letter-spacing:.12em;text-transform:uppercase"></span>
+    </div>
+    <div class="stats-grid">
+      <div class="stat rv" style="--i:0">
+        <span class="stat-letter">A</span>
+        <span class="stat-num" id="stMatches">0</span>
+        <span class="stat-label" data-i18n="home.stat.matches">Matches</span>
+        <span class="stat-note" data-i18n="home.stat.matches.note">Full model coverage</span>
+      </div>
+      <div class="stat rv" style="--i:1">
+        <span class="stat-letter">B</span>
+        <span class="stat-num" id="stFixtures">0</span>
+        <span class="stat-label" data-i18n="home.stat.fixtures">Fixtures</span>
+        <span class="stat-note" data-i18n="home.stat.fixtures.note">All sourced today</span>
+      </div>
+      <div class="stat rv" style="--i:2">
+        <span class="stat-letter">C</span>
+        <span class="stat-num" id="stHit">0</span>
+        <span class="stat-label" data-i18n="home.stat.hit">Hit</span>
+        <span class="stat-note" data-i18n="home.stat.hit.note">Settled top picks won</span>
+      </div>
+      <div class="stat rv" style="--i:3">
+        <span class="stat-letter">D</span>
+        <span class="stat-num" id="stMiss">0</span>
+        <span class="stat-label" data-i18n="home.stat.miss">Miss</span>
+        <span class="stat-note" data-i18n="home.stat.miss.note">Settled top picks lost</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap section" id="picks">
+    <div class="sec-head rv">
+      <div><span class="label"><b>02</b> <span data-i18n="home.picks.label">Today’s Safest Picks</span></span></div>
+      <button class="toggle-btn" id="picksToggle" type="button" aria-expanded="false" aria-controls="picksPanel">
+        <span id="picksToggleLabel" data-i18n="home.picks.show">Show the list</span>
+        <span class="cnt" id="picksCount">0</span>
+        <span class="plus" id="picksPlus">[+]</span>
+      </button>
+    </div>
+    <div class="collapse" id="picksPanel">
+      <div class="collapse-in">
+        <div id="picksList" aria-live="polite"></div>
+        <p class="section-note" id="picksNote"></p>
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap section" id="news">
+    <div class="sec-head rv">
+      <div><span class="label"><b>03</b> <span data-i18n="home.news.label">Today’s matches news</span></span></div>
+      <button class="toggle-btn" id="newsToggle" type="button" aria-expanded="false" aria-controls="newsPanel">
+        <span id="newsToggleLabel" data-i18n="home.news.show">Show the notes</span>
+        <span class="cnt" id="newsCount">0</span>
+        <span class="plus" id="newsPlus">[+]</span>
+      </button>
+    </div>
+    <div class="collapse" id="newsPanel">
+      <div class="collapse-in">
+        <div id="newsList" aria-live="polite"></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="site-foot">
+  <div class="ticker" aria-hidden="true"><div class="ticker-track" data-ticker></div></div>
+  <div class="foot-grid">
+    <div>
+      <div class="foot-glyph" aria-hidden="true">Ω</div>
+      <div class="foot-name" data-i18n="brand.year">OMEGA - 2026</div>
+      <p style="margin:14px 0 0;max-width:36ch;font-size:12px;color:var(--mut)" data-i18n="foot.disclaimer">Probabilities, not promises.</p>
+    </div>
+    <div class="foot-col">
+      <h4 data-i18n="menu">Menu</h4>
+      <a href="index.html" data-i18n="nav.home">Home</a>
+      <a href="prediction-center.html" data-i18n="nav.predict">Prediction Centre</a>
+      <a href="performance.html" data-i18n="nav.performance">Performance</a>
+      <a href="methodology.html" data-i18n="nav.methodology">Methodology</a>
+      <a href="about.html" data-i18n="nav.about">About</a>
+    </div>
+    <div class="foot-col">
+      <h4>Ω</h4>
+      <p data-i18n="foot.free">Free forever. No ads. No accounts. No tracking.</p>
+      <p data-i18n="foot.data">Free data: LiveScore public feed, BBC Sport, Sky Sports, The Guardian, 90min.</p>
+    </div>
+  </div>
+  <div class="foot-base"><span>© 2026 Ω OMEGA</span><span>EAT · UTC+3</span><span>EN / FR</span></div>
+</footer>
+
+<script src="assets/js/omega-i18n.js?v=20261218c"></script>
+<script src="assets/js/omega.js?v=20261218c"></script>
+<script src="assets/js/home.js?v=20261218c"></script>
+</body>
 </html>
