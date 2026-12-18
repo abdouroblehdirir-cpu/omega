@@ -157,7 +157,7 @@ def main():
     logloss=(sum(-math.log(max(1e-9,x['probabilities'][x['actualOutcome']])) for x in settled)/len(settled)) if settled else None
     performance={'hit':hits,'miss':misses,'settled':len(settled),'brier':round(brier,4) if brier is not None else None,'logLoss':round(logloss,4) if logloss is not None else None,'reconciledAt':NOW.isoformat() if settled else None}
     ledger_path.write_text(json.dumps(ledger,ensure_ascii=False,separators=(',',':'))+'\n',encoding='utf-8')
-    payload={'version':'3.1.0','source':'LiveScore public match feed (single source; not independently cross-verified)','updatedAt':NOW.isoformat(),'timezone':'Africa/Nairobi (EAT, UTC+3)','historyMatches':len(hist),'today':{'fixtures':source_count[TODAY],'modelled':len(bydate[TODAY])},'days':days,'news':rss(),'performance':performance}
+    payload={'version':'3.2.0','source':'LiveScore public match feed (single source; not independently cross-verified)','updatedAt':NOW.isoformat(),'timezone':'Africa/Nairobi (EAT, UTC+3)','historyMatches':len(hist),'today':{'fixtures':source_count[TODAY],'modelled':len(bydate[TODAY])},'days':days,'news':rss(),'performance':performance}
     (OUT/'index.json').write_text(json.dumps(payload,ensure_ascii=False,separators=(',',':'))+'\n',encoding='utf-8')
     print('OMEGA_BUILD',json.dumps({'history':len(hist),'todayFixtures':payload['today']['fixtures'],'todayModelled':payload['today']['modelled'],'days':len(days)}))
 if __name__=='__main__':main()
