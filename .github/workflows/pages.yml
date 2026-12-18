@@ -1,18 +1,22 @@
 name: OMEGA data refresh and Pages deploy
+
 on:
   push:
     branches: [main]
-    paths-ignore: ['data/**']
+    paths-ignore: ['data/**', 'README.md']
   schedule:
     - cron: '*/30 * * * *'
   workflow_dispatch:
+
 permissions:
   contents: write
   pages: write
   id-token: write
+
 concurrency:
   group: omega-pages
   cancel-in-progress: false
+
 jobs:
   build-and-deploy:
     runs-on: ubuntu-latest
@@ -22,14 +26,19 @@ jobs:
         uses: actions/checkout@v4
         with:
           persist-credentials: true
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+
       - name: Validate Python and JavaScript syntax
         run: |
           python3 -m py_compile scripts/build_data.py
-          node --check assets/app.js
+          node --check assets/app-core.js
+          node --check assets/app-pages.js
+          node --check assets/app-boot.js
+
       - name: Cache historical public feed responses
         uses: actions/cache@v4
         with:
@@ -37,19 +46,47 @@ jobs:
           key: omega-livescore-${{ runner.os }}-${{ github.run_id }}
           restore-keys: |
             omega-livescore-${{ runner.os }}-
+
       - name: Fetch public data and calculate statistical forecasts
         run: python3 scripts/build_data.py
+
+      - name: Validate published data contract
+        run: |
+          python3 - <<'PY'
+          import json, pathlib
+          d = json.loads(pathlib.Path('data/index.json').read_text(encoding='utf-8'))
+          l = json.loads(pathlib.Path('data/ledger.json').read_text(encoding='utf-8'))
+          assert d['version'].startswith('4.'), d['version']
+          assert d['today']['fixtures'] >= d['today']['predictions'] >= 0
+          assert len(d['days']) >= 1 and d['days'][0]['date'] <= d['today']['date']
+          for day in d['days']:
+              for m in day['matches']:
+                  assert m.get('markets'), m.get('id')
+                  assert len(m['markets']) >= 9, m.get('id')
+          assert any(x.get('publishedAt') for x in l)
+          print('DATA_CONTRACT_OK', d['today'], 'ledger', len(l))
+          PY
+
       - name: Persist the latest published data snapshot
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add data/index.json data/ledger.json
           git diff --cached --quiet || (git commit -m "data: refresh public fixtures and forecasts" && git push)
+
+      - name: Stage website artifact
+        run: |
+          mkdir -p _site
+          cp index.html prediction-center.html performance.html methodology.html about.html 404.html _site/
+          cp -r assets data _site/
+
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
+
       - name: Upload website artifact
         uses: actions/upload-pages-artifact@v4
         with:
-          path: .
+          path: _site
+
       - name: Deploy website
         uses: actions/deploy-pages@v4
