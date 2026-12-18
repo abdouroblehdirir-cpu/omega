@@ -1,6 +1,6 @@
 import { TriBar } from '../components/ui'
 import type { DailyMatch, Fixture, LiveMatch, OmegaData } from '../lib/data'
-import { fmtDate, fmtDateTime, fmtPct, useT } from '../lib/i18n'
+import { fmtDate, fmtDateTime, fmtPct, fmtKickoffEAT, useT } from '../lib/i18n'
 import { sideName } from '../lib/markets'
 
 function statusText(st: string, min: number | null, bi: (en: string, fr: string) => string) {
@@ -32,8 +32,8 @@ function LiveRow({ m, fx, onOpen, lang, bi }: { m: LiveMatch; fx?: Fixture; onOp
           </>
         ) : (
           <>
-            <b>{m.t || 'TBC'}</b>
-            <small>UTC</small>
+            <b>{fmtKickoffEAT(m.d, m.t, 'UTC', '', lang)}</b>
+            <small>EAT</small>
           </>
         )}
       </div>
