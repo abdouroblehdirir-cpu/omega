@@ -53,8 +53,8 @@ export function fmtDate(iso: string, lang: Lang, opts: Intl.DateTimeFormatOption
 export function fmtDateTime(iso: string, lang: Lang) {
   const d = new Date(iso)
   return new Intl.DateTimeFormat(lang === 'fr' ? 'fr-FR' : 'en-GB', {
-    day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'UTC',
-  }).format(d) + ' UTC'
+    day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Nairobi',
+  }).format(d) + ' EAT'
 }
 
 const EAT_SOURCE_ZONES: Record<string, string> = {
