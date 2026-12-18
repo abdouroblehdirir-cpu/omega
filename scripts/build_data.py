@@ -102,7 +102,11 @@ def main():
                 else:
                     home_rate=(hf+ac)/2*1.08;away_rate=(af+hc)/2*.94
                 views.append((home_rate,away_rate,hn,an))
-        overall_h=rate(e['home'],'*',e['competition'],180)[2]\n        overall_a=rate(e['away'],'*',e['competition'],180)[2]\n        venue_h=rate(e['home'],'H',e['competition'],180)[2]\n        venue_a=rate(e['away'],'A',e['competition'],180)[2]\n        if min(overall_h,overall_a)<5 or min(venue_h,venue_a)<2:return None
+        overall_h=rate(e['home'],'*',e['competition'],180)[2]
+        overall_a=rate(e['away'],'*',e['competition'],180)[2]
+        venue_h=rate(e['home'],'H',e['competition'],180)[2]
+        venue_a=rate(e['away'],'A',e['competition'],180)[2]
+        if min(overall_h,overall_a)<5 or min(venue_h,venue_a)<2:return None
         # Trim extreme views, average each rate. These are 12 statistical views, not 12 AI models.
         lh=max(.15,min(4.2,sum(v[0] for v in views)/len(views)));la=max(.15,min(4.2,sum(v[1] for v in views)/len(views)))
         p=probs(lh,la)
