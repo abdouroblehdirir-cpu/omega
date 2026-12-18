@@ -17,7 +17,7 @@ def get(url,headers=None):
     except Exception as e: print('SOURCE_UNAVAILABLE',url,str(e)[:160]);return None
 def fetch_day(day):
     key=day.strftime('%Y%m%d');cache=CACHE/(key+'.json')
-    raw=cache.read_bytes() if day<TODAY-dt.timedelta(days=1) and cache.exists() else get(URL.format(key),HEAD)
+    raw=cache.read_bytes() if day<TODAY-dt.timedelta(days=3) and cache.exists() else get(URL.format(key),HEAD)
     if not raw:return []
     try:cache.write_bytes(raw)
     except OSError:pass
