@@ -19,8 +19,7 @@ export default function Home({ data }: { data: any }) {
   }).slice(0, 6)
   const yesterday = data.daily.days[data.daily.days.length - 1]
   const hitList = yesterday ? yesterday.m.filter((m: any) => m.pk && m.pk.hit != null).slice(0, 4) : []
-  const end = windowEnd(data, 14)
-  const top = topPicks(data, meta.snapshot_date, end, 3)
+  const top = topPicks(data, meta.snapshot_date, meta.snapshot_date, 3)
   const openFixture = (fx: any) => nav(`/fixtures?m=${fx.id}`)
   const maxUpcoming = Math.max(1, ...data.leagues.map((l: any) => l.upcoming))
 
@@ -85,10 +84,10 @@ export default function Home({ data }: { data: any }) {
         </div>
 
         <div className="wrap hero-stats">
-          <div className="hero-stat"><div className="v"><Counter value={meta.fixture_count} /> <small>Ω</small></div><div className="k">{bi('Listed matches · predicted where covered', 'Matchs listés · prédits si couverts')}</div></div>
-          <div className="hero-stat"><div className="v"><Counter value={meta.leagues.length} /> <small>LG</small></div><div className="k">{bi('Modelled competitions', 'Compétitions modélisées')} · {meta.countries} {bi('countries', 'pays')}</div></div>
-          <div className="hero-stat"><div className="v"><Counter value={s.matches} /> <small>M</small></div><div className="k">{bi('Walk-forward backtest matches', 'Matchs de backtest glissant')}</div></div>
-          <div className="hero-stat"><div className="v"><Counter value={meta.models} /> <small>MDL</small></div><div className="k">{bi('Quantitative models · ensemble', 'Modèles quantitatifs · ensemble')}</div></div>
+          <div className="hero-stat"><div className="v"><Counter value={data.live.counts.all} /> <small>M</small></div><div className="k">{bi('Matches today · global feed', 'Matchs du jour · flux mondial')}</div></div>
+          <div className="hero-stat"><div className="v"><Counter value={meta.predicted_count} /> <small>FX</small></div><div className="k">{bi('Modelled fixtures', 'Matchs modélisés')}</div></div>
+          <div className="hero-stat"><div className="v"><Counter value={data.daily.hit} /> <small>✓</small></div><div className="k">{bi('Settled hits · daily ledger', 'Réussites réglées · registre quotidien')}</div></div>
+          <div className="hero-stat"><div className="v"><Counter value={data.daily.miss} /> <small>×</small></div><div className="k">{bi('Settled misses · daily ledger', 'Échecs réglés · registre quotidien')}</div></div>
         </div>
 
         <div className="hero-ticker ticker" aria-hidden="true">
@@ -352,7 +351,9 @@ export default function Home({ data }: { data: any }) {
               )}</p>
             </Reveal>
           </div>
-          <div className="picks-split">
+          <details className="omega-disclosure">
+            <summary>{bi('Today’s safest picks · show / hide', 'Paris les plus sûrs du jour · afficher / masquer')} <span>＋</span></summary>
+            <div className="picks-split">
             <Reveal>
               <div className="picks-col">
                 <h3>◆ {bi('Safest picks', 'Paris les plus sûrs')} <span>· {bi('next 14 days', '14 prochains jours')}</span></h3>
@@ -367,7 +368,8 @@ export default function Home({ data }: { data: any }) {
                 {!top.strong.length && <div className="empty-state">{bi('No fixture in the window yet.', 'Aucun match dans la fenêtre.')}</div>}
               </div>
             </Reveal>
-          </div>
+            </div>
+          </details>
           <Reveal>
             <div style={{ display: 'flex', justifyContent: 'center', marginTop: 40 }}>
               <Magnetic><Link to="/fixtures" className="btn"><span>{bi('All fixtures & markets', 'Tous les matchs et marchés')}</span><span className="arr">→</span></Link></Magnetic>
@@ -391,7 +393,9 @@ export default function Home({ data }: { data: any }) {
               )}</p>
             </Reveal>
           </div>
-          <div className="home-news-grid">
+          <details className="omega-disclosure">
+            <summary>{bi('Today’s football news · show / hide', 'Actualités football du jour · afficher / masquer')} <span>＋</span></summary>
+            <div className="home-news-grid">
             {data.news.slice(0, 3).map((n: any, i: number) => (
               <Reveal key={n.id} delay={i * 80}>
                 <a className="news-card" href={n.link} target="_blank" rel="noreferrer">
@@ -405,7 +409,8 @@ export default function Home({ data }: { data: any }) {
                 </a>
               </Reveal>
             ))}
-          </div>
+            </div>
+          </details>
           <Reveal>
             <div style={{ display: 'flex', justifyContent: 'center', marginTop: 34 }}>
               <Magnetic><Link to="/fixtures?news=1" className="btn"><span>{bi('All football headlines', 'Tous les titres football')}</span><span className="arr">→</span></Link></Magnetic>
