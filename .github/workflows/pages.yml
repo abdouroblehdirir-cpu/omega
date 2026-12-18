@@ -35,7 +35,9 @@ jobs:
       - name: Validate Python and JavaScript syntax
         run: |
           python3 -m py_compile scripts/build_data.py
-          node --check assets/app.js
+          node --check assets/app-core.js
+          node --check assets/app-pages.js
+          node --check assets/app-boot.js
 
       - name: Cache historical public feed responses
         uses: actions/cache@v4
