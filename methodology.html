@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#000000">
+<title>Ω OMEGA — Methodology · 2026</title>
+<meta name="description" content="Ω OMEGA Methodology — how the prediction engine works: free sources, twelve statistical views, Dixon-Coles Poisson and Elo, out-of-sample calibration, markets and honest limits.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%23000'/%3E%3Ctext x='32' y='48' font-size='44' text-anchor='middle' fill='%23fff' font-family='Georgia,serif'%3EΩ%3C/text%3E%3C/svg%3E">
+<link rel="preload" href="assets/fonts/vt323-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="assets/css/omega.css?v=20261218c">
+</head>
+<body>
+<canvas id="asciiBg" aria-hidden="true"></canvas>
+<div class="bg-veil" aria-hidden="true"></div>
+
+<div class="boot" id="boot" aria-hidden="true">
+  <div class="boot-in">
+    <div class="boot-glyph">Ω</div>
+    <div class="boot-name">OMEGA · 2026</div>
+    <div class="boot-blocks"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  </div>
+</div>
+
+<header class="site-head" id="siteHead">
+  <a class="brand" href="index.html" aria-label="Ω OMEGA">Ω<i>.</i></a>
+  <nav class="nav-desktop" aria-label="Main">
+    <a href="index.html" data-nav="home" data-i18n="nav.home">Home</a>
+    <a href="prediction-center.html" data-nav="predict" data-i18n="nav.predict">Prediction Centre</a>
+    <a href="performance.html" data-nav="performance" data-i18n="nav.performance">Performance</a>
+    <a href="methodology.html" data-nav="methodology" class="active" data-i18n="nav.methodology">Methodology</a>
+    <a href="about.html" data-nav="about" data-i18n="nav.about">About</a>
+  </nav>
+  <div class="head-right">
+    <span class="eat-chip" title="East Africa Time"><span class="dot blink"></span><span id="headClock">--:--</span> EAT</span>
+    <button class="lang-btn" id="langBtn" type="button" aria-label="Switch language">FR</button>
+    <button class="menu-btn" id="menuBtn" type="button" aria-expanded="false" aria-controls="mobileMenu"><span data-i18n="menu">Menu</span><span class="menu-ico">[+]</span></button>
+  </div>
+</header>
+
+<div class="mobile-menu" id="mobileMenu">
+  <a class="m-link" href="index.html"><em data-i18n="nav.home" style="font-style:normal">Home</em><span>01</span></a>
+  <a class="m-link" href="prediction-center.html"><em data-i18n="nav.predict" style="font-style:normal">Prediction Centre</em><span>02</span></a>
+  <a class="m-link" href="performance.html"><em data-i18n="nav.performance" style="font-style:normal">Performance</em><span>03</span></a>
+  <a class="m-link active" href="methodology.html"><em data-i18n="nav.methodology" style="font-style:normal">Methodology</em><span>04</span></a>
+  <a class="m-link" href="about.html"><em data-i18n="nav.about" style="font-style:normal">About</em><span>05</span></a>
+  <div class="m-foot"><span id="menuClock">--:--:-- EAT</span><span>Ω · OMEGA · 2026</span></div>
+</div>
+
+<main class="page-enter">
+  <section class="wrap page-head">
+    <span class="label"><b>ENGINE</b> <span data-i18n="meth.label">Methodology</span></span>
+    <h1 class="page-title split" data-i18n="meth.title">How the number is made.</h1>
+    <p class="page-intro" data-i18n="meth.intro">One transparent statistical engine. Twelve views. Real results only. Nothing is simulated, nothing is backfilled.</p>
+  </section>
+
+  <div class="wrap">
+    <section class="meth-sec rv">
+      <h2 data-i18n="meth.src.title">01 · Sources</h2>
+      <div class="body">
+        <p data-i18n="meth.src.body1">Fixtures, kickoff times, live status and final scores come from the public LiveScore JSON feed, which lists every football match of the day worldwide.</p>
+        <p data-i18n="meth.src.body2">The same feed provides the historical results used to rate teams. News headlines come from four public RSS feeds.</p>
+      </div>
+    </section>
+
+    <section class="meth-sec rv">
+      <h2 data-i18n="meth.pipe.title">02 · Automatic pipeline</h2>
+      <div class="body">
+        <p data-i18n="meth.pipe.body">A GitHub Actions job runs every 30 minutes.</p>
+        <div class="formula" aria-hidden="true">fetch → results history → fit 12 views → holdout backtest → choose blend + T
+      → score fixtures → settle ledger → publish JSON → deploy</div>
+      </div>
+    </section>
+
+    <section class="meth-sec rv">
+      <h2 data-i18n="meth.ratings.title">03 · Team ratings</h2>
+      <div class="body">
+        <p data-i18n="meth.ratings.body1">Each competition is rated on its own recent results with a time-decayed Dixon-Coles Poisson fit.</p>
+        <p data-i18n="meth.ratings.body2">A goal-difference Elo rating tracks team strength across all competitions.</p>
+        <div class="formula" aria-hidden="true">λ_home = base_home × attack[home] × defence[away]
+λ_away = base_away × attack[away] × defence[home]
+w(match) = 0.5 ^ (age_days / half_life)</div>
+      </div>
+    </section>
+
+    <section class="meth-sec rv">
+      <h2 data-i18n="meth.views.title">04 · The twelve views</h2>
+      <div class="body">
+        <p data-i18n="meth.views.note">Every view produces its own score matrix. The final matrix is the weighted blend, then the markets are read from it.</p>
+        <div class="views-grid" id="viewsGrid"></div>
+      </div>
+    </section>
+
+    <section class="meth-sec rv">
+      <h2 data-i18n="meth.calib.title">05 · Calibration &amp; selection</h2>
+      <div class="body">
+        <p data-i18n="meth.calib.body">Preset blend weights and a temperature are tested on an out-of-sample holdout.</p>
+        <p id="methMeta" style="font-family:var(--pix);font-size:9px;letter-spacing:.1em;text-transform:uppercase"></p>
+      </div>
+    </section>
+
+    <section class="meth-sec rv">
+      <h2 data-i18n="meth.markets.title">06 · Markets &amp; the safest pick</h2>
+      <div class="body">
+        <p data-i18n="meth.markets.body">From each blend matrix the engine reads 1X2, double chance, draw-no-bet, both teams to score, over/under and correct scores.</p>
+        <div class="formula" aria-hidden="true">1 · X · 2 · 1X · 12 · X2 · DNB1 · DNB2 · BTTS_Y · BTTS_N
+O/U 1.5 · O/U 2.5 · O/U 3.5 · TG 0–1 · TG 2–3 · TG 4+ · top-6 scores
+safest pick = argmax P(selection | model), selection ∈ {1X2, DC, BTTS, O/U}</div>
+      </div>
+    </section>
+
+    <section class="meth-sec rv">
+      <h2 data-i18n="meth.limits.title">07 · Limits &amp; honesty</h2>
+      <div class="body">
+        <ul class="meth-list">
+          <li data-i18n="meth.limits.1">No LLM ensemble.</li>
+          <li data-i18n="meth.limits.2">No guarantee.</li>
+          <li data-i18n="meth.limits.3">No odds and no betting advice.</li>
+          <li data-i18n="meth.limits.4">No backfilling.</li>
+          <li data-i18n="meth.limits.5">No invented history.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="meth-sec rv" style="border-bottom:1px solid var(--line2)">
+      <h2 data-i18n="meth.faq.title">08 · Questions</h2>
+      <div class="body">
+        <div class="faq" id="faq">
+          <div class="faq-item"><button class="faq-q" type="button" aria-expanded="false"><span data-i18n="meth.faq.q1">Why is a match missing from the calendar?</span><span class="plus">+</span></button><div class="collapse faq-a"><div class="collapse-in"><div class="faq-a-in" data-i18n="meth.faq.a1">Both teams need at least three recorded results.</div></div></div></div>
+          <div class="faq-item"><button class="faq-q" type="button" aria-expanded="false"><span data-i18n="meth.faq.q2">Why do past days say “retrospective”?</span><span class="plus">+</span></button><div class="collapse faq-a"><div class="collapse-in"><div class="faq-a-in" data-i18n="meth.faq.a2">The model can score past days with today’s ratings.</div></div></div></div>
+          <div class="faq-item"><button class="faq-q" type="button" aria-expanded="false"><span data-i18n="meth.faq.q3">How often does the site update?</span><span class="plus">+</span></button><div class="collapse faq-a"><div class="collapse-in"><div class="faq-a-in" data-i18n="meth.faq.a3">The automated job runs every 30 minutes.</div></div></div></div>
+          <div class="faq-item"><button class="faq-q" type="button" aria-expanded="false"><span data-i18n="meth.faq.q4">Is the site really free?</span><span class="plus">+</span></button><div class="collapse faq-a"><div class="collapse-in"><div class="faq-a-in" data-i18n="meth.faq.a4">Yes.</div></div></div></div>
+          <div class="faq-item"><button class="faq-q" type="button" aria-expanded="false"><span data-i18n="meth.faq.q5">Is this betting advice?</span><span class="plus">+</span></button><div class="collapse faq-a"><div class="collapse-in"><div class="faq-a-in" data-i18n="meth.faq.a5">No.</div></div></div></div>
+        </div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<footer class="site-foot">
+  <div class="ticker" aria-hidden="true"><div class="ticker-track" data-ticker></div></div>
+  <div class="foot-grid">
+    <div>
+      <div class="foot-glyph" aria-hidden="true">Ω</div>
+      <div class="foot-name" data-i18n="brand.year">OMEGA - 2026</div>
+      <p style="margin:14px 0 0;max-width:36ch;font-size:12px;color:var(--mut)" data-i18n="foot.disclaimer">Probabilities, not promises.</p>
+    </div>
+    <div class="foot-col">
+      <h4 data-i18n="menu">Menu</h4>
+      <a href="index.html" data-i18n="nav.home">Home</a>
+      <a href="prediction-center.html" data-i18n="nav.predict">Prediction Centre</a>
+      <a href="performance.html" data-i18n="nav.performance">Performance</a>
+      <a href="methodology.html" data-i18n="nav.methodology">Methodology</a>
+      <a href="about.html" data-i18n="nav.about">About</a>
+    </div>
+    <div class="foot-col">
+      <h4>Ω</h4>
+      <p data-i18n="foot.free">Free forever. No ads. No accounts. No tracking.</p>
+      <p data-i18n="foot.data">Free data: LiveScore public feed, BBC Sport, Sky Sports, The Guardian, 90min.</p>
+    </div>
+  </div>
+  <div class="foot-base"><span>© 2026 Ω OMEGA</span><span>EAT · UTC+3</span><span>EN / FR</span></div>
+</footer>
+
+<script src="assets/js/omega-i18n.js?v=20261218c"></script>
+<script src="assets/js/omega.js?v=20261218c"></script>
+<script src="assets/js/methodology.js?v=20261218c"></script>
+</body>
+</html>

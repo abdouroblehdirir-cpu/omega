@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#000000">
+<title>Ω OMEGA — Performance · 2026</title>
+<meta name="description" content="Ω OMEGA Performance — the public record of every published football pick, settled by the final score. Hit rate, calibration, market families and out-of-sample backtest.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%23000'/%3E%3Ctext x='32' y='48' font-size='44' text-anchor='middle' fill='%23fff' font-family='Georgia,serif'%3EΩ%3C/text%3E%3C/svg%3E">
+<link rel="preload" href="assets/fonts/vt323-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="assets/css/omega.css?v=20261218c">
+</head>
+<body>
+<canvas id="asciiBg" aria-hidden="true"></canvas>
+<div class="bg-veil" aria-hidden="true"></div>
+
+<div class="boot" id="boot" aria-hidden="true">
+  <div class="boot-in">
+    <div class="boot-glyph">Ω</div>
+    <div class="boot-name">OMEGA · 2026</div>
+    <div class="boot-blocks"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  </div>
+</div>
+
+<header class="site-head" id="siteHead">
+  <a class="brand" href="index.html" aria-label="Ω OMEGA">Ω<i>.</i></a>
+  <nav class="nav-desktop" aria-label="Main">
+    <a href="index.html" data-nav="home" data-i18n="nav.home">Home</a>
+    <a href="prediction-center.html" data-nav="predict" data-i18n="nav.predict">Prediction Centre</a>
+    <a href="performance.html" data-nav="performance" class="active" data-i18n="nav.performance">Performance</a>
+    <a href="methodology.html" data-nav="methodology" data-i18n="nav.methodology">Methodology</a>
+    <a href="about.html" data-nav="about" data-i18n="nav.about">About</a>
+  </nav>
+  <div class="head-right">
+    <span class="eat-chip" title="East Africa Time"><span class="dot blink"></span><span id="headClock">--:--</span> EAT</span>
+    <button class="lang-btn" id="langBtn" type="button" aria-label="Switch language">FR</button>
+    <button class="menu-btn" id="menuBtn" type="button" aria-expanded="false" aria-controls="mobileMenu"><span data-i18n="menu">Menu</span><span class="menu-ico">[+]</span></button>
+  </div>
+</header>
+
+<div class="mobile-menu" id="mobileMenu">
+  <a class="m-link" href="index.html"><em data-i18n="nav.home" style="font-style:normal">Home</em><span>01</span></a>
+  <a class="m-link" href="prediction-center.html"><em data-i18n="nav.predict" style="font-style:normal">Prediction Centre</em><span>02</span></a>
+  <a class="m-link active" href="performance.html"><em data-i18n="nav.performance" style="font-style:normal">Performance</em><span>03</span></a>
+  <a class="m-link" href="methodology.html"><em data-i18n="nav.methodology" style="font-style:normal">Methodology</em><span>04</span></a>
+  <a class="m-link" href="about.html"><em data-i18n="nav.about" style="font-style:normal">About</em><span>05</span></a>
+  <div class="m-foot"><span id="menuClock">--:--:-- EAT</span><span>Ω · OMEGA · 2026</span></div>
+</div>
+
+<main class="page-enter">
+  <section class="wrap page-head">
+    <span class="label"><b>RECORD</b> <span data-i18n="perf.label">Performance</span></span>
+    <h1 class="page-title split" data-i18n="perf.title">The record, in the open.</h1>
+    <p class="page-intro" data-i18n="perf.intro">Every published pick is settled by the final score. Hits and misses are counted once, never edited, never backfilled.</p>
+  </section>
+
+  <section class="wrap section">
+    <div class="perf-stats">
+      <div class="stat rv" style="--i:0"><span class="stat-letter">A</span><span class="stat-num" id="pfRate">—</span><span class="stat-label" data-i18n="perf.hitrate">Hit rate</span><span class="stat-note" id="pfRateNote"></span></div>
+      <div class="stat rv" style="--i:1"><span class="stat-letter">B</span><span class="stat-num" id="pfSettled">0</span><span class="stat-label" data-i18n="perf.settled">Settled picks</span></div>
+      <div class="stat rv" style="--i:2"><span class="stat-letter">C</span><span class="stat-num" id="pfHits">0</span><span class="stat-label" data-i18n="perf.hits">Hits</span></div>
+      <div class="stat rv" style="--i:3"><span class="stat-letter">D</span><span class="stat-num" id="pfMisses">0</span><span class="stat-label" data-i18n="perf.misses">Misses</span></div>
+      <div class="stat rv" style="--i:4"><span class="stat-letter">E</span><span class="stat-num" id="pfPending">0</span><span class="stat-label" data-i18n="perf.pending">Pending</span></div>
+    </div>
+  </section>
+
+  <section class="wrap section">
+    <div class="sec-head rv">
+      <div><span class="label"><b>01</b> <span data-i18n="perf.chart.label">Daily top-pick accuracy</span></span></div>
+    </div>
+    <p class="section-note rv" style="margin:0 0 14px" data-i18n="perf.chart.note">Last 30 days. Bars: daily hit rate. Line: cumulative hit rate across the window.</p>
+    <div class="chart-wrap rv">
+      <canvas id="perfChart" aria-label="Daily accuracy chart"></canvas>
+      <div class="chart-wait" id="chartWait" style="display:none">
+        <div>
+          <h4><span class="blink">▮</span> <span data-i18n="perf.chart.wait">No settled predictions yet</span></h4>
+          <p data-i18n="perf.chart.waitnote">Accuracy appears once published matches finish and are settled by the final score. Nothing is backfilled.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap section two-col">
+    <div class="panel rv">
+      <h3 data-i18n="perf.families">By market family</h3>
+      <p class="panel-note" data-i18n="perf.recent.note">Settled picks from the live ledger.</p>
+      <div id="famTable" aria-live="polite"></div>
+    </div>
+    <div class="panel rv" style="--i:1">
+      <h3 data-i18n="perf.calib">Calibration</h3>
+      <p class="panel-note" data-i18n="perf.calib.note">Predicted confidence against actual hit rate, from settled picks.</p>
+      <div id="calTable" aria-live="polite"></div>
+    </div>
+  </section>
+
+  <section class="wrap section">
+    <div class="sec-head rv">
+      <div><span class="label"><b>02</b> <span data-i18n="perf.recent">Recent settled picks</span></span></div>
+    </div>
+    <div class="panel rv">
+      <p class="panel-note" data-i18n="perf.recent.note">Newest first. The score and the outcome come from the final result.</p>
+      <div id="recentList" aria-live="polite"></div>
+    </div>
+  </section>
+
+  <section class="wrap section">
+    <div class="sec-head rv">
+      <div><span class="label"><b>03</b> <span data-i18n="perf.backtest">Out-of-sample backtest</span></span></div>
+    </div>
+    <div class="panel rv">
+      <p class="panel-note" data-i18n="perf.backtest.note">The engine trains on history before the window, then predicts every eligible match inside the window.</p>
+      <div class="bt-grid" id="btGrid"></div>
+      <div id="btFam" style="margin-top:16px"></div>
+    </div>
+  </section>
+</main>
+
+<footer class="site-foot">
+  <div class="ticker" aria-hidden="true"><div class="ticker-track" data-ticker></div></div>
+  <div class="foot-grid">
+    <div>
+      <div class="foot-glyph" aria-hidden="true">Ω</div>
+      <div class="foot-name" data-i18n="brand.year">OMEGA - 2026</div>
+      <p style="margin:14px 0 0;max-width:36ch;font-size:12px;color:var(--mut)" data-i18n="foot.disclaimer">Probabilities, not promises.</p>
+    </div>
+    <div class="foot-col">
+      <h4 data-i18n="menu">Menu</h4>
+      <a href="index.html" data-i18n="nav.home">Home</a>
+      <a href="prediction-center.html" data-i18n="nav.predict">Prediction Centre</a>
+      <a href="performance.html" data-i18n="nav.performance">Performance</a>
+      <a href="methodology.html" data-i18n="nav.methodology">Methodology</a>
+      <a href="about.html" data-i18n="nav.about">About</a>
+    </div>
+    <div class="foot-col">
+      <h4>Ω</h4>
+      <p data-i18n="foot.free">Free forever. No ads. No accounts. No tracking.</p>
+      <p data-i18n="foot.data">Free data: LiveScore public feed, BBC Sport, Sky Sports, The Guardian, 90min.</p>
+    </div>
+  </div>
+  <div class="foot-base"><span>© 2026 Ω OMEGA</span><span>EAT · UTC+3</span><span>EN / FR</span></div>
+</footer>
+
+<script src="assets/js/omega-i18n.js?v=20261218c"></script>
+<script src="assets/js/omega.js?v=20261218c"></script>
+<script src="assets/js/performance.js?v=20261218c"></script>
+</body>
+</html>
