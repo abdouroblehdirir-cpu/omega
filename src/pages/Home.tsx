@@ -2,7 +2,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { Counter, GoldCanvas, Magnetic, Reveal, RevealMask, useHotSpot } from '../components/Chrome'
 import { PickCard, ReliabilityChart, TriBar, windowEnd, topPicks } from '../components/ui'
 import { leagueByCode, leagueName } from '../lib/data'
-import { fmtDate, fmtNum, fmtPct, useT } from '../lib/i18n'
+import { fmtDate, fmtNum, fmtPct, fmtKickoffEAT, useT } from '../lib/i18n'
 
 export default function Home({ data }: { data: any }) {
   const { lang, bi } = useT()
@@ -154,7 +154,7 @@ export default function Home({ data }: { data: any }) {
                   <Link to={`/fixtures?m=${f.id}`} className="signal-card" onPointerMove={hot}>
                     <div className="sc-top">
                       <span className="chip gold">{leagueName(lg, lang)}</span>
-                      <span className="sc-date">{fmtDate(f.d, lang)} · {f.t} {f.tz === 'UTC' ? 'UTC' : ''}</span>
+                      <span className="sc-date">{fmtDate(f.d, lang)} · {fmtKickoffEAT(f.d, f.t, f.tz, lg.country_en, lang)}</span>
                     </div>
                     <div className="sc-teams">{f.h}<span className="vs">{bi('versus', 'contre')}</span>{f.a}</div>
                     <div className="sc-prob">
@@ -199,7 +199,7 @@ export default function Home({ data }: { data: any }) {
                 {liveNow.map((m: any) => (
                   <Link key={m.id} to="/fixtures?live=1" className="hl-row">
                     <span className={`hl-st ${m.st === 'LIVE' || m.st === 'HT' ? 'on' : ''}`}>
-                      {m.st === 'LIVE' ? (m.min != null ? `${m.min}'` : 'LIVE') : m.st === 'HT' ? 'HT' : m.st === 'FT' ? 'FT' : m.t}
+                      {m.st === 'LIVE' ? (m.min != null ? `${m.min}'` : 'LIVE') : m.st === 'HT' ? 'HT' : m.st === 'FT' ? 'FT' : fmtKickoffEAT(m.d, m.t, 'UTC', '', lang)}
                     </span>
                     <span className="hl-teams"><small>{m.comp}</small>{m.h} <em>vs</em> {m.a}</span>
                     <span className="hl-score">{m.hs != null && m.as != null ? `${m.hs}–${m.as}` : '–'}</span>
