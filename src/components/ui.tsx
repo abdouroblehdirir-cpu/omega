@@ -49,7 +49,7 @@ export function PickCard({ fx, c, data, onOpen, ring = true }: { fx: Fixture; c:
         </div>
       )}
       <div className="pick-mid">
-        <div className="pick-fixture">{fmtDate(fx.d, lang, { weekday: 'short', day: 'numeric', month: 'short' })} · {fx.t} {fx.tz === 'UTC' ? 'UTC' : ''} · {leagueName(lg, lang)}</div>
+        <div className="pick-fixture">{fmtDate(fx.d, lang, { weekday: 'short', day: 'numeric', month: 'short' })} · {fmtKickoffEAT(fx.d, fx.t, fx.tz, lg.country_en, lang)} · {leagueName(lg, lang)}</div>
         <div className="pick-sel">{sideName(c.market, c.side, fx, lang)}</div>
         <div className="pick-meta">
           <span className="mono" style={{ fontSize: 9, color: 'var(--muted)' }}>{fx.h} – {fx.a}</span>
@@ -92,7 +92,8 @@ export function statusLabel(st: string | undefined, min: number | null | undefin
 export function FixtureRow({ fx, data, onOpen }: { fx: Fixture; data: OmegaData; onOpen: (fx: Fixture) => void }) {
   const { lang, bi } = useT()
   const modelled = !!(fx.p && fx.lam)
-  const comp = fx.lg ? leagueName(leagueByCode(data, fx.lg), lang) : (fx.comp || '')
+  const league = fx.lg ? leagueByCode(data, fx.lg) : null
+  const comp = league ? leagueName(league, lang) : (fx.comp || '')
   const suffix = fx.r ? `${bi('MD', 'J')} ${fx.r}` : (fx.c && !comp.toLowerCase().includes(fx.c.toLowerCase()) ? fx.c : '')
   const pk = modelled ? picksFor(fx, leagueByCode(data, fx.lg)) : null
   const pick = pk ? (pk.safe[0] || pk.strong[0]) : null
@@ -103,8 +104,8 @@ export function FixtureRow({ fx, data, onOpen }: { fx: Fixture; data: OmegaData;
   const inner = (
     <>
       <div className="fx-time">
-        {hasScore ? <span className="fx-score">{fx.hs}–{fx.as}</span> : (fx.t || 'TBC')}
-        <small>{live ? <span className="live-min">{stText}</span> : finished ? stText : fx.tz === 'UTC' ? 'UTC' : bi('local', 'local')}</small>
+        {hasScore ? <span className="fx-score">{fx.hs}–{fx.as}</span> : fmtKickoffEAT(fx.d, fx.t, fx.tz, league?.country_en || '', lang)}
+        <small>{live ? <span className="live-min">{stText}</span> : finished ? stText : bi('EAT', 'EAT')}</small>
       </div>
       <div className="fx-teams">
         <div className="fx-league">{comp} <span>{suffix}</span></div>
