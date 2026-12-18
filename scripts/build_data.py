@@ -5,7 +5,8 @@ from collections import defaultdict
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
-OUT=ROOT/'data'; OUT.mkdir(exist_ok=True)\nCACHE=ROOT/'.cache'/'livescore'; CACHE.mkdir(parents=True,exist_ok=True)
+OUT=ROOT/'data'; OUT.mkdir(exist_ok=True)
+CACHE=ROOT/'.cache'/'livescore'; CACHE.mkdir(parents=True,exist_ok=True)
 UTC=dt.timezone.utc; NOW=dt.datetime.now(UTC); EAT=dt.timezone(dt.timedelta(hours=3)); TODAY=NOW.astimezone(EAT).date()
 URL='https://prod-cdn-public-api.livescore.com/v1/api/app/date/soccer/{}/0'
 HEAD={'Accept':'application/json','Origin':'https://www.livescore.com','Referer':'https://www.livescore.com/','User-Agent':'Mozilla/5.0 (compatible; OMEGA/3.0)'}
@@ -15,8 +16,11 @@ def get(url,headers=None):
         with urllib.request.urlopen(req,timeout=22) as r:return r.read()
     except Exception as e: print('SOURCE_UNAVAILABLE',url,str(e)[:160]);return None
 def fetch_day(day):
-    key=day.strftime('%Y%m%d');raw=get(URL.format(key),HEAD)
+    key=day.strftime('%Y%m%d');cache=CACHE/(key+'.json')
+    raw=cache.read_bytes() if day<TODAY-dt.timedelta(days=1) and cache.exists() else get(URL.format(key),HEAD)
     if not raw:return []
+    try:cache.write_bytes(raw)
+    except OSError:pass
     try:j=json.loads(raw)
     except:return []
     out=[]
@@ -61,6 +65,9 @@ def rss():
             if title and link:items.append({'title':title,'url':link,'source':source})
     return items[:12]
 def main():
+    ledger_path=OUT/'ledger.json'
+    try: ledger=json.loads(ledger_path.read_text(encoding='utf-8'))
+    except Exception: ledger=[]
     # History used for estimates; published calendar is 7 days back and 14 days forward.
     dates=[TODAY+dt.timedelta(days=i) for i in range(-180,15)]
     events=[]
@@ -110,12 +117,27 @@ def main():
         if start<=d<=end and e['status'] in ('NS','LIVE'):
             m=forecast(e)
             if m:
+                if e['status']=='NS' and e['kick']>NOW and not any(x.get('id')==e['id'] for x in ledger):
+                    outcome=max(('home','draw','away'),key=lambda k:m['markets'][k])
+                    ledger.append({'id':e['id'],'kickoff':e['kick'].isoformat(),'publishedAt':NOW.isoformat(),'predictedOutcome':outcome,'probabilities':{k:m['markets'][k] for k in ('home','draw','away')},'settled':False})
                 bydate[d].append({'id':e['id'],'ts':e['kick'].isoformat(),'country':e['country'],'competition':e['competition'],'home':e['home'],'away':e['away'],'status':e['status'],'markets':m['markets'],'expectedGoals':m['expectedGoals'],'picks':m['picks'],'coverage':m['coverage'],'history':m['history']})
     days=[]
     for i in range(-7,15):
         d=TODAY+dt.timedelta(days=i);matches=sorted(bydate[d],key=lambda x:x['ts'])
         days.append({'date':d.isoformat(),'fixtures':source_count[d],'modelled':len(matches),'unmodelled':max(0,source_count[d]-len(matches)),'matches':matches})
-    payload={'version':'3.0.0','source':'LiveScore public match feed (single source; not independently cross-verified)','updatedAt':NOW.isoformat(),'timezone':'Africa/Nairobi (EAT, UTC+3)','historyMatches':len(hist),'today':{'fixtures':source_count[TODAY],'modelled':len(bydate[TODAY])},'days':days,'news':rss(),'performance':{'hit':0,'miss':0,'settled':0,'brier':None,'logLoss':None,'reconciledAt':None}}
+    for record in ledger:
+        if record.get('settled'): continue
+        event=byid.get(record.get('id'))
+        if event and event['status']=='FT' and event['hg'] is not None and event['ag'] is not None:
+            actual='home' if event['hg']>event['ag'] else ('away' if event['hg']<event['ag'] else 'draw')
+            record.update({'settled':True,'actualOutcome':actual,'hit':record.get('predictedOutcome')==actual,'settledAt':NOW.isoformat()})
+    settled=[x for x in ledger if x.get('settled') and x.get('actualOutcome') in ('home','draw','away')]
+    hits=sum(1 for x in settled if x.get('hit')); misses=len(settled)-hits
+    brier=(sum(sum((x['probabilities'][k]-(1 if x['actualOutcome']==k else 0))**2 for k in ('home','draw','away'))/3 for x in settled)/len(settled)) if settled else None
+    logloss=(sum(-math.log(max(1e-9,x['probabilities'][x['actualOutcome']])) for x in settled)/len(settled)) if settled else None
+    performance={'hit':hits,'miss':misses,'settled':len(settled),'brier':round(brier,4) if brier is not None else None,'logLoss':round(logloss,4) if logloss is not None else None,'reconciledAt':NOW.isoformat() if settled else None}
+    ledger_path.write_text(json.dumps(ledger,ensure_ascii=False,separators=(',',':'))+'\n',encoding='utf-8')
+    payload={'version':'3.1.0','source':'LiveScore public match feed (single source; not independently cross-verified)','updatedAt':NOW.isoformat(),'timezone':'Africa/Nairobi (EAT, UTC+3)','historyMatches':len(hist),'today':{'fixtures':source_count[TODAY],'modelled':len(bydate[TODAY])},'days':days,'news':rss(),'performance':performance}
     (OUT/'index.json').write_text(json.dumps(payload,ensure_ascii=False,separators=(',',':'))+'\n',encoding='utf-8')
     print('OMEGA_BUILD',json.dumps({'history':len(hist),'todayFixtures':payload['today']['fixtures'],'todayModelled':payload['today']['modelled'],'days':len(days)}))
 if __name__=='__main__':main()
