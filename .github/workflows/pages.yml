@@ -26,6 +26,10 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Validate Python and JavaScript syntax
+        run: |
+          python3 -m py_compile scripts/build_data.py
+          node --check assets/app.js
       - name: Cache historical public feed responses
         uses: actions/cache@v4
         with:
