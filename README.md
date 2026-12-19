@@ -4,7 +4,7 @@ A colorful, pixelated ASCII 3D football match engine, built as a free static sit
 
 ## Pages
 
-- **Home** (`index.html`) — animated Ω opening, 3D ASCII cube, today's counts (Matches, Fixtures, Hit, Miss), expandable Safest Picks, expandable match news with source and EAT time for each headline.
+- **Home** (`index.html`) — animated Ω opening, 3D ASCII cube, today's counts (Matches, Fixtures, Hit, Miss), expandable Safest Picks, expandable match news.
 - **Prediction Center** (`prediction-center.html`) — 3D ASCII pitch, calendar, competition filter, instant fixture search (team, country, league or fixture ID), Safest Picks filter, live board with the feed's live score and match minute, news feed, today's individual fixtures and a modelled match card with every market for every sourced fixture.
 - **Performance & Methodology** (`performance.html`) — model telemetry, confidence distribution, coverage by competition, cumulative accuracy, accuracy over time, calibration (settled hit rate with the stated band midpoint marked), transparency ledger, hit rate by market, recent results, the math engine and the limits.
 
