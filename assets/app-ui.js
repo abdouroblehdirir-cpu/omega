@@ -88,7 +88,7 @@ function accordion(id, num, title, count, inner, open = false) {
 }
 function newsHtml(items) {
   if (!items?.length) return emptyBox(t('noNews'));
-  return `<div class="news-list">${items.map((n, i) => `<a class="news-item" href="${safeUrl(n.url)}" target="_blank" rel="noopener noreferrer" style="--nc:${PALETTE[i % PALETTE.length]}"><span class="news-idx">${String(i + 1).padStart(2, '0')}</span><b>${esc(n.title)}</b><small>${esc(n.source || 'SOURCE')}</small></a>`).join('')}</div>`;
+  return `<div class="news-list">${items.map((n, i) => `<a class="news-item" href="${safeUrl(n.url)}" target="_blank" rel="noopener noreferrer" style="--nc:${PALETTE[i % PALETTE.length]}"><span class="news-idx">${String(i + 1).padStart(2, '0')}</span><b>${esc(n.title)}</b><span class="news-meta"><small>${esc(n.source || 'SOURCE')}</small>${n.publishedAt ? `<time>${esc(fmtDateTime(n.publishedAt))} EAT</time>` : ''}</span></a>`).join('')}</div>`;
 }
 function pickRows(list, limit) {
   return `<div class="pick-list">${list.slice(0, limit).map((m, i) => {
@@ -119,7 +119,11 @@ function matchCard(m, idx = 0) {
   const resultClass = m.topHit === true ? 'result-hit' : (m.topHit === false ? 'result-miss' : '');
   const resultText = m.topHit === true ? t('resultHit') : (m.topHit === false ? t('resultMiss') : '');
   const score = Array.isArray(m.actualScore) ? `<div class="mc-score">${m.actualScore[0]}–${m.actualScore[1]}<small>${esc(t('ft'))}</small></div>` : `<div class="mc-vs">VS</div>`;
-  const xgLine = xg.length ? `<div class="mc-xg"><span>${esc(t('expectedGoals'))}</span><b class="xg-val">${Number(xg[0]).toFixed(2)}</b><span>:</span><b class="xg-val">${Number(xg[1]).toFixed(2)}</b><span>· ${esc(t('homeWinRate'))} <b>${pct(mk.home)}%</b> · ${esc(t('awayWinRate'))} <b>${pct(mk.away)}%</b></span></div>` : '';
+  const xgLine = xg.length ? `<div class="mc-xg"><span>${esc(t('expectedGoals'))}</span><b class="xg-val">${Number(xg[0]).toFixed(2)}</b><span>:</span><b class="xg-val">${Number(xg[1]).toFixed(2)}</b></div>` : '';
+  const triLine = (mk.home != null && mk.draw != null && mk.away != null) ? `<div class="mc-tri" role="img" aria-label="${esc(t('triLabel'))}: 1 ${pct(mk.home)}%, X ${pct(mk.draw)}%, 2 ${pct(mk.away)}%">
+        <div class="tri-track"><i style="width:${pct(mk.home)}%;background:var(--lime)"></i><i style="width:${pct(mk.draw)}%;background:var(--amber)"></i><i style="width:${pct(mk.away)}%;background:var(--cyan)"></i></div>
+        <div class="tri-lbl"><span title="${esc(t('m_home'))}"><i style="background:var(--lime)"></i>1 ${pct(mk.home)}%</span><span title="${esc(t('m_draw'))}"><i style="background:var(--amber)"></i>X ${pct(mk.draw)}%</span><span title="${esc(t('m_away'))}"><i style="background:var(--cyan)"></i>2 ${pct(mk.away)}%</span></div>
+      </div>` : '';
   return `<article class="match-card tilt" data-id="${esc(m.id)}" style="--ac:${accentFor(m.competition)};--i:${idx}">
     <div class="mc-top">
       <span class="mc-time">${fmtTime(m.ts)}<small>${esc(t('kickoff'))}</small></span>
@@ -138,13 +142,14 @@ function matchCard(m, idx = 0) {
         <div class="mc-conf">${p ? pct(p.probability) + '%' : '—'}</div>
       </div>
       ${xgLine}
+      ${triLine}
       <div class="mc-foot">
         <span class="badge ${full ? 'full' : 'baseline'}">${esc(t(full ? 'covFull' : 'covBase'))}</span>
         ${resultText ? `<span class="badge ${resultClass}">${esc(resultText)}</span>` : ''}
-        <button class="market-toggle" data-market-toggle aria-expanded="false" aria-label="${esc(t('allMarkets'))}">${esc(t('allMarkets'))} <span class="plus">+</span></button>
+        <button class="market-toggle" data-market-toggle aria-expanded="false" aria-label="${esc(t('allMarkets'))}" aria-controls="panel-${esc(m.id)}">${esc(t('allMarkets'))} <span class="plus">+</span></button>
       </div>
     </div>
-    <div class="market-panel"><div class="market-inner"><div class="market-pad">
+    <div class="market-panel" id="panel-${esc(m.id)}"><div class="market-inner"><div class="market-pad">
       <div class="market-groups">${marketGroupsHtml(mk)}</div>
       ${m.correctScores?.length ? `<div class="cs-line"><span>${esc(t('topScores'))}</span>${m.correctScores.map(c => `<span class="cs-chip">${esc(c.score)}<small>${pct(c.probability)}%</small></span>`).join('')}</div>` : ''}
       ${legacy ? `<div class="cs-line">${esc(t('earlySchema', { n: nMarkets }))}</div>` : ''}
@@ -186,7 +191,7 @@ function stagePitch() {
       </div>
       <div class="chip chip-a"><i></i><div><small>${esc(t('pitchChipA'))}</small><b>${all.length}</b></div></div>
       <div class="chip chip-b"><i></i><div><small>${esc(t('pitchChipB'))}</small><b>${full} / ${all.length}</b></div></div>
-      <div class="chip chip-c"><i></i><div><small>${esc(t('pitchChipC'))}</small><b>${safe && top ? pct(top.probability) + '%' : '—'}</b></div></div>
+      <div class="chip chip-c"><i></i><div><small>${esc(t('pitchChipC'))}</small><b>${DATA.calibration?.markets ?? 24}</b></div></div>
       <div class="pitch-hud"><b class="ph-prob">${safe && top ? pct(top.probability) + '%' : '—'}</b><div><small>${esc(t('pitchHudTitle'))}</small><b class="ph-pick">${safe && top ? esc(safe.home + ' v ' + safe.away + ' · ' + marketLabel(top.market)) : esc(t('pitchHudEmpty'))}</b></div></div>
     </div>
   </div>`;
@@ -245,7 +250,7 @@ function renderHome() {
     </section>
     <section class="section reveal">
       <div class="eyebrow"><span class="tag pink">02</span>${esc(t('safestEyebrow'))}</div>
-      <div style="margin-top:10px">${accordion('safe', '02', t('safestTitle'), `${allSafe.length} / 08`, allSafe.length ? `${pickRows(homeSafe, 8)}<div style="margin-top:14px;padding:0 16px 14px"><a class="btn btn-small btn-ghost" href="${HREF.predictions}" data-nav>${esc(t('safestMore', { n: allSafe.length }))} <span class="arr">→</span></a></div>` : emptyBox(t('noPicks')))}</div>
+      <div style="margin-top:10px">${accordion('safe', '02', t('safestTitle'), allSafe.length ? `${homeSafe.length} / ${allSafe.length}` : '00 / 00', allSafe.length ? `${pickRows(homeSafe, 8)}<div style="margin-top:14px;padding:0 16px 14px"><a class="btn btn-small btn-ghost" href="${HREF.predictions}" data-nav>${esc(t('safestMore', { n: allSafe.length }))} <span class="arr">→</span></a></div>` : emptyBox(t('noPicks')))}</div>
       <p class="disclaimer">${esc(t('safestNote'))}</p>
     </section>
     <section class="section reveal">
