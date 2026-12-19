@@ -4,9 +4,9 @@ A colorful, pixelated ASCII 3D football match engine, built as a free static sit
 
 ## Pages
 
-- **Home** (`index.html`) — animated Ω opening, 3D ASCII cube, today's counts (Matches, Fixtures, Hit, Miss), expandable Safest Picks, expandable match news.
-- **Prediction Center** (`prediction-center.html`) — 3D ASCII pitch, calendar, competition filter, Safest Picks filter, live board, news feed, today's individual fixtures and a modelled match card with every market for every sourced fixture.
-- **Performance & Methodology** (`performance.html`) — model telemetry, confidence distribution, coverage by competition, cumulative accuracy, accuracy over time, calibration, transparency ledger, hit rate by market, recent results, the math engine and the limits.
+- **Home** (`index.html`) — animated Ω opening, 3D ASCII cube, today's counts (Matches, Fixtures, Hit, Miss), expandable Safest Picks, expandable match news with source and EAT time for each headline.
+- **Prediction Center** (`prediction-center.html`) — 3D ASCII pitch, calendar, competition filter, instant fixture search (team, country, league or fixture ID), Safest Picks filter, live board with the feed's live score and match minute, news feed, today's individual fixtures and a modelled match card with every market for every sourced fixture.
+- **Performance & Methodology** (`performance.html`) — model telemetry, confidence distribution, coverage by competition, cumulative accuracy, accuracy over time, calibration (settled hit rate with the stated band midpoint marked), transparency ledger, hit rate by market, recent results, the math engine and the limits.
 
 `methodology.html` and `about.html` are redirects kept for old links. `404.html` is the fallback page.
 
@@ -17,6 +17,8 @@ The interface is bilingual (English / French), uses East Africa Time (UTC+3), an
 - Full-viewport, blurred, low-density ASCII film on a canvas (numbers, math symbols, letters) that runs without controls.
 - Color pixel and ASCII 3D scenes: a rotating ASCII cube on Home, a tilted 3D ASCII pitch on Prediction Center, and 3D ASCII bars on Performance.
 - 3D tilt on match cards and telemetry cards, animated counters, bars, chart, tickers, reveals and a 30-minute refresh countdown.
+- Match cards show a compact 1X2 distribution bar (home, draw, away) built from the model grid, plus the expandable full market panel.
+- Days, settlement stats and the accuracy chart use East Africa Time dates, so a late kickoff counts on the same day the site displays.
 - Users who prefer reduced motion get a calm version automatically.
 
 ## Data and automation
