@@ -1,16 +1,23 @@
 # Ω OMEGA - 2026
 
-A black-and-white, pixel and ASCII football match engine, built as a free static site for GitHub Pages.
+A colorful, pixelated ASCII 3D football match engine, built as a free static site for GitHub Pages.
 
 ## Pages
 
-- **Home** — opening screen, today's counts, expandable safest picks, expandable match news.
-- **Prediction Center** — calendar, competition filter, safest-picks filter, live board, news feed and a match card for every sourced pre-match fixture.
-- **Performance** — settled top-pick record, cumulative chart, hit rate by market, calibration and recent results.
-- **Methodology** — source, history, 12 statistical views, Poisson grid, 24 markets, coverage, settlement and limits.
-- **About** — what OMEGA is, the name, principles, how to read it and the not-advice notice.
+- **Home** (`index.html`) — animated Ω opening, 3D ASCII cube, today's counts (Matches, Fixtures, Hit, Miss), expandable Safest Picks, expandable match news.
+- **Prediction Center** (`prediction-center.html`) — 3D ASCII pitch, calendar, competition filter, Safest Picks filter, live board, news feed, today's individual fixtures and a modelled match card with every market for every sourced fixture.
+- **Performance & Methodology** (`performance.html`) — model telemetry, confidence distribution, coverage by competition, cumulative accuracy, accuracy over time, calibration, transparency ledger, hit rate by market, recent results, the math engine and the limits.
 
-The interface is bilingual (English / French), uses East Africa Time (UTC+3), and runs without accounts, keys, cookies or paid services.
+`methodology.html` and `about.html` are redirects kept for old links. `404.html` is the fallback page.
+
+The interface is bilingual (English / French), uses East Africa Time (UTC+3), and needs no accounts, keys, cookies or paid services. All animation, type, layout and scripts run from free static files.
+
+## Visual system
+
+- Full-viewport, blurred, low-density ASCII film on a canvas (numbers, math symbols, letters) that runs without controls.
+- Color pixel and ASCII 3D scenes: a rotating ASCII cube on Home, a tilted 3D ASCII pitch on Prediction Center, and 3D ASCII bars on Performance.
+- 3D tilt on match cards and telemetry cards, animated counters, bars, chart, tickers, reveals and a 30-minute refresh countdown.
+- Users who prefer reduced motion get a calm version automatically.
 
 ## Data and automation
 
@@ -27,6 +34,8 @@ A GitHub Actions workflow runs every 30 minutes:
 Every sourced pre-match fixture gets a forecast. A card is marked **Both teams · all markets** only when both teams have at least five overall matches and at least two venue-specific matches in the 180-day window. Otherwise it is marked **Baseline model** and is not eligible for Safest Picks.
 
 The engine runs **one transparent statistical model**. It does not claim 12 frontier AI systems, 1,000 black-box models, risk-free picks or guaranteed accuracy. It reads no bookmaker odds, so it makes no value or profit claim.
+
+The footnote's **Always on** toggle is on by default. It shows the countdown to the next 30-minute refresh and reloads the published data when the countdown reaches zero. Turning it off pauses auto-refresh.
 
 ## Local run
 
