@@ -12,7 +12,7 @@ const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 let lang = localStorage.getItem('omega-lang') === 'fr' ? 'fr' : 'en';
 let DATA = null;
 const state = {
-  date: todayEAT(), competition: '', safeOnly: false, liveOpen: false, newsOpen: false, limit: 12,
+  date: todayEAT(), competition: '', query: '', safeOnly: false, liveOpen: false, newsOpen: false, limit: 12,
   alwaysOn: localStorage.getItem('omega-always') !== 'off', nextRefresh: 0, refreshing: false, dateInitialized: false
 };
 
