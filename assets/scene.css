@@ -167,7 +167,11 @@
   .pick-row .pick-conf{grid-column:4;grid-row:1;align-self:start;font-size:27px}
   .pick-teams b{font-size:11px}
   .news-item{grid-template-columns:26px minmax(0,1fr);gap:5px 10px}
-  .news-item small{grid-column:2}
+  .news-meta{grid-column:2;flex-direction:row;align-items:baseline;justify-content:flex-start;text-align:left;flex-wrap:wrap;gap:4px 9px}
+  .console-search{flex-wrap:wrap;gap:8px}
+  .console-search .ctl-label{flex-basis:100%;margin-bottom:0}
+  .search-box{flex-basis:100%}
+  .search-hint{display:none}
   .mc-top{flex-wrap:wrap;gap:5px 10px}
   .mc-meta{order:3;flex-basis:100%}
   .mc-body{padding:13px}
@@ -221,6 +225,7 @@
   .today-entry{max-width:250px}
   .today-entry .teams{max-width:140px}
   .mtable-row{grid-template-columns:minmax(82px,1fr) 38px 38px 44px;gap:6px;font-size:8px}
+  .tri-lbl{font-size:6px;gap:4px}
   .step{grid-template-columns:38px minmax(0,1fr);gap:10px}
   .step-num{font-size:27px}
 }
