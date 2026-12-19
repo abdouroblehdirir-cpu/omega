@@ -70,8 +70,8 @@ function renderPerformance() {
         ${chartSvg(p)}
         <p class="panel-note">${esc(t('perfSample'))} ${esc(t('perfToday', { h: DATA.today.hit ?? 0, m: DATA.today.miss ?? 0 }))}</p></section>
       <section class="panel reveal reveal-d1" style="--pc:var(--amber)"><div class="panel-head"><div><span class="panel-kicker">05 / ${esc(t('telemEyebrow'))}</span><h3>${esc(t('calTitle'))}</h3></div><span>${esc(t('calMeta'))}</span></div>
-        ${cal.length ? `<div class="cal-list">${cal.map((r, i) => { const c1 = PALETTE[(i + 3) % PALETTE.length], c2 = PALETTE[(i + 4) % PALETTE.length]; return `<div class="cal-row"><span>${esc(r.label)}<small>${esc(t('calSettled', { n: r.settled }))}</small></span>${bar(r.rate, c1, c2)}<b>${pct(r.rate)}%</b></div>`; }).join('')}</div>` : emptyBox(t('perfEmpty'))}
-        <p class="panel-note">${esc(t('calMeta'))} · ${esc(t('perfEmpty').split('.')[0])}</p></section>
+        ${cal.length ? `<div class="cal-list">${cal.map((r, i) => { const c1 = PALETTE[(i + 3) % PALETTE.length], c2 = PALETTE[(i + 4) % PALETTE.length]; const m = /^(\d+)\D+(\d+)/.exec(r.label || ''); const mid = m ? (Number(m[1]) + Number(m[2])) / 200 : null; return `<div class="cal-row"><span>${esc(r.label)}<small>${esc(t('calSettled', { n: r.settled }))}</small></span><span class="cal-track">${bar(r.rate, c1, c2)}${mid != null ? `<i class="cal-mid" style="left:${(mid * 100).toFixed(1)}%" title="${esc(t('calExpected'))} ${Math.round(mid * 100)}%"></i>` : ''}</span><b>${pct(r.rate)}%</b></div>`; }).join('')}</div>` : emptyBox(t('perfEmpty'))}
+        <p class="panel-note">${esc(t('calNote'))}</p></section>
     </div>
     <div class="perf-grid">
       <section class="panel reveal" style="--pc:var(--violet)"><div class="panel-head"><div><span class="panel-kicker">06 / ${esc(t('footTime'))}</span><h3>${esc(t('ledgerTitle'))}</h3></div><span>${esc(t('ledgerMeta'))}</span></div>
