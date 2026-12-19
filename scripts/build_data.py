@@ -45,6 +45,14 @@ VIEW_WINDOWS = (21, 35, 60, 90, 120, 180)
 PRIOR_WEIGHT = 5.0
 
 
+def eat_date(value):
+    """Return the East Africa Time calendar date for an ISO kickoff timestamp."""
+    try:
+        return dt.datetime.fromisoformat(str(value)).astimezone(EAT).date().isoformat()
+    except Exception:
+        return str(value or "")[:10]
+
+
 def get(url, headers=None):
     try:
         req = urllib.request.Request(url, headers=headers or {"User-Agent": "OMEGA/4.0"})
@@ -91,6 +99,7 @@ def fetch_day(day):
             h = e.get("Tr1")
             a = e.get("Tr2")
             final = status in ("FT", "AET", "AP", "AWD", "WO")
+            in_play = status == "HT" or bool(re.match(r"^\d+(?:\+\d+)?'", status))
             out.append({
                 "id": str(e.get("Eid") or ""),
                 "kick": kick,
@@ -98,7 +107,8 @@ def fetch_day(day):
                 "competition": league,
                 "home": home,
                 "away": away,
-                "status": "FT" if final else ("LIVE" if status == "HT" or re.match(r"^\d+'", status) else ("OFF" if status.startswith(("Postp", "Canc")) else "NS")),
+                "status": "FT" if final else ("LIVE" if in_play else ("OFF" if status.startswith(("Postp", "Canc")) else "NS")),
+                "phase": status if in_play else "",
                 "hg": int(h) if h not in (None, "") else None,
                 "ag": int(a) if a not in (None, "") else None,
             })
@@ -302,8 +312,8 @@ def build_performance(ledger):
             })
 
     daily = []
-    for day in sorted({x["kickoff"][:10] for x, _, _ in top_picks})[-30:]:
-        rows = [r for x, _, r in top_picks if x["kickoff"][:10] == day]
+    for day in sorted({eat_date(x["kickoff"]) for x, _, _ in top_picks})[-30:]:
+        rows = [r for x, _, r in top_picks if eat_date(x["kickoff"]) == day]
         daily.append({
             "date": day,
             "settled": len(rows),
@@ -411,6 +421,8 @@ def main():
         global_home, global_away = 1.45, 1.15
     global_home = max(0.6, global_home)
     global_away = max(0.5, global_away)
+    global_avg = (global_home + global_away) / 2
+    # Auto-calibrated home edge from the current 180-day goal sample.
     home_edge = max(0.95, min(1.30, global_home / max(0.2, global_away)))
     home_factor = max(0.98, min(1.22, 1 + (home_edge - 1) * 0.55))
     away_factor = max(0.84, min(1.02, 1 - (home_edge - 1) * 0.40))
@@ -436,26 +448,43 @@ def main():
         ga = (sum(x[2] for x in sample) + PRIOR_WEIGHT * base_against) / (len(sample) + PRIOR_WEIGHT)
         return gf, ga, len(sample)
 
+    def coverage_for(home, away, competition):
+        """Coverage rule, shared by new forecasts and metadata repair for older ledger rows."""
+        home_overall = rate(home, "*", competition, 180)[2]
+        home_venue = rate(home, "H", competition, 180)[2]
+        away_overall = rate(away, "*", competition, 180)[2]
+        away_venue = rate(away, "A", competition, 180)[2]
+        full = min(home_overall, away_overall) >= 5 and min(home_venue, away_venue) >= 2
+        return (
+            "full" if full else "baseline",
+            "12-view ensemble" if full else "baseline prior",
+            {
+                "homeOverall": home_overall,
+                "homeVenue": home_venue,
+                "awayOverall": away_overall,
+                "awayVenue": away_venue,
+            },
+        )
+
     def forecast(e):
         """Twelve deterministic statistical views: 6 windows x 2 venue treatments."""
         views = []
         for days in VIEW_WINDOWS:
+            # View A: overall form for both teams.
             hf, hc, _ = rate(e["home"], "*", e["competition"], days)
             af, ac, _ = rate(e["away"], "*", e["competition"], days)
             lh = ((hf + ac) / 2) * home_factor
             la = ((af + hc) / 2) * away_factor
             views.append((lh, la))
+            # View B: home form for the home team, away form for the away team.
             hf, hc, _ = rate(e["home"], "H", e["competition"], days)
             af, ac, _ = rate(e["away"], "A", e["competition"], days)
             lh = ((hf + ac) / 2) * home_factor
             la = ((af + hc) / 2) * away_factor
             views.append((lh, la))
 
-        home_overall = rate(e["home"], "*", e["competition"], 180)[2]
-        home_venue = rate(e["home"], "H", e["competition"], 180)[2]
-        away_overall = rate(e["away"], "*", e["competition"], 180)[2]
-        away_venue = rate(e["away"], "A", e["competition"], 180)[2]
-        full = min(home_overall, away_overall) >= 5 and min(home_venue, away_venue) >= 2
+        # Coverage uses the longest window, separated by overall and venue.
+        cov, mdl, history = coverage_for(e["home"], e["away"], e["competition"])
 
         lh = max(0.20, min(4.20, sum(v[0] for v in views) / len(views)))
         la = max(0.20, min(4.20, sum(v[1] for v in views) / len(views)))
@@ -470,15 +499,26 @@ def main():
             "expectedGoals": [round(lh, 2), round(la, 2)],
             "picks": picks,
             "topPick": picks[0],
-            "coverage": "full" if full else "baseline",
-            "model": "12-view ensemble" if full else "baseline prior",
-            "history": {
-                "homeOverall": home_overall,
-                "homeVenue": home_venue,
-                "awayOverall": away_overall,
-                "awayVenue": away_venue,
-            },
+            "coverage": cov,
+            "model": mdl,
+            "history": history,
         }
+
+    # Repair legacy ledger metadata. Some early rows stored a compact history, no model name,
+    # or lost their coverage label in an older upgrade pass. Recompute coverage metadata with
+    # the same rule as every other fixture. Published markets, picks and first publication
+    # times are never changed here.
+    for record in ledger:
+        record_history = record.get("history")
+        cov = record.get("coverage")
+        mdl = record.get("model")
+        inconsistent = (
+            isinstance(record_history, list) or not mdl or cov not in ("full", "baseline")
+            or ((mdl == "12-view ensemble") != (cov == "full"))
+        )
+        if inconsistent:
+            cov2, mdl2, hist2 = coverage_for(record.get("home", ""), record.get("away", ""), record.get("competition", ""))
+            record["coverage"], record["model"], record["history"] = cov2, mdl2, hist2
 
     def top_pick_for(record):
         markets = record.get("markets") or {}
@@ -505,6 +545,7 @@ def main():
         markets, correct_scores = market_probs(float(eg[0]), float(eg[1]))
         old = record.get("markets") or {}
         merged = dict(markets)
+        # Preserve every previously published core probability exactly.
         for k, v in old.items():
             if k in merged:
                 merged[k] = v
@@ -516,7 +557,7 @@ def main():
         ]
         record["picks"] = picks
         record["topPick"] = picks[0]
-        if record.get("coverage") in ("12 statistical views", "Both teams · all markets"):
+        if record.get("coverage") in ("full", "12 statistical views", "Both teams · all markets"):
             record["coverage"] = "full"
         elif record.get("coverage"):
             record["coverage"] = "baseline"
@@ -564,26 +605,34 @@ def main():
         if archive_start <= d <= end:
             source_count[d] += 1
         if archive_start <= d <= end and e["status"] == "LIVE":
-            bylive[d].append({
+            live_row = {
                 "id": e["id"], "ts": e["kick"].isoformat(), "country": e["country"],
                 "competition": e["competition"], "home": e["home"], "away": e["away"],
                 "status": "LIVE",
-            })
+            }
+            if e["hg"] is not None and e["ag"] is not None:
+                live_row["score"] = [e["hg"], e["ag"]]
+            if e.get("phase"):
+                live_row["phase"] = e["phase"]
+            bylive[d].append(live_row)
         if archive_start <= d <= end and e["status"] == "NS" and e["kick"] > NOW:
+            # Published forecasts come from the ledger below, unchanged. Only a genuinely
+            # new fixture gets a fresh forecast and a new ledger row.
+            if e["id"] in existing_ids:
+                continue
             m = forecast(e)
-            if e["id"] not in existing_ids:
-                ledger.append({
-                    "id": e["id"], "kickoff": e["kick"].isoformat(), "publishedAt": NOW.isoformat(),
-                    "country": e["country"], "competition": e["competition"],
-                    "home": e["home"], "away": e["away"], "ts": e["kick"].isoformat(),
-                    "markets": m["markets"], "correctScores": m["correctScores"],
-                    "expectedGoals": m["expectedGoals"], "picks": m["picks"],
-                    "topPick": m["topPick"], "coverage": m["coverage"], "model": m["model"],
-                    "history": m["history"], "predictedOutcome": max(("home", "draw", "away"), key=lambda k: m["markets"][k]),
-                    "probabilities": {k: m["markets"][k] for k in ("home", "draw", "away")},
-                    "settled": False,
-                })
-                existing_ids.add(e["id"])
+            ledger.append({
+                "id": e["id"], "kickoff": e["kick"].isoformat(), "publishedAt": NOW.isoformat(),
+                "country": e["country"], "competition": e["competition"],
+                "home": e["home"], "away": e["away"], "ts": e["kick"].isoformat(),
+                "markets": m["markets"], "correctScores": m["correctScores"],
+                "expectedGoals": m["expectedGoals"], "picks": m["picks"],
+                "topPick": m["topPick"], "coverage": m["coverage"], "model": m["model"],
+                "history": m["history"], "predictedOutcome": max(("home", "draw", "away"), key=lambda k: m["markets"][k]),
+                "probabilities": {k: m["markets"][k] for k in ("home", "draw", "away")},
+                "settled": False,
+            })
+            existing_ids.add(e["id"])
             bydate[d].append({
                 "id": e["id"], "ts": e["kick"].isoformat(), "country": e["country"],
                 "competition": e["competition"], "home": e["home"], "away": e["away"],
@@ -604,14 +653,14 @@ def main():
             continue
         event = byid.get(record.get("id"))
         status = event["status"] if event else ("FT" if record.get("settled") else "NS")
-        cov = "full" if record.get("coverage") in ("full", "12 statistical views", "Both teams · all markets") else "baseline"
         bydate[day].append({
             "id": record["id"], "ts": record.get("ts", record["kickoff"]), "country": record.get("country", "—"),
             "competition": record.get("competition", "—"), "home": record.get("home", "—"), "away": record.get("away", "—"),
             "status": status, "markets": record["markets"],
             "correctScores": record.get("correctScores", []), "expectedGoals": record.get("expectedGoals", []),
             "picks": record.get("picks", []), "topPick": record.get("topPick") or top_pick_for(record),
-            "coverage": cov, "model": "12-view ensemble" if cov == "full" else "baseline prior",
+            "coverage": "full" if record.get("coverage") in ("full", "12 statistical views", "Both teams · all markets") else "baseline",
+            "model": record.get("model", "12-view ensemble"),
             "history": record.get("history", {}), "outcome": record.get("actualOutcome"),
             "actualScore": record.get("actualScore"), "topHit": record.get("topHit"),
         })
@@ -632,7 +681,7 @@ def main():
 
     performance = build_performance(ledger)
     today_day = next((x for x in days if x["date"] == TODAY.isoformat()), None)
-    today_settled_today = [x for x in ledger if x.get("settled") and x.get("kickoff", "")[:10] == TODAY.isoformat() and x.get("topHit") is not None]
+    today_settled_today = [x for x in ledger if x.get("settled") and eat_date(x.get("kickoff")) == TODAY.isoformat() and x.get("topHit") is not None]
     today_hits = sum(1 for x in today_settled_today if x.get("topHit"))
     today_misses = len(today_settled_today) - today_hits
 
@@ -641,8 +690,8 @@ def main():
         news = previous_news
 
     payload = {
-        "version": "4.0.0",
-        "model": "OMEGA 4.0 / 12-view Poisson ensemble",
+        "version": "4.1.0",
+        "model": "OMEGA 4.1 / 12-view Poisson ensemble",
         "source": "LiveScore public match feed + BBC Sport, Sky Sports and The Guardian RSS feeds",
         "updatedAt": NOW.isoformat(),
         "timezone": "Africa/Nairobi (EAT, UTC+3)",
