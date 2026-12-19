@@ -597,13 +597,13 @@ def main():
     end = TODAY + dt.timedelta(days=14)
     bydate = defaultdict(list)
     bylive = defaultdict(list)
-    source_count = defaultdict(int)
+    source_ids = defaultdict(set)
     existing_ids = {x.get("id") for x in ledger}
 
     for e in events:
         d = e["kick"].astimezone(EAT).date()
         if archive_start <= d <= end:
-            source_count[d] += 1
+            source_ids[d].add(e["id"])
         if archive_start <= d <= end and e["status"] == "LIVE":
             live_row = {
                 "id": e["id"], "ts": e["kick"].isoformat(), "country": e["country"],
@@ -672,8 +672,11 @@ def main():
         full = sum(1 for m in matches if m.get("coverage") == "full")
         base = len(matches) - full
         live = bylive[d]
+        # A day's fixture count is every match known for that day: live feed rows plus
+        # published forecasts still dated that day (a finished match can leave the feed).
+        day_ids = set(source_ids[d]) | {m["id"] for m in matches}
         days.append({
-            "date": d.isoformat(), "fixtures": source_count[d], "predictions": len(matches),
+            "date": d.isoformat(), "fixtures": len(day_ids), "predictions": len(matches),
             "modelled": full, "baseline": base, "unmodelled": 0,
             "matches": matches, "live": live,
         })
@@ -689,6 +692,9 @@ def main():
     if not news:
         news = previous_news
 
+    today_matches = today_day["matches"] if today_day else []
+    today_fixture_ids = set(source_ids[TODAY]) | {m["id"] for m in today_matches}
+
     payload = {
         "version": "4.1.0",
         "model": "OMEGA 4.1 / 12-view Poisson ensemble",
@@ -699,8 +705,8 @@ def main():
         "archiveStart": archive_start.isoformat(),
         "today": {
             "date": TODAY.isoformat(),
-            "fixtures": source_count[TODAY],
-            "predictions": len(today_day["matches"]) if today_day else 0,
+            "fixtures": len(today_fixture_ids),
+            "predictions": len(today_matches),
             "modelled": today_day["modelled"] if today_day else 0,
             "baseline": today_day["baseline"] if today_day else 0,
             "hit": today_hits,
