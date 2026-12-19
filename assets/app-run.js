@@ -160,6 +160,12 @@ document.addEventListener('click', e => {
     }
     return;
   }
+  if (e.target.closest('[data-search-clear]')) {
+    state.query = ''; state.limit = 12;
+    const inp = $('#search'); if (inp) { inp.value = ''; inp.focus(); }
+    const clear = $('[data-search-clear]'); if (clear) clear.hidden = true;
+    refreshBoard(); return;
+  }
   const acc = e.target.closest('[data-acc]');
   if (acc) {
     const id = acc.dataset.acc, fold = $('#acc-' + id); if (!fold) return;
@@ -192,11 +198,15 @@ document.addEventListener('click', e => {
     if (k === 'safe') state.safeOnly = !state.safeOnly;
     if (k === 'live') state.liveOpen = !state.liveOpen;
     if (k === 'news') state.newsOpen = !state.newsOpen;
-    state.limit = 12; renderPage(); return;
+    state.limit = 12; renderPage();
+    if ((k === 'live' && state.liveOpen) || (k === 'news' && state.newsOpen)) {
+      setTimeout(() => { $('#acc-' + (k === 'live' ? 'pred-live' : 'pred-news'))?.closest('.acc-section')?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' }); }, 80);
+    }
+    return;
   }
   const entry = e.target.closest('[data-today-entry]');
   if (entry) {
-    state.date = DATA.today.date; state.competition = entry.dataset.comp || ''; state.safeOnly = false; state.limit = 12; renderPage();
+    state.date = DATA.today.date; state.competition = entry.dataset.comp || ''; state.query = ''; state.safeOnly = false; state.limit = 12; renderPage();
     setTimeout(() => { $('#board-wrap')?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' }); }, 50);
     return;
   }
@@ -207,8 +217,22 @@ document.addEventListener('change', e => {
   if (e.target.id === 'day') { setDate(e.target.value); return; }
   if (e.target.id === 'league') { state.competition = e.target.value; state.limit = 12; refreshBoard(); }
 });
+let searchTimer = 0;
+document.addEventListener('input', e => {
+  if (e.target.id !== 'search') return;
+  state.query = e.target.value || ''; state.limit = 12;
+  const clear = $('[data-search-clear]'); if (clear) clear.hidden = !state.query;
+  clearTimeout(searchTimer); searchTimer = setTimeout(refreshBoard, 110);
+});
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') { $('#nav')?.classList.remove('open'); $('#menu')?.classList.remove('open'); $('#menu')?.setAttribute('aria-expanded', 'false'); }
+  if (e.key === 'Escape') {
+    if (document.activeElement?.id === 'search' && state.query) {
+      state.query = ''; document.activeElement.value = ''; state.limit = 12;
+      const clear = $('[data-search-clear]'); if (clear) clear.hidden = true;
+      refreshBoard(); return;
+    }
+    $('#nav')?.classList.remove('open'); $('#menu')?.classList.remove('open'); $('#menu')?.setAttribute('aria-expanded', 'false');
+  }
 });
 
 /* ---------- boot ---------- */
