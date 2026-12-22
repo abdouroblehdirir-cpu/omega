@@ -56,11 +56,30 @@ jobs:
           git add data
           if git diff --cached --quiet; then
             echo "No data change this run."
-          else
-            git commit -m "chore(data): OMEGA auto-refresh $(date -u +%Y-%m-%dT%H:%MZ)"
-            git pull --rebase --autostash origin "${GITHUB_REF_NAME}" || true
-            git push
+            exit 0
           fi
+          git commit -m "chore(data): OMEGA auto-refresh $(date -u +%Y-%m-%dT%H:%MZ)"
+          for i in 1 2 3; do
+            git fetch origin "${GITHUB_REF_NAME}"
+            if ! git rebase FETCH_HEAD; then
+              # Two runs may refresh data/*.json at the same time: keep this run's fresh data.
+              for f in $(git diff --name-only --diff-filter=U); do
+                git checkout --theirs -- "$f" || true
+                git add "$f"
+              done
+              if ! GIT_EDITOR=true git rebase --continue; then
+                git rebase --abort || true
+                echo "Data rebase failed"
+                exit 1
+              fi
+            fi
+            if git push origin "HEAD:${GITHUB_REF_NAME}"; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Could not push refreshed data"
+          exit 1
 
       - name: Stage static site
         run: |
