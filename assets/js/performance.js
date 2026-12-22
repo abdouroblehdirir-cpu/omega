@@ -110,7 +110,7 @@
 
     // ----------------------------------------------------------- models
     const modelRows = (perf.models || []).slice().sort((a, b) => b.weight - a.weight).map((m) =>
-      '<tr><td class="name">' + esc(t("m_" + m.key) || m.name) + '</td><td class="num">' + O.num(m.logloss, 4) + '</td><td class="num">' + O.num(m.brier, 4) + '</td><td class="num">' + O.pct(m.weight) + " " + O.pbar(m.weight * 2.2, "cyan") + "</td></tr>");
+      '<tr><td class="name">' + esc(I.mname(m.key)) + '</td><td class="num">' + O.num(m.logloss, 4) + '</td><td class="num">' + O.num(m.brier, 4) + '</td><td class="num">' + O.pct(m.weight) + " " + O.pbar(m.weight * 2.2, "cyan") + "</td></tr>");
     const plattNames = ["platt_o15", "platt_o25", "platt_o35", "platt_btts", "platt_dc1x", "platt_dcx2", "platt_dc12"];
     const platt = (perf.calibration && perf.calibration.platt) || [];
     const calibRows = platt.map((ab, i) => '<tr><td class="name">' + esc(t(plattNames[i])) + '</td><td class="num cyan">' + O.num(ab[0], 3) + '</td><td class="num cyan">' + O.num(ab[1], 3) + "</td></tr>").join("");

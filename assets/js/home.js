@@ -22,7 +22,7 @@
     return '<div class="tbl-wrap" style="margin-top:10px"><table class="tbl" style="min-width:0"><thead><tr><th>' + esc(t("col_model")) + '</th><th class="num">1</th><th class="num">X</th><th class="num">2</th></tr></thead><tbody>' +
       order.filter((k) => f.model_1x2[k]).map((k) => {
         const p = f.model_1x2[k];
-        return "<tr><td>" + esc(t("m_" + k)) + '</td><td class="num lime">' + O.pct(p[0]) + '</td><td class="num">' + O.pct(p[1]) + '</td><td class="num cyan">' + O.pct(p[2]) + "</td></tr>";
+        return "<tr><td>" + esc(I.mname(k)) + '</td><td class="num lime">' + O.pct(p[0]) + '</td><td class="num">' + O.pct(p[1]) + '</td><td class="num cyan">' + O.pct(p[2]) + "</td></tr>";
       }).join("") + "</tbody></table></div>";
   }
 
@@ -134,7 +134,7 @@
       '<section class="section" aria-labelledby="models-title">' +
       '<div class="sec-head"><h2 class="sec-title grad-text" id="models-title">' + esc(t("models_title")) + "</h2></div>" +
       '<p class="sec-sub">' + esc(t("models_sub")) + "</p>" +
-      '<div class="models-grid">' + models.map((m) => '<div class="card model-card tilt"><h3>' + esc(t("m_" + m.key)) + "</h3><p>" + esc(t("m_" + m.key + "_d")) + "</p>" +
+      '<div class="models-grid">' + models.map((m) => '<div class="card model-card tilt"><h3>' + esc(I.mname(m.key)) + "</h3><p>" + esc(I.mdesc(m.key)) + "</p>" +
         '<div class="model-weight">' + esc(t("weight")) + " " + O.asciiBar(m.weight, 12) + " <b>" + O.pct(m.weight) + "</b></div>" +
         '<div class="small dim" style="margin-top:6px">Log loss ' + O.num(m.logloss, 4) + " · Brier " + O.num(m.brier, 4) + "</div></div>").join("") + "</div>" +
       "</section>";

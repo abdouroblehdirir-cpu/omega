@@ -381,5 +381,8 @@
     document.documentElement.lang = lang;
   }
   function getLang() { return lang; }
-  window.OMEGA_I18N = { t: t, pickLabel: pickLabel, setLang: setLang, getLang: getLang, D: D };
+  const MODEL_I18N = { poisson: "poisson", dixon_coles: "dc", bivariate_poisson: "bp", elo: "elo", trueskill: "ts", form: "form" };
+  function mname(key) { return t("m_" + (MODEL_I18N[key] || key)); }
+  function mdesc(key) { return t("m_" + (MODEL_I18N[key] || key) + "_d"); }
+  window.OMEGA_I18N = { t: t, pickLabel: pickLabel, mname: mname, mdesc: mdesc, setLang: setLang, getLang: getLang, D: D };
 })();
