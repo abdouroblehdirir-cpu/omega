@@ -1,0 +1,637 @@
+"""OMEGA data layer: free public football data sources (no API keys, no fees).
+
+Sources
+-------
+* football-data.co.uk  : historical results + odds (22 European divisions, 2013-2027)
+                         and all-season result/odds files for 16 more countries.
+* football-data.co.uk  : fixtures.csv (upcoming fixtures with bookmaker odds).
+* openfootball (GitHub): free public JSON season fixtures (8 top divisions).
+* TheSportsDB (free key): daily soccer events for other competitions.
+* OpenLigaDB (free)    : Bundesliga fixtures, used only to verify D1 fixtures.
+"""
+from __future__ import annotations
+
+import csv
+import io
+import json
+import re
+import threading
+import time
+import unicodedata
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime, timedelta, timezone
+from difflib import SequenceMatcher
+from zoneinfo import ZoneInfo
+
+from . import config as C
+
+EAT = ZoneInfo(C.EAT)
+UK = ZoneInfo(C.UK_TZ)
+
+_local = threading.local()
+
+
+def _opener():
+    if not hasattr(_local, "opener"):
+        _local.opener = urllib.request.build_opener()
+    return _local.opener
+
+
+def http_get(url: str, timeout: int = 30, retries: int = 2) -> str:
+    last = None
+    for attempt in range(retries + 1):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": C.USER_AGENT, "Accept": "*/*"})
+            with _opener().open(req, timeout=timeout) as r:
+                raw = r.read()
+            return raw.decode("utf-8-sig", errors="replace")
+        except Exception as exc:  # noqa: BLE001
+            last = exc
+            time.sleep(0.6 * (attempt + 1))
+    raise RuntimeError(f"GET failed {url}: {last}")
+
+
+def cached_get(url: str, cache_name: str, max_age_h: float = 12.0, fresh: bool = False) -> str:
+    path = C.CACHE_DIR / cache_name
+    if path.exists() and not fresh:
+        age_h = (time.time() - path.stat().st_mtime) / 3600.0
+        if age_h <= max_age_h:
+            return path.read_text(encoding="utf-8")
+    txt = http_get(url)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(txt, encoding="utf-8")
+    return txt
+
+
+# --------------------------------------------------------------- helpers -----
+def _num(row: dict, keys, minimum: float = 1.0):
+    for k in keys:
+        v = row.get(k)
+        if v is None:
+            continue
+        v = str(v).strip()
+        if not v:
+            continue
+        try:
+            x = float(v)
+        except ValueError:
+            continue
+        if x >= minimum:
+            return round(x, 4)
+    return None
+
+
+def _ddmmyyyy(s: str) -> str | None:
+    s = (s or "").strip()
+    for fmt in ("%d/%m/%Y", "%d/%m/%y", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(s, fmt).strftime("%Y-%m-%d")
+        except ValueError:
+            continue
+    return None
+
+
+def slug(s: str) -> str:
+    s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9]+", "-", s).strip("-")
+
+
+def to_utc(date_str: str, time_str: str | None, tz_name: str) -> str | None:
+    if not date_str:
+        return None
+    if not time_str:
+        return None
+    try:
+        hh, mm = [int(x) for x in time_str.strip()[:5].split(":")]
+        dt = datetime.strptime(date_str, "%Y-%m-%d").replace(hour=hh, minute=mm, tzinfo=ZoneInfo(tz_name))
+        return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    except Exception:  # noqa: BLE001
+        return None
+
+
+# --------------------------------------------------------------- history -----
+def _parse_fd_season(text: str, code: str) -> list[dict]:
+    name_en, name_fr, c_en, c_fr = C.MAIN_LEAGUES[code]
+    out = []
+    for row in csv.DictReader(io.StringIO(text.lstrip("\ufeff"))):
+        d = _ddmmyyyy(row.get("Date", ""))
+        hg, ag = row.get("FTHG", ""), row.get("FTAG", "")
+        home, away = (row.get("HomeTeam") or "").strip(), (row.get("AwayTeam") or "").strip()
+        if not d or not home or not away or hg in ("", None) or ag in ("", None):
+            continue
+        try:
+            hg_i, ag_i = int(float(hg)), int(float(ag))
+        except ValueError:
+            continue
+        hs = row.get("HS", "")
+        as_ = row.get("AS", "")
+        hst = row.get("HST", "")
+        ast = row.get("AST", "")
+        out.append({
+            "comp": code, "date": d, "home": home, "away": away, "hg": hg_i, "ag": ag_i,
+            "hs": int(float(hs)) if hs not in ("", None) else None,
+            "as": int(float(as_)) if as_ not in ("", None) else None,
+            "hst": int(float(hst)) if hst not in ("", None) else None,
+            "ast": int(float(ast)) if ast not in ("", None) else None,
+            "odd_h": _num(row, ["AvgH", "BbAvH", "AvgCH"]),
+            "odd_d": _num(row, ["AvgD", "BbAvD", "AvgCD"]),
+            "odd_a": _num(row, ["AvgA", "BbAvA", "AvgCA"]),
+            "max_h": _num(row, ["MaxH", "BbMxH", "MaxCH"]),
+            "max_d": _num(row, ["MaxD", "BbMxD", "MaxCD"]),
+            "max_a": _num(row, ["MaxA", "BbMxA", "MaxCA"]),
+            "b365_h": _num(row, ["B365H", "B365CH"]),
+            "b365_d": _num(row, ["B365D", "B365CD"]),
+            "b365_a": _num(row, ["B365A", "B365CA"]),
+            "odd_over": _num(row, ["Avg>2.5", "BbAv>2.5", "AvgC>2.5", "B365>2.5", "B365C>2.5"]),
+            "odd_under": _num(row, ["Avg<2.5", "BbAv<2.5", "AvgC<2.5", "B365<2.5", "B365C<2.5"]),
+        })
+    return out
+
+
+def _parse_fd_extra(text: str, code: str) -> list[dict]:
+    c_en, c_fr = C.EXTRA_COUNTRIES[code]
+    out = []
+    for row in csv.DictReader(io.StringIO(text.lstrip("\ufeff"))):
+        d = _ddmmyyyy(row.get("Date", ""))
+        home, away = (row.get("Home") or "").strip(), (row.get("Away") or "").strip()
+        hg, ag = row.get("HG", ""), row.get("AG", "")
+        league = (row.get("League") or "").strip()
+        if not d or not home or not away or not league or hg in ("", None) or ag in ("", None):
+            continue
+        try:
+            hg_i, ag_i = int(float(hg)), int(float(ag))
+        except ValueError:
+            continue
+        key = f"X-{code}-{slug(league)}"
+        out.append({
+            "comp": key, "date": d, "home": home, "away": away, "hg": hg_i, "ag": ag_i,
+            "hs": None, "as": None, "hst": None, "ast": None,
+            "odd_h": _num(row, ["AvgCH", "AvgH", "B365CH", "MaxCH"]),
+            "odd_d": _num(row, ["AvgCD", "AvgD", "B365CD", "MaxCD"]),
+            "odd_a": _num(row, ["AvgCA", "AvgA", "B365CA", "MaxCA"]),
+            "max_h": _num(row, ["MaxCH", "MaxH"]),
+            "max_d": _num(row, ["MaxCD", "MaxD"]),
+            "max_a": _num(row, ["MaxCA", "MaxA"]),
+            "b365_h": _num(row, ["B365CH", "B365H"]),
+            "b365_d": _num(row, ["B365CD", "B365D"]),
+            "b365_a": _num(row, ["B365CA", "B365A"]),
+            "odd_over": None, "odd_under": None,
+            "_league": league, "_country_en": c_en, "_country_fr": c_fr,
+        })
+    return out
+
+
+def fetch_history(force_fresh: bool = False, log=print):
+    """Download + parse all historical results. Returns (matches, competitions, status)."""
+    jobs = []
+    for code in C.MAIN_LEAGUES:
+        for season in C.SEASONS:
+            jobs.append(("main", code, season))
+    for code in C.EXTRA_COUNTRIES:
+        jobs.append(("extra", code, "all"))
+
+    def run(job):
+        kind, code, season = job
+        if kind == "main":
+            url = f"https://football-data.co.uk/mmz4281/{season}/{code}.csv"
+            txt = cached_get(url, f"hist_{season}_{code}.csv", max_age_h=10, fresh=force_fresh)
+            return _parse_fd_season(txt, code)
+        url = f"https://football-data.co.uk/new/{code}.csv"
+        txt = cached_get(url, f"extra_{code}.csv", max_age_h=10, fresh=force_fresh)
+        return _parse_fd_extra(txt, code)
+
+    matches, errors, comps_seen = [], [], {}
+    with ThreadPoolExecutor(max_workers=10) as ex:
+        futs = {ex.submit(run, j): j for j in jobs}
+        for fut in as_completed(futs):
+            job = futs[fut]
+            try:
+                rows = fut.result()
+                matches.extend(rows)
+                if rows:
+                    k = (job[0], job[1], rows[0]["comp"], job[2])
+                    comps_seen[k] = len(rows)
+            except Exception as exc:  # noqa: BLE001
+                errors.append(f"{job}: {exc}")
+
+    # de-duplicate (comp, date, home, away)
+    seen, uniq = set(), []
+    for m in sorted(matches, key=lambda x: (x["date"], x["comp"], x["home"])):
+        k = (m["comp"], m["date"], m["home"], m["away"])
+        if k in seen:
+            continue
+        seen.add(k)
+        uniq.append(m)
+
+    competitions = build_competitions(uniq)
+    status = {"ok": len(jobs) - len(errors), "total": len(jobs), "errors": errors[:6]}
+    log(f"[history] {len(uniq)} matches, {len(competitions)} competitions, errors={len(errors)}")
+    return uniq, competitions, status
+
+
+def build_competitions(matches: list[dict]) -> dict:
+    comps: dict[str, dict] = {}
+    for m in matches:
+        c = m["comp"]
+        if c in comps:
+            comps[c]["matches"] += 1
+            continue
+        if c in C.MAIN_LEAGUES:
+            en, fr, ce, cf = C.MAIN_LEAGUES[c]
+            comps[c] = {"key": c, "name_en": en, "name_fr": fr, "country_en": ce, "country_fr": cf,
+                        "group": "main", "matches": 1}
+        else:
+            code = c.split("-")[1]
+            league = m.get("_league") or c
+            ce, cf = C.EXTRA_COUNTRIES[code]
+            comps[c] = {"key": c, "name_en": f"{ce} · {league}", "name_fr": f"{cf} · {league}",
+                        "country_en": ce, "country_fr": cf, "group": "extra", "matches": 1}
+    return comps
+
+
+# --------------------------------------------------------------- team names ---
+_SUFFIX_TOKENS = {
+    "fc", "afc", "cf", "ac", "sc", "bc", "ud", "cd", "ca", "cfc", "sv", "vfl", "vfb", "tsg",
+    "spvgg", "fsv", "bv", "bsc", "rcd", "ssc", "as", "ss", "us", "uc", "rc", "ogc", "aj", "asm",
+    "sm", "calcio", "club", "football", "de", "and", "the", "ea", "es", "osc", "hsc", "af", "sco",
+    "foot", "sport", "sports", "cs", "cska", "sk", "fk", "nk", "gnk", "bk", "if", "aik", "ik",
+}
+
+ALIASES = {
+    # England
+    "manchesterunited": "Man United", "manutd": "Man United", "manchesterutd": "Man United",
+    "manchestercity": "Man City", "mancity": "Man City", "wolverhamptonwanderers": "Wolves",
+    "wolverhampton": "Wolves", "queensparkrangers": "QPR", "qpr": "QPR",
+    "brightonandhovealbion": "Brighton", "brightonhovealbion": "Brighton",
+    "tottenhamhotspur": "Tottenham", "newcastleunited": "Newcastle", "westhamunited": "West Ham",
+    "leedsunited": "Leeds", "sheffieldunited": "Sheffield United", "sheffieldwednesday": "Sheffield Wednesday",
+    "westbromwichalbion": "West Brom", "prestonnorthend": "Preston", "norwichcity": "Norwich",
+    "hullcity": "Hull", "swanseacity": "Swansea", "cardiffcity": "Cardiff", "stokecity": "Stoke",
+    "derbycounty": "Derby", "bristolcity": "Bristol City", "coventrycity": "Coventry",
+    "ipswichtown": "Ipswich", "plymouthargyle": "Plymouth", "oxfordunited": "Oxford",
+    "charltonathletic": "Charlton", "birminghamcity": "Birmingham", "blackburnrovers": "Blackburn",
+    "boltonwanderers": "Bolton", "lutontown": "Luton", "leicestercity": "Leicester",
+    "southamptonfc": "Southampton", "burtonalbion": "Burton", "doncasterrovers": "Doncaster",
+    "huddersfieldtown": "Huddersfield", "lincolncity": "Lincoln", "peterboroughunited": "Peterborough",
+    "rotherhamunited": "Rotherham", "stockportcounty": "Stockport", "wiganathletic": "Wigan",
+    "wycombewanderers": "Wycombe", "mansfieldtown": "Mansfield", "northamptontown": "Northampton",
+    "exetercity": "Exeter", "leytonorient": "Leyton Orient", "portvale": "Port Vale",
+    "bradfordcity": "Bradford", "cambridgeunited": "Cambridge", "carlisleunited": "Carlisle",
+    "colchesterunited": "Colchester", "crewealexandra": "Crewe", "gillingham": "Gillingham",
+    "grimsbytown": "Grimsby", "harrogate": "Harrogate", "miltonkeynesdons": "Milton Keynes Dons",
+    "newportcounty": "Newport County", "nottscounty": "Notts County", "salfordcity": "Salford City",
+    "swindontown": "Swindon", "tranmererovers": "Tranmere", "walsallfc": "Walsall",
+    "accringtonstanley": "Accrington", "barrowafc": "Barrow", "bromley": "Bromley",
+    "cheltenham": "Cheltenham", "chesterfield": "Chesterfield", "fleetwoodtown": "Fleetwood",
+    "oldhamathletic": "Oldham", "shrewsburytown": "Shrewsbury", "suttonunited": "Sutton",
+    "yeovil": "Yeovil", "aldershot": "Aldershot", "altrincham": "Altrincham", "barnet": "Barnet",
+    "bostonunited": "Boston", "braintree": "Braintree", "dagenham": "Dagenham",
+    "halifax": "Halifax", "hartlepool": "Hartlepool", "rochdaleafc": "Rochdale", "solihull": "Solihull",
+    "southend": "Southend", "tamworth": "Tamworth", "woking": "Woking", "yorkcity": "York",
+    "forestgreen": "Forest Green", "gateshead": "Gateshead", "maidenhead": "Maidenhead",
+    "morecambe": "Morecambe", "scunthorpe": "Scunthorpe", "torquay": "Torquay", "wealdstone": "Wealdstone",
+    "worthing": "Worthing", "salisbury": "Salisbury", "truro": "Truro", "hornchurch": "Hornchurch",
+    # Spain
+    "atleticomadrid": "Ath Madrid", "atleticodemadrid": "Ath Madrid", "atletico": "Ath Madrid",
+    "athleticclub": "Ath Bilbao", "athleticbilbao": "Ath Bilbao", "realbetis": "Betis",
+    "realbetisbalompie": "Betis", "rcdmallorca": "Mallorca", "deportivoalaves": "Alaves",
+    "realsociedad": "Real Sociedad", "realsociedaddefutbol": "Real Sociedad", "rcdespanyol": "Espanyol",
+    "rcdespanyoldebarcelona": "Espanyol", "celta": "Celta", "celtadevigo": "Celta",
+    "rayovallecano": "Vallecano", "rayovallecanodemadrid": "Vallecano", "realracingclub": "Santander",
+    "realracingclubdesantander": "Santander", "realmadrid": "Real Madrid", "fcbarcelona": "Barcelona",
+    "realsporting": "Sp Gijon", "realsportingdegijon": "Sp Gijon", "realzaragoza": "Zaragoza",
+    "realoviedo": "Oviedo", "udlaspalmas": "Las Palmas", "realsociedadb": "Real Sociedad B",
+    "realmadridcastilla": "Real Madrid B", "deportivolacoruna": "La Coruna", "deportivo": "La Coruna",
+    # Germany
+    "bayernmunchen": "Bayern Munich", "bayernmunich": "Bayern Munich", "fCBayernMunchen".lower(): "Bayern Munich",
+    "borussiamonchengladbach": "M'gladbach", "monchengladbach": "M'gladbach",
+    "bayer04leverkusen": "Leverkusen", "bayerleverkusen": "Leverkusen",
+    "eintrachtfrankfurt": "Ein Frankfurt", "eintracht": "Ein Frankfurt",
+    "vfbstuttgart": "Stuttgart", "scfreiburg": "Freiburg", "tsg1899hoffenheim": "Hoffenheim",
+    "tsghoffenheim": "Hoffenheim", "1fcunionberlin": "Union Berlin", "unionberlin": "Union Berlin",
+    "svwerderbremen": "Werder Bremen", "werderbremen": "Werder Bremen", "fcaugsburg": "Augsburg",
+    "1fsvmainz05": "Mainz", "fsvmainz05": "Mainz", "mainz05": "Mainz", "vflwolfsburg": "Wolfsburg",
+    "1fcheidenheim1846": "Heidenheim", "fcheidenheim": "Heidenheim", "fcstpauli": "St Pauli",
+    "1fckoln": "FC Koln", "fckoln": "FC Koln", "koln": "FC Koln", "hamburgersv": "Hamburg",
+    "svdarmstadt98": "Darmstadt", "darmstadt98": "Darmstadt", "holsteinkiel": "Holstein Kiel",
+    "vflbochum": "Bochum", "fcs04": "Schalke 04", "fchansarostock": "Hansa Rostock",
+    "1fckaiserslautern": "Kaiserslautern", "fckaiserslautern": "Kaiserslautern",
+    "spvgggreutherfurth": "Greuther Furth", "greutherfurth": "Greuther Furth",
+    "herthaberlin": "Hertha Berlin", "herthabsc": "Hertha Berlin", "unionberlinfc": "Union Berlin",
+    "1fcnuernberg": "Nurnberg", "fcnurnberg": "Nurnberg", "nurnberg": "Nurnberg",
+    "hannover96": "Hannover", "svhannover96": "Hannover", "scpaderborn07": "Paderborn",
+    "paderborn07": "Paderborn", "sv09elversberg": "Elversberg", "elversberg": "Elversberg",
+    "preussenmunster": "Preussen Munster", "scpreussenmunster": "Preussen Munster",
+    "eintrachtbraunschweig": "Braunschweig", "braunschweig": "Braunschweig",
+    "1fcmagdeburg": "Magdeburg", "fcmagdeburg": "Magdeburg", "karlsruher": "Karlsruher SC",
+    "karlsruhersc": "Karlsruher SC", "ssvjahnregensburg": "Regensburg", "jahnregensburg": "Regensburg",
+    "svsandhausen": "Sandhausen", "svwehen": "Wehen", "svwehenwiesbaden": "Wehen",
+    "arminabili": "Bielefeld", "dscarminabili": "Bielefeld", "vflosnabruck": "Osnabruck",
+    "fcstpauli1910": "St Pauli", "hansarostock": "Hansa Rostock", "dynamodresden": "Dresden",
+    "sgdynamodresden": "Dresden", "alemanniaaachen": "Aachen", "rotweisses": "Rot-Weiss Essen",
+    "rotweissessen": "Rot-Weiss Essen", "msvduisburg": "Duisburg", "tsv1860munchen": "Munich 1860",
+    "1860munchen": "Munich 1860", "svwaldhofmannheim": "Mannheim", "waldhofmannheim": "Mannheim",
+    "fcviktoriakoln": "Viktoria Koln", "viktoriakoln": "Viktoria Koln", "scverl": "Verl",
+    "svmeppen": "Meppen", "energiecottbus": "Cottbus", "fccottbus": "Cottbus", "fcosnabruck": "Osnabruck",
+    "svsandershausen": "Sandhausen", "ssvulm1846": "Ulm", "ulm1846": "Ulm", "tsvhavelse": "Havelse",
+    # fixturedownload / other feeds
+    "nottinghamforest": "Nott'm Forest", "nottmforest": "Nott'm Forest", "internazionale": "Inter",
+    "heartofmidlothian": "Hearts", "athletic": "Ath Bilbao", "rracing": "Santander", "havreatheletic": "Le Havre",
+    "havreathletic": "Le Havre", "saintetienne": "St Etienne", "vitoria": "Guimaraes", "racinglens": "Lens",
+    "sportingclubebraga": "Sp Braga", "sportingclubedeBraga".lower(): "Sp Braga",
+    "sportingclubeportugal": "Sp Lisbon", "sportingclubedePortugal".lower(): "Sp Lisbon",
+    "manutd": "Man United", "mancity": "Man City", "wolves": "Wolves", "spurs": "Tottenham",
+    "olympiquelyonnais": "Lyon", "racingclubdelens": "Lens", "staderennais": "Rennes",
+        "stadebrestois": "Brest", "stadebrestois29": "Brest", "parissaintgermain": "Paris SG",
+    "olympiquedemarseille": "Marseille", "asmonaco": "Monaco", "losc": "Lille",
+    "staderennaisfc": "Rennes", "staderennaisfc1901": "Rennes",
+    "fortunasittard": "For Sittard", "nec": "Nijmegen", "necnijmegen": "Nijmegen",
+    "sportingclubedeportugal": "Sp Lisbon", "sportingcp": "Sp Lisbon", "sportingclubedebraga": "Sp Braga",
+    "braga": "Sp Braga", "atleticomadrid": "Ath Madrid", "atleticodemadrid": "Ath Madrid",
+    "athleticbilbao": "Ath Bilbao", "athleticclub": "Ath Bilbao", "realbetis": "Betis",
+    "realsociedad": "Real Sociedad", "rcdespanyol": "Espanyol", "rayovallecano": "Vallecano",
+    "celta": "Celta", "mallorca": "Mallorca", "osasuna": "Osasuna", "alaves": "Alaves",
+    "getafe": "Getafe", "girona": "Girona", "elche": "Elche", "levante": "Levante",
+    "sevilla": "Sevilla", "valencia": "Valencia", "villarreal": "Villarreal",
+    "bayernmunchen": "Bayern Munich", "bayernmunich": "Bayern Munich", "dortmund": "Dortmund",
+    "monchengladbach": "M'gladbach", "borussiamonchengladbach": "M'gladbach", "leverkusen": "Leverkusen",
+    "frankfurt": "Ein Frankfurt", "eintrachtfrankfurt": "Ein Frankfurt", "stuttgart": "Stuttgart",
+    "freiburg": "Freiburg", "hoffenheim": "Hoffenheim", "unionberlin": "Union Berlin",
+    "werderbremen": "Werder Bremen", "wolfsburg": "Wolfsburg", "augsburg": "Augsburg",
+    "mainz": "Mainz", "stpauli": "St Pauli", "koln": "FC Koln", "hamburg": "Hamburg",
+    "darmstadt": "Darmstadt", "kiel": "Holstein Kiel", "bochum": "Bochum", "schalke04": "Schalke 04",
+    "heidenheim": "Heidenheim", "karlsruher": "Karlsruher SC", "nurnberg": "Nurnberg",
+    "hannover": "Hannover", "paderborn": "Paderborn", "dusseldorf": "Fortuna Dusseldorf",
+    "fortunadusseldorf": "Fortuna Dusseldorf", "bielefeld": "Bielefeld", "braunschweig": "Braunschweig",
+    "magdeburg": "Magdeburg", "elversberg": "Elversberg", "regensburg": "Regensburg",
+    "furth": "Greuther Furth", "hertha": "Hertha Berlin", "herthaberlin": "Hertha Berlin",
+    "karlsruhe": "Karlsruher SC", "rostock": "Hansa Rostock", "dresden": "Dresden",
+    "duisburg": "Duisburg", "essen": "Rot-Weiss Essen", "munchen1860": "Munich 1860",
+    "mannheim": "Mannheim", "verl": "Verl", "ulm": "Ulm", "cottbus": "Cottbus", "aachen": "Aachen",
+    "trabzonspor": "Trabzonspor", "galatasaray": "Galatasaray", "fenerbahce": "Fenerbahce",
+    "besiktas": "Besiktas", "basaksehir": "Buyuksehir Bld", "istanbulbasaksehir": "Buyuksehir Bld",
+    "kasimpasa": "Kasimpasa", "konyaspor": "Konyaspor", "sivasspor": "Sivasspor",
+    "antalyaspor": "Antalyaspor", "alanyaspor": "Alanyaspor", "kayserispor": "Kayserispor",
+    "gaziantep": "Gaziantepspor", "gaziantepfk": "Gaziantepspor", "rizespor": "Rizespor",
+    "samsunspor": "Samsunspor", "goztepe": "Goztepe", "bodrumspor": "Bodrumspor",
+    "eyupspor": "Eyupspor", "karagumruk": "Karagumruk", "hatayspor": "Hatayspor",
+    "intermiami": "Inter Miami CF", "intermiamicf": "Inter Miami CF", "lafc": "Los Angeles FC",
+    "lagalaxy": "Los Angeles Galaxy", "newyorkredbulls": "New York Red Bulls",
+    "nyredbulls": "New York Red Bulls", "newyorkcity": "New York City", "newyorkcityfc": "New York City",
+    "philadelphiaunion": "Philadelphia Union", "atlantaunited": "Atlanta United", "seattlesounders": "Seattle Sounders",
+    "portlandtimbers": "Portland Timbers", "vancouverwhitecaps": "Vancouver Whitecaps",
+    "columbuscrew": "Columbus Crew", "fccincinnati": "FC Cincinnati", "chicagofire": "Chicago Fire",
+    "torontofc": "Toronto FC", "dcunited": "DC United", "houstonDynamo": "Houston Dynamo",
+    "houston": "Houston Dynamo", "sportingkansascity": "Sporting KC", "realsaltlake": "Real Salt Lake",
+    "coloradorapids": "Colorado Rapids", "minnesotaunited": "Minnesota United", "fcdallas": "FC Dallas", "austinfc": "Austin FC",
+    "charlottefc": "Charlotte", "nashvillesc": "Nashville SC", "orlandocity": "Orlando City",
+    "newenglandrevolution": "New England Revolution", "cfmontreal": "Montreal", "montrealimpact": "Montreal",
+    "sanjoseearthquakes": "San Jose Earthquakes", "stlouiscity": "St Louis City", "stlouiscitysc": "St Louis City",
+}
+
+
+def norm_team(s: str) -> str:
+    s = unicodedata.normalize("NFKD", s or "").encode("ascii", "ignore").decode().lower()
+    s = s.replace("&", " and ").replace("'", "").replace("`", "")
+    toks = re.sub(r"[^a-z0-9]+", " ", s).split()
+    toks = [t for t in toks if t not in _SUFFIX_TOKENS and not re.fullmatch(r"(18|19|20)\d\d", t) and t not in {"1", "2", "04", "05", "07", "09", "29", "38", "96", "97", "98", "99", "02", "03", "11", "46", "60"}]
+    return "".join(toks)
+
+
+class TeamResolver:
+    """Maps free-text team names from other sources to canonical football-data names."""
+
+    def __init__(self, matches: list[dict]):
+        self.teams: dict[str, list[str]] = {}
+        for m in matches:
+            for t in (m["home"], m["away"]):
+                self.teams.setdefault(m["comp"], set()).add(t)
+        self.teams = {k: sorted(v) for k, v in self.teams.items()}
+        self._norm_index = {}
+        for comp, ts in self.teams.items():
+            idx = {}
+            for t in ts:
+                idx.setdefault(norm_team(t), t)
+            self._norm_index[comp] = idx
+        self._cache = {}
+
+    def resolve(self, comp: str, raw: str) -> str | None:
+        key = (comp, raw)
+        if key in self._cache:
+            return self._cache[key]
+        res = self._resolve(comp, raw)
+        self._cache[key] = res
+        return res
+
+    def _resolve(self, comp: str, raw: str) -> str | None:
+        canon = self.teams.get(comp)
+        if not canon:
+            return None
+        if raw in canon:
+            return raw
+        idx = self._norm_index[comp]
+        n = norm_team(raw)
+        if not n:
+            return None
+        if n in idx:
+            return idx[n]
+        if n in ALIASES and ALIASES[n] in canon:
+            return ALIASES[n]
+        # prefix / containment match (prefer longest canonical name)
+        best = []
+        for t in canon:
+            nt = norm_team(t)
+            if len(nt) < 4:
+                continue
+            if n.startswith(nt) or nt.startswith(n) or (len(nt) >= 5 and nt in n):
+                best.append((len(nt), t))
+        if best:
+            best.sort(reverse=True)
+            return best[0][1]
+        # fuzzy fallback
+        scored = sorted(((SequenceMatcher(None, n, norm_team(t)).ratio(), t) for t in canon), reverse=True)
+        if scored and scored[0][0] >= 0.86:
+            return scored[0][1]
+        return None
+
+
+# --------------------------------------------------------------- fixtures ----
+def parse_fd_fixtures(text: str) -> list[dict]:
+    out = []
+    for row in csv.DictReader(io.StringIO(text.lstrip("\ufeff"))):
+        div = (row.get("Div") or "").strip()
+        if div not in C.MAIN_LEAGUES:
+            continue
+        d = _ddmmyyyy(row.get("Date", ""))
+        home, away = (row.get("HomeTeam") or "").strip(), (row.get("AwayTeam") or "").strip()
+        if not d or not home or not away:
+            continue
+        t = (row.get("Time") or "").strip()
+        kick = to_utc(d, t, C.UK_TZ) if re.match(r"^\d{1,2}:\d{2}$", t) else None
+        bk = {
+            "b365": [_num(row, ["B365H"]), _num(row, ["B365D"]), _num(row, ["B365A"])],
+            "bf": [_num(row, ["BFDH"]), _num(row, ["BFDD"]), _num(row, ["BFDA"])],
+            "bv": [_num(row, ["BVH"]), _num(row, ["BVD"]), _num(row, ["BVA"])],
+            "bw": [_num(row, ["BWH"]), _num(row, ["BWD"]), _num(row, ["BWA"])],
+            "pp": [_num(row, ["PPH"]), _num(row, ["PPD"]), _num(row, ["PPA"])],
+            "skb": [_num(row, ["SKBH"]), _num(row, ["SKBD"]), _num(row, ["SKBA"])],
+            "max": [_num(row, ["MaxH"]), _num(row, ["MaxD"]), _num(row, ["MaxA"])],
+            "avg": [_num(row, ["AvgH"]), _num(row, ["AvgD"]), _num(row, ["AvgA"])],
+        }
+        out.append({
+            "comp": div, "date": d, "kickoff_utc": kick, "home": home, "away": away,
+            "source": "football-data", "time_tbc": kick is None, "bookmakers": bk,
+            "ou25": {
+                "b365": [_num(row, ["B365>2.5"]), _num(row, ["B365<2.5"])],
+                "avg": [_num(row, ["Avg>2.5"]), _num(row, ["Avg<2.5"])],
+                "max": [_num(row, ["Max>2.5"]), _num(row, ["Max<2.5"])],
+            },
+            "ah": {"line": _num(row, ["AHh"], minimum=-100), "b365": [_num(row, ["B365AHH"]), _num(row, ["B365AHA"])]},
+            "raw_home": home, "raw_away": away,
+        })
+    return out
+
+
+def fetch_fd_fixtures() -> list[dict]:
+    txt = http_get("https://football-data.co.uk/fixtures.csv")
+    return parse_fd_fixtures(txt)
+
+
+def fetch_openfootball() -> list[dict]:
+    out = []
+    for fname, (comp, tz) in C.OPENFOOTBALL.items():
+        url = f"https://raw.githubusercontent.com/openfootball/football.json/master/{C.OPENFOOTBALL_SEASON}/{fname}.json"
+        try:
+            d = json.loads(http_get(url))
+        except Exception:  # noqa: BLE001
+            continue
+        if isinstance(d, list):
+            d = d[0] if d else {}
+        for m in d.get("matches", []):
+            sc = m.get("score")
+            if isinstance(sc, dict) and sc.get("ft"):
+                continue
+            date = (m.get("date") or "").strip()
+            if not date:
+                continue
+            t = (m.get("time") or "").strip()
+            kick = to_utc(date, t, tz) if re.match(r"^\d{1,2}:\d{2}$", t) else None
+            out.append({
+                "comp": comp, "date": date, "kickoff_utc": kick,
+                "raw_home": (m.get("team1") or "").strip(), "raw_away": (m.get("team2") or "").strip(),
+                "source": "openfootball", "time_tbc": kick is None, "bookmakers": {}, "ou25": {}, "ah": {},
+            })
+    return out
+
+
+FIXTUREDOWNLOAD = {
+    "epl": "E0", "championship": "E1", "scottish-premiership": "SC0", "la-liga": "SP1",
+    "serie-a": "I1", "bundesliga": "D1", "ligue-1": "F1", "ligue-2": "F2",
+    "eredivisie": "N1", "primeira-liga": "P1", "super-lig": "T1", "mls": "X-USA-mls",
+}
+TSDB_NEXT_LEAGUES = {"4328": "E0", "4329": "E1", "4335": "SP1", "4332": "I1", "4331": "D1", "4334": "F1", "4337": "N1", "4344": "P1"}
+
+
+def fetch_fixturedownload(year: int = 2026) -> list[dict]:
+    """fixturedownload.com public JSON feeds (free, no key)."""
+    out = []
+    for slug_, comp in FIXTUREDOWNLOAD.items():
+        try:
+            d = json.loads(http_get(f"https://fixturedownload.com/feed/json/{slug_}-{year}"))
+        except Exception:  # noqa: BLE001
+            continue
+        if not isinstance(d, list):
+            continue
+        for m in d:
+            if m.get("HomeTeamScore") not in (None, "") or m.get("Winner"):
+                continue
+            utc = (m.get("DateUtc") or "").strip()
+            if len(utc) < 19:
+                continue
+            clock = utc[11:19]
+            tbc = clock == "00:00:00"
+            out.append({
+                "comp": comp, "date": utc[:10], "kickoff_utc": None if tbc else f"{utc[:10]}T{clock}Z",
+                "raw_home": (m.get("HomeTeam") or "").strip(), "raw_away": (m.get("AwayTeam") or "").strip(),
+                "source": "fixturedownload", "time_tbc": tbc, "bookmakers": {}, "ou25": {}, "ah": {},
+            })
+    return out
+
+
+def fetch_tsdb_next() -> list[dict]:
+    """TheSportsDB free tier: next listed event for 8 tracked leagues (verification)."""
+    out = []
+    for lid, comp in TSDB_NEXT_LEAGUES.items():
+        try:
+            d = json.loads(http_get(f"https://www.thesportsdb.com/api/v1/json/{C.TSDB_KEY}/eventsnextleague.php?id={lid}"))
+        except Exception:  # noqa: BLE001
+            continue
+        for e in d.get("events") or []:
+            home, away = (e.get("strHomeTeam") or "").strip(), (e.get("strAwayTeam") or "").strip()
+            ts = (e.get("strTimestamp") or "").strip()
+            if not home or not away or len(ts) < 19:
+                continue
+            out.append({
+                "comp": comp, "date": ts[:10], "kickoff_utc": ts[:10] + "T" + ts[11:19] + "Z",
+                "raw_home": home, "raw_away": away, "source": "thesportsdb", "time_tbc": False,
+                "bookmakers": {}, "ou25": {}, "ah": {},
+            })
+    return out
+
+
+def fetch_tsdb(today_eat: datetime) -> list[dict]:
+    """TheSportsDB free tier: daily soccer events for other competitions (unrated)."""
+    out = []
+    for i in range(0, C.TSDB_DAYS_AHEAD + 1):
+        day = (today_eat + timedelta(days=i)).strftime("%Y-%m-%d")
+        url = f"https://www.thesportsdb.com/api/v1/json/{C.TSDB_KEY}/eventsday.php?d={day}&s=Soccer"
+        try:
+            d = json.loads(http_get(url))
+        except Exception:  # noqa: BLE001
+            continue
+        for e in d.get("events") or []:
+            league = (e.get("strLeague") or "").strip()
+            home, away = (e.get("strHomeTeam") or "").strip(), (e.get("strAwayTeam") or "").strip()
+            ts = (e.get("strTimestamp") or "").strip()
+            if not league or not home or not away or not ts:
+                continue
+            kick = None
+            try:
+                kick = datetime.strptime(ts[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            except ValueError:
+                pass
+            out.append({
+                "comp": f"TS-{slug(league)}", "date": ts[:10], "kickoff_utc": kick,
+                "raw_home": home, "raw_away": away, "source": "thesportsdb",
+                "league": league, "time_tbc": kick is None, "bookmakers": {}, "ou25": {}, "ah": {},
+            })
+    return out
+
+
+def fetch_openligadb() -> list[dict]:
+    """Bundesliga fixtures with UTC timestamps, used only for independent verification."""
+    out = []
+    try:
+        cur = json.loads(http_get("https://api.openligadb.de/getmatchdata/bl1"))
+    except Exception:  # noqa: BLE001
+        return out
+    orders = sorted({int((m.get("group") or {}).get("groupOrderID") or 0) for m in cur})
+    year = int(cur[0]["matchDateTimeUTC"][:4]) if cur and cur[0].get("matchDateTimeUTC") else datetime.now(timezone.utc).year
+    start = (orders[-1] + 1) if orders and orders[-1] > 0 else 1
+    for wk in range(start, start + 3):
+        try:
+            d = json.loads(http_get(f"https://api.openligadb.de/getmatchdata/bl1/{year}/{wk}"))
+        except Exception:  # noqa: BLE001
+            continue
+        for m in d:
+            if m.get("matchIsFinished"):
+                continue
+            t1 = (m.get("team1") or {}).get("teamName") or ""
+            t2 = (m.get("team2") or {}).get("teamName") or ""
+            utc = m.get("matchDateTimeUTC") or ""
+            if not t1 or not t2 or not utc:
+                continue
+            out.append({"comp": "D1", "kickoff_utc": utc, "date": utc[:10],
+                        "raw_home": t1, "raw_away": t2, "source": "openligadb"})
+    return out

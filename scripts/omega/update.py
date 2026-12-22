@@ -1,0 +1,663 @@
+"""OMEGA automated update: fetch -> predict -> walk-forward audit -> write site data.
+
+Runs free of charge with free public data. Writes JSON files into ./data and
+prints a compact summary. Exit code 1 on fatal errors (the workflow then opens
+an issue so failures are monitored).
+"""
+from __future__ import annotations
+
+import json
+import math
+import sys
+import time
+import traceback
+from collections import defaultdict
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from omega import config as C          # noqa: E402
+from omega import engine as E          # noqa: E402
+from omega import fetch as F           # noqa: E402
+from omega.models import MODEL_NAMES   # noqa: E402
+
+EAT = ZoneInfo(C.EAT)
+UTC = timezone.utc
+TODAY = datetime.now(UTC)
+
+
+def log(*a):
+    print(*a, flush=True)
+
+
+def rnd(x, nd=4):
+    return round(float(x), nd)
+
+
+def read_json(path, default=None):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        return default
+
+
+def write_json(path, obj, compact=True):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    txt = json.dumps(obj, ensure_ascii=False, separators=(",", ":") if compact else None)
+    path.write_text(txt, encoding="utf-8")
+    return len(txt)
+
+
+# ------------------------------------------------------------ fixtures ------
+def collect_fixtures(matches: list[dict], now: datetime, log=log):
+    today_eat = now.astimezone(EAT).date()
+    horizon = now + timedelta(days=C.FIXTURE_HORIZON_DAYS)
+    resolver = F.TeamResolver(matches)
+    sources = {}
+    merged: dict[tuple, dict] = {}
+
+    def ensure(key, comp, home, away, raw_home, raw_away):
+        if key not in merged:
+            merged[key] = {
+                "comp": comp, "home": home, "away": away, "raw_home": raw_home, "raw_away": raw_away,
+                "home_key": F.slug(home or raw_home), "away_key": F.slug(away or raw_away),
+                "date": None, "kickoff_utc": None, "sources": {}, "bookmakers": {}, "ou25": {}, "ah": {},
+                "time_tbc": False,
+            }
+        return merged[key]
+
+    def add_source(entry, name, d, kickoff):
+        entry["sources"][name] = kickoff or d
+        if kickoff and not entry["kickoff_utc"]:
+            entry["kickoff_utc"] = kickoff
+        if d and (not entry["date"] or d < entry["date"]):
+            entry["date"] = d
+
+    # 1) football-data.co.uk fixtures (primary: bookmaker odds + kick-off times)
+    try:
+        fds = F.fetch_fd_fixtures()
+        for f in fds:
+            if not f["kickoff_utc"]:
+                continue
+            k = (f["comp"], f["home"], f["away"])
+            e = ensure(k, f["comp"], f["home"], f["away"], f["home"], f["away"])
+            add_source(e, "football-data", f["date"], f["kickoff_utc"])
+            if f["bookmakers"] and not e["bookmakers"]:
+                e["bookmakers"] = f["bookmakers"]
+                e["ou25"] = f["ou25"]
+                e["ah"] = f["ah"]
+                e["time_tbc"] = False
+        sources["football-data"] = {"ok": True, "fixtures": len(fds)}
+    except Exception as exc:  # noqa: BLE001
+        sources["football-data"] = {"ok": False, "fixtures": 0, "error": str(exc)[:160]}
+        log("[fixtures] football-data failed:", exc)
+
+    # 1b) fixturedownload.com public feeds (independent fixture source, UTC times)
+    try:
+        fdl = F.fetch_fixturedownload(int(C.OPENFOOTBALL_SEASON[:4]))
+        n_ok = 0
+        for f in fdl:
+            home = resolver.resolve(f["comp"], f["raw_home"])
+            away = resolver.resolve(f["comp"], f["raw_away"])
+            if not (home and away):
+                continue
+            k = (f["comp"], home, away)
+            e = ensure(k, f["comp"], home, away, f["raw_home"], f["raw_away"])
+            add_source(e, "fixturedownload", f["date"], f["kickoff_utc"])
+            if not f["kickoff_utc"]:
+                e["time_tbc"] = True
+            n_ok += 1
+        sources["fixturedownload"] = {"ok": True, "fixtures": len(fdl), "resolved": n_ok}
+    except Exception as exc:  # noqa: BLE001
+        sources["fixturedownload"] = {"ok": False, "fixtures": 0, "error": str(exc)[:160]}
+        log("[fixtures] fixturedownload failed:", exc)
+
+    # 2) openfootball public JSON (fixtures for 8 top divisions)
+    try:
+        ofs = F.fetch_openfootball()
+        n_ok = 0
+        for f in ofs:
+            home = resolver.resolve(f["comp"], f["raw_home"])
+            away = resolver.resolve(f["comp"], f["raw_away"])
+            if home and away:
+                k = (f["comp"], home, away)
+                e = ensure(k, f["comp"], home, away, f["raw_home"], f["raw_away"])
+                add_source(e, "openfootball", f["date"], f["kickoff_utc"])
+                if not f["kickoff_utc"]:
+                    e["time_tbc"] = True
+                n_ok += 1
+            else:
+                k = (f["comp"], "?" + F.norm_team(f["raw_home"]), "?" + F.norm_team(f["raw_away"]))
+                e = ensure(k, f["comp"], None, None, f["raw_home"], f["raw_away"])
+                add_source(e, "openfootball", f["date"], f["kickoff_utc"])
+                e["time_tbc"] = e["kickoff_utc"] is None
+        sources["openfootball"] = {"ok": True, "fixtures": len(ofs), "resolved": n_ok}
+    except Exception as exc:  # noqa: BLE001
+        sources["openfootball"] = {"ok": False, "fixtures": 0, "error": str(exc)[:160]}
+        log("[fixtures] openfootball failed:", exc)
+
+    # 2b) TheSportsDB next-listed event per tracked league (verification only)
+    try:
+        tnx = F.fetch_tsdb_next()
+        n_ok = 0
+        for f in tnx:
+            home = resolver.resolve(f["comp"], f["raw_home"])
+            away = resolver.resolve(f["comp"], f["raw_away"])
+            if not (home and away):
+                continue
+            k = (f["comp"], home, away)
+            e = ensure(k, f["comp"], home, away, f["raw_home"], f["raw_away"])
+            add_source(e, "thesportsdb", f["date"], f["kickoff_utc"])
+            n_ok += 1
+        sources["thesportsdb_next"] = {"ok": True, "fixtures": len(tnx), "resolved": n_ok}
+    except Exception as exc:  # noqa: BLE001
+        sources["thesportsdb_next"] = {"ok": False, "fixtures": 0, "error": str(exc)[:160]}
+        log("[fixtures] thesportsdb next failed:", exc)
+
+    # 3) OpenLigaDB (verification only)
+    try:
+        ols = F.fetch_openligadb()
+        n_add = 0
+        for f in ols:
+            home = resolver.resolve("D1", f["raw_home"])
+            away = resolver.resolve("D1", f["raw_away"])
+            if not (home and away):
+                continue
+            k = ("D1", home, away)
+            if k in merged:
+                add_source(merged[k], "openligadb", f["date"], f["kickoff_utc"])
+                n_add += 1
+            else:
+                e = ensure(k, "D1", home, away, f["raw_home"], f["raw_away"])
+                add_source(e, "openligadb", f["date"], f["kickoff_utc"])
+                e["time_tbc"] = False
+                n_add += 1
+        sources["openligadb"] = {"ok": True, "fixtures": len(ols), "matched": n_add}
+    except Exception as exc:  # noqa: BLE001
+        sources["openligadb"] = {"ok": False, "fixtures": 0, "error": str(exc)[:160]}
+        log("[fixtures] openligadb failed:", exc)
+
+    # 4) TheSportsDB daily events (other competitions, unrated)
+    try:
+        tss = F.fetch_tsdb(now.astimezone(EAT))
+        for f in tss:
+            k = (f["comp"], "?" + F.norm_team(f["raw_home"]), "?" + F.norm_team(f["raw_away"]))
+            e = ensure(k, f["comp"], None, None, f["raw_home"], f["raw_away"])
+            add_source(e, "thesportsdb", f["date"], f["kickoff_utc"])
+            e["ts_league"] = f.get("league")
+        sources["thesportsdb"] = {"ok": True, "fixtures": len(tss)}
+    except Exception as exc:  # noqa: BLE001
+        sources["thesportsdb"] = {"ok": False, "fixtures": 0, "error": str(exc)[:160]}
+        log("[fixtures] thesportsdb failed:", exc)
+
+    out = []
+    for e in merged.values():
+        kick = e["kickoff_utc"]
+        if kick:
+            dt = datetime.strptime(kick, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+            if dt < now - timedelta(hours=2, minutes=45) or dt > horizon:
+                continue
+            eat = dt.astimezone(EAT)
+            e["kickoff_eat"] = eat.strftime("%Y-%m-%d %H:%M")
+            e["date_eat"] = eat.strftime("%Y-%m-%d")
+        else:
+            if not e["date"] or e["date"] < today_eat.strftime("%Y-%m-%d") or e["date"] > horizon.astimezone(EAT).strftime("%Y-%m-%d"):
+                continue
+            e["kickoff_eat"] = None
+            e["date_eat"] = e["date"]
+            e["time_tbc"] = True
+        # verification: count independent sources that agree with the primary date (+-1 day)
+        srcs = e["sources"]
+        primary = None
+        for name, val in srcs.items():
+            primary = (val or "")[:10]
+            break
+        agree = []
+        for name, val in srcs.items():
+            d2 = (val or "")[:10]
+            if primary and d2:
+                try:
+                    diff = abs((date.fromisoformat(d2) - date.fromisoformat(primary)).days)
+                except ValueError:
+                    diff = 9
+                if diff <= 1:
+                    agree.append(name)
+        e["sources"] = agree
+        e["verified"] = len(agree) >= 2
+        e["date"] = e["date_eat"]
+        out.append(e)
+    out.sort(key=lambda x: (x.get("kickoff_utc") or (x["date_eat"] + "T23:59:59Z"), x["comp"], x["raw_home"]))
+    log(f"[fixtures] {len(out)} upcoming fixtures, {sum(1 for x in out if x['verified'])} verified")
+    return out, sources
+
+
+# ---------------------------------------------------------- ledger ----------
+def settle_ledger(live: list[dict], results_index: dict, now: datetime) -> list[dict]:
+    pending = 0
+    for e in live:
+        if e.get("status") != "pending":
+            continue
+        cands = results_index.get((e["comp"], e["home"], e["away"]), [])
+        target = date.fromisoformat(e["date_eat"])
+        hit = None
+        for d, hg, ag, odd in cands:
+            if abs((date.fromisoformat(d) - target).days) <= 2:
+                hit = (hg, ag, odd)
+                break
+        if hit is None:
+            pending += 1
+            continue
+        hg, ag, _ = hit
+        e["score"] = [hg, ag]
+        e["settled_utc"] = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+        tk = e["top_pick"]["pick"]
+        sk = e["safest"]["pick"]
+        th = E.pick_hits(tk, hg, ag)
+        sh = E.pick_hits(sk, hg, ag)
+        y = 0 if hg > ag else (1 if hg == ag else 2)
+        p = e["p1x2"]
+        onehot = [1.0 if i == y else 0.0 for i in range(3)]
+        e["top_hit"] = bool(th)
+        e["safest_hit"] = None if sh is None else bool(sh)
+        e["brier"] = rnd(sum((p[i] - onehot[i]) ** 2 for i in range(3)))
+        e["logloss"] = rnd(-math.log(max(p[y], 1e-9)))
+        e["status"] = "settled"
+    return live
+
+
+def live_record(live: list[dict]) -> dict:
+    settled = [e for e in live if e.get("status") == "settled"]
+    n = len(settled)
+    if n == 0:
+        return {"settled": 0, "hits": 0, "misses": 0, "hit_rate": None, "brier": None, "logloss": None,
+                "safest_settled": 0, "safest_hits": 0, "safest_hit_rate": None, "pending": sum(1 for e in live if e.get("status") == "pending")}
+    hits = sum(1 for e in settled if e.get("top_hit"))
+    safest = [e for e in settled if e.get("safest_hit") is not None]
+    return {
+        "settled": n, "hits": hits, "misses": n - hits, "hit_rate": rnd(hits / n),
+        "brier": rnd(sum(e["brier"] for e in settled) / n),
+        "logloss": rnd(sum(e["logloss"] for e in settled) / n),
+        "safest_settled": len(safest), "safest_hits": sum(1 for e in safest if e["safest_hit"]),
+        "safest_hit_rate": rnd(sum(1 for e in safest if e["safest_hit"]) / len(safest)) if safest else None,
+        "pending": sum(1 for e in live if e.get("status") == "pending"),
+    }
+
+
+# ------------------------------------------------------------ news ----------
+def pick_label(pick: str, lang: str) -> str:
+    en = {"1": "Home win", "X": "Draw", "2": "Away win", "H": "Home (draw no bet)", "A": "Away (draw no bet)",
+          "1X": "Home or draw (1X)", "X2": "Draw or away (X2)", "12": "Home or away (12)",
+          "O1.5": "Over 1.5 goals", "U1.5": "Under 1.5 goals", "O2.5": "Over 2.5 goals", "U2.5": "Under 2.5 goals",
+          "O3.5": "Over 3.5 goals", "U3.5": "Under 3.5 goals", "BTTS": "Both teams to score", "NOBTTS": "Not both teams to score"}
+    fr = {"1": "Victoire domicile", "X": "Match nul", "2": "Victoire extérieur", "H": "Domicile (remboursé si nul)",
+          "A": "Extérieur (remboursé si nul)", "1X": "Domicile ou nul (1X)", "X2": "Nul ou extérieur (X2)",
+          "12": "Domicile ou extérieur (12)", "O1.5": "Plus de 1,5 but", "U1.5": "Moins de 1,5 but",
+          "O2.5": "Plus de 2,5 buts", "U2.5": "Moins de 2,5 buts", "O3.5": "Plus de 3,5 buts", "U3.5": "Moins de 3,5 buts",
+          "BTTS": "Les deux équipes marquent", "NOBTTS": "Les deux équipes ne marquent pas"}
+    if pick in en:
+        return (en if lang == "en" else fr)[pick]
+    if "-" in pick:
+        return f"Score exact {pick}" if lang == "fr" else f"Correct score {pick}"
+    return pick
+
+
+def pct(x: float) -> str:
+    return f"{x * 100:.1f}%"
+
+
+def build_news(predictions: list[dict], perf: dict, meta: dict, gate: dict) -> list[dict]:
+    rated = [f for f in predictions if f.get("rated")]
+    news = []
+    if not rated:
+        return news
+
+    def add(kind, date_eat, comp, en, fr):
+        news.append({"id": f"n{len(news)+1}", "kind": kind, "date": date_eat, "comp": comp, "en": en, "fr": fr})
+
+    dates = sorted({f["date_eat"] for f in rated})
+    today_eat = meta["today_eat"]
+    slate_date = today_eat if today_eat in dates else (dates[0] if dates else today_eat)
+    slate = [f for f in rated if f["date_eat"] == slate_date]
+    comps_n = len({f["comp"] for f in slate})
+    with_odds = sum(1 for f in slate if f.get("books"))
+    label_en = "Today" if slate_date == today_eat else f"Next slate ({slate_date})"
+    label_fr = "Aujourd'hui" if slate_date == today_eat else f"Prochain programme ({slate_date})"
+    add("slate", slate_date, None,
+        f"{label_en}: {len(slate)} rated fixtures in {comps_n} competitions. {with_odds} carry bookmaker odds.",
+        f"{label_fr} : {len(slate)} matchs notés dans {comps_n} compétitions. {with_odds} avec cotes bookmakers.")
+
+    safest_sorted = sorted(slate, key=lambda f: -f["safest"]["p"])
+    for f in safest_sorted[:2]:
+        s = f["safest"]
+        en = f"Safest pick: {f['home']} vs {f['away']} ({f['league_en']}) — {pick_label(s['pick'], 'en')} at {pct(s['p'])} confidence."
+        fr = f"Pari le plus sûr : {f['home']} vs {f['away']} ({f['league_fr']}) — {pick_label(s['pick'], 'fr')} à {pct(s['p'])} de confiance."
+        add("safest", f["date_eat"], f["comp"], en, fr)
+
+    vals = []
+    for f in slate:
+        for v in f.get("value", []):
+            vals.append((v["ev"], f, v))
+    vals.sort(key=lambda x: -x[0])
+    for ev, f, v in vals[:2]:
+        mkt_p = v["p"]
+        fair = 1.0 / max(mkt_p, 1e-6)
+        market_p = min(1.0, 1.0 / v["odds"])
+        en = (f"Value edge: {pick_label(v['pick'], 'en')} in {f['home']} vs {f['away']} at {v['odds']:.2f} "
+              f"({v['book']}). Model {pct(mkt_p)} vs market {pct(market_p)} (fair {fair:.2f}), EV {pct(v['ev'])}.")
+        fr = (f"Valeur détectée : {pick_label(v['pick'], 'fr')} sur {f['home']} vs {f['away']} à {v['odds']:.2f} "
+              f"({v['book']}). Modèle {pct(mkt_p)} contre marché {pct(market_p)} (juste {fair:.2f}), EV {pct(v['ev'])}.")
+        add("value", f["date_eat"], f["comp"], en, fr)
+
+    bankers = sorted(slate, key=lambda f: -f["top_pick"]["p"])
+    if bankers:
+        f = bankers[0]
+        tp = f["top_pick"]
+        en = f"Banker watch: {pick_label(tp['pick'], 'en')} for {f['home']} vs {f['away']} at {pct(tp['p'])}. xG {f['xg']['home']:.2f} – {f['xg']['away']:.2f}."
+        fr = f"Favori solide : {pick_label(tp['pick'], 'fr')} pour {f['home']} vs {f['away']} à {pct(tp['p'])}. xG {f['xg']['home']:.2f} – {f['xg']['away']:.2f}."
+        add("banker", f["date_eat"], f["comp"], en, fr)
+
+    # model vs market disagreements (upset watch) and draw watch
+    disagree = []
+    for f in slate:
+        avg = next((b for b in f.get("books", []) if b["key"] == "avg"), None)
+        if not avg:
+            continue
+        p = f["probs"]["1x2"]
+        mkt = avg["implied"]
+        fav_m = max(range(3), key=lambda i: mkt[i])
+        fav_p = max(range(3), key=lambda i: p[i])
+        if fav_m != fav_p:
+            disagree.append((p[fav_p] - mkt[fav_p], f, fav_p))
+    disagree.sort(key=lambda x: -x[0])
+    if disagree:
+        diff, f, i = disagree[0]
+        team = f["home"] if i == 0 else (f["away"] if i == 2 else "Draw")
+        avg = next((b for b in f.get("books", []) if b["key"] == "avg"), None)
+        mkt_p = avg["implied"][i] if avg else 0.0
+        en = (f"Upset watch: OMEGA disagrees with the market on {f['home']} vs {f['away']} — {pick_label(['1','X','2'][i], 'en')} "
+              f"({team}) at {pct(f['probs']['1x2'][i])} vs market {pct(mkt_p)}.")
+        fr = (f"Alerte surprise : OMEGA diverge du marché sur {f['home']} vs {f['away']} — {pick_label(['1','X','2'][i], 'fr')} "
+              f"({team}) à {pct(f['probs']['1x2'][i])} contre {pct(mkt_p)} pour le marché.")
+        # avoid duplicate of banker
+        if f is not bankers[0]:
+            add("upset", f["date_eat"], f["comp"], en, fr)
+    draw_top = max(slate, key=lambda f: f["probs"]["1x2"][1])
+    if draw_top["probs"]["1x2"][1] >= 0.27:
+        en = f"Draw watch: {draw_top['home']} vs {draw_top['away']} has the highest draw probability on the slate ({pct(draw_top['probs']['1x2'][1])})."
+        fr = f"Nul en vue : {draw_top['home']} vs {draw_top['away']} affiche la plus forte probabilité de nul du programme ({pct(draw_top['probs']['1x2'][1])})."
+        add("draw", draw_top["date_eat"], draw_top["comp"], en, fr)
+
+    cov = meta["counts"]
+    add("verified", slate_date, None,
+        f"Fixture checks: {cov['fixtures_verified']} of {cov['fixtures_total']} upcoming fixtures are confirmed by two or more independent sources.",
+        f"Contrôle des matchs : {cov['fixtures_verified']} des {cov['fixtures_total']} matchs à venir sont confirmés par au moins deux sources indépendantes.")
+    ll = perf["omega"]["logloss"]; bll = perf["league_baseline"]["logloss"]
+    en = (f"Engine audit: {cov['historical_matches']:,} real historical matches, {cov['walkforward_matches']:,} walk-forward forecasts, "
+          f"log loss {ll:.4f} vs league baseline {bll:.4f}.")
+    fr = (f"Audit du moteur : {cov['historical_matches']:,} matchs historiques réels, {cov['walkforward_matches']:,} prévisions en marche avant, "
+          f"log loss {ll:.4f} contre {bll:.4f} pour la référence des ligues.")
+    add("engine", slate_date, None, en, fr)
+    lr = perf.get("live_record") or {}
+    if lr.get("settled", 0) > 0:
+        en = f"Live ledger: {lr['hits']} of {lr['settled']} settled top picks landed ({pct(lr['hit_rate'])}). {lr.get('pending', 0)} forecasts pending."
+        fr = f"Registre en direct : {lr['hits']} picks principaux gagnés sur {lr['settled']} réglés ({pct(lr['hit_rate'])}). {lr.get('pending', 0)} prévisions en attente."
+        add("ledger", slate_date, None, en, fr)
+    else:
+        add("ledger", slate_date, None,
+            f"Live ledger opened with {lr.get('pending', 0)} pending forecasts. Settlement is automatic when results arrive.",
+            f"Registre en direct ouvert avec {lr.get('pending', 0)} prévisions en attente. Le règlement est automatique dès l'arrivée des résultats.")
+    return news[:10]
+
+
+# ---------------------------------------------------------- main ------------
+def main() -> int:
+    t0 = time.time()
+    now = datetime.now(UTC)
+    today_eat = now.astimezone(EAT)
+    log(f"[omega] run at {now.strftime('%Y-%m-%dT%H:%M:%SZ')} (EAT {today_eat.strftime('%Y-%m-%d %H:%M')})")
+
+    # 1) data
+    matches, comps, hist_status = F.fetch_history()
+    by_comp = defaultdict(list)
+    for m in matches:
+        by_comp[m["comp"]].append(m)
+
+    # 2) fixtures
+    fixtures, fix_status = collect_fixtures(matches, now)
+
+    # 3) walk-forward audit
+    engines, starts = {}, {}
+    for c, rows in by_comp.items():
+        if len(rows) < 120 or c not in comps:
+            continue
+        grp = comps[c]["group"]
+        st = E.day_ord(C.BACKTEST_START_MAIN if grp == "main" else C.BACKTEST_START_EXTRA)
+        if st > today_eat.date().toordinal() - 200:
+            st = today_eat.date().toordinal() - 200
+        engines[c] = E.CompEngine(c, rows)
+        starts[c] = st
+    log(f"[omega] engines: {len(engines)} competitions")
+    records, weights, calib, buffer = E.run_walkforward(engines, starts, log)
+    t_wf = time.time()
+    log(f"[walkforward] done in {time.time() - t0:.1f}s, {len(records)} out-of-sample forecasts")
+    agg = E.aggregate(records, comps)
+
+    # 4) live forecasts
+    today_ord = today_eat.date().toordinal()
+    fixtures_payload = []
+    for fx in fixtures:
+        c = fx["comp"]
+        meta_c = comps.get(c) or {"name_en": fx.get("ts_league") or c, "name_fr": fx.get("ts_league") or c,
+                                  "country_en": "Other", "country_fr": "Autres"}
+        payload = E.fixture_payload(fx, engines.get(c), meta_c, weights, calib, today_ord)
+        if not payload.get("rated"):
+            payload["league_en"] = payload["league_en"] or meta_c.get("name_en")
+        fixtures_payload.append(payload)
+    rated = [f for f in fixtures_payload if f.get("rated")]
+    log(f"[predictions] {len(rated)} rated fixtures of {len(fixtures_payload)} upcoming")
+
+    # 5) ledger
+    ledger_path = C.DATA_DIR / "ledger.json"
+    ledger = read_json(ledger_path, {"live": []}) or {"live": []}
+    live = ledger.get("live", [])
+    results_index = defaultdict(list)
+    for m in matches:
+        results_index[(m["comp"], m["home"], m["away"])].append((m["date"], m["hg"], m["ag"], m.get("odd_h")))
+    for c in results_index:
+        results_index[c].sort(key=lambda x: x[0], reverse=True)
+    live = settle_ledger(live, results_index, now)
+    existing = {e["id"] for e in live}
+    for f in rated:
+        if f["id"] in existing:
+            continue
+        avg = next((b for b in f.get("books", []) if b["key"] == "avg"), None)
+        live.append({
+            "id": f["id"], "added_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "date_eat": f["date_eat"],
+            "kickoff_eat": f["kickoff_eat"], "comp": f["comp"], "league_en": f["league_en"], "league_fr": f["league_fr"],
+            "home": f["home"], "away": f["away"],
+            "top_pick": f["top_pick"], "safest": f["safest"], "p1x2": f["probs"]["1x2"],
+            "odds_avg": avg["odds"] if avg else None, "status": "pending",
+        })
+    pending = [e for e in live if e.get("status") == "pending"]
+    settled = sorted([e for e in live if e.get("status") == "settled"], key=lambda e: e.get("settled_utc") or "", reverse=True)
+    live = pending + settled[:600]
+    lr = live_record(live)
+    # walk-forward ledger (latest 320 settled forecasts)
+    wf_ledger = []
+    for r in records[-320:]:
+        picks = E.pick_set(np.array(r["p"]), r["cs"])
+        hit = E.pick_hits(picks["1x2"][0], r["hg"], r["ag"])
+        sh = E.pick_hits(picks["safest"][1], r["hg"], r["ag"])
+        y = 0 if r["hg"] > r["ag"] else (1 if r["hg"] == r["ag"] else 2)
+        wf_ledger.append({
+            "d": r["d"], "c": r["c"], "h": r["h"], "a": r["a"], "score": f"{r['hg']}-{r['ag']}",
+            "p1x2": [round(x, 3) for x in r["p"][:3]], "pick": picks["1x2"][0], "p_pick": round(picks["1x2"][1], 4),
+            "hit": bool(hit), "safest": picks["safest"][1], "p_safest": round(picks["safest"][2], 4),
+            "safest_market": picks["safest"][0], "safest_hit": None if sh is None else bool(sh),
+            "brier": rnd(sum(((r["p"][i] - (1.0 if i == y else 0.0)) ** 2) for i in range(3))),
+            "logloss": rnd(-math.log(max(r["p"][y], 1e-9))),
+        })
+    wf_ledger.reverse()
+    write_json(ledger_path, {"generated_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "live": live, "walkforward": wf_ledger})
+
+    # 6) performance
+    n = max(agg["n"], 1)
+    MODEL_LABELS = {"poisson": "Poisson", "dixon_coles": "Dixon-Coles", "bivariate_poisson": "Bivariate Poisson",
+                    "elo": "Elo", "trueskill": "TrueSkill Gaussian", "form": "Form + xG proxy"}
+    omega = {"brier": rnd(agg["brier"]), "logloss": rnd(agg["logloss"]), "hit_rate": rnd(agg["hit1x2"] / n),
+             "matches": agg["n"], "ece": rnd(agg["ece_1x2"])}
+    league_baseline = {"brier": rnd(agg["base_brier"]), "logloss": rnd(agg["base_ll"]),
+                       "hit_rate": rnd(agg["base_hit"] / n)}
+    prev12 = {"brier": rnd(agg["prev12_brier"]), "logloss": rnd(agg["prev12_ll"])}
+    markets = []
+    for k in E.MARKET_ORDER:
+        h, tot = agg["markets"][k]
+        markets.append({"key": k, "hits": h, "picks": tot, "hit_rate": rnd(h / tot) if tot else None})
+    leagues = []
+    for c, v in agg["league"].items():
+        m = comps.get(c, {"name_en": c, "name_fr": c, "country_en": "", "country_fr": ""})
+        leagues.append({"key": c, "name_en": m["name_en"], "name_fr": m["name_fr"], "country_en": m["country_en"],
+                        "country_fr": m["country_fr"], "n": v[0], "hit_rate": rnd(v[1] / v[0]),
+                        "brier": rnd(v[2] / v[0]), "logloss": rnd(v[3] / v[0]),
+                        "safest_hit_rate": rnd(v[4] / v[5]) if v[5] else None})
+    leagues.sort(key=lambda x: x["name_en"])
+    seasons = [{"season": k, "n": v[0], "hit_rate": rnd(v[1] / v[0]), "brier": rnd(v[2] / v[0]), "logloss": rnd(v[3] / v[0])}
+               for k, v in sorted(agg["season"].items())]
+    monthly = [{"month": k, "n": v[0], "hit_rate": rnd(v[1] / v[0]), "brier": rnd(v[2] / v[0]), "logloss": rnd(v[3] / v[0]),
+                "safest_hit_rate": rnd(v[4] / v[0])} for k, v in sorted(agg["month"].items())][-12:]
+    bands = [{"band": k, "n": v[1], "hits": v[0], "hit_rate": rnd(v[0] / v[1]), "avg_pred": rnd(v[2] / v[1])}
+             for k, v in sorted(agg["bands"].items()) if v[1] > 0]
+    bands_safest = [{"band": k, "n": v[1], "hits": v[0], "hit_rate": rnd(v[0] / v[1]), "avg_pred": rnd(v[2] / v[1])}
+                    for k, v in sorted(agg["bands_safest"].items()) if v[1] > 0]
+    thresholds = [{"threshold": k, "n": v[1], "hits": v[0], "hit_rate": rnd(v[0] / v[1]) if v[1] else None}
+                  for k, v in agg["thresholds"].items()]
+    v = agg["value"]
+    value = {"picks": v["n"], "wins": v["wins"], "staked": rnd(v["staked"], 2), "profit": rnd(v["profit"], 2),
+             "roi": rnd(v["profit"] / v["staked"]) if v["staked"] else None, "avg_ev": rnd(v["ev_sum"] / v["n"]) if v["n"] else None,
+             "by_market": {k: {"picks": a, "wins": b, "profit": rnd(c, 2)} for k, (a, b, c) in v["by_market"].items()},
+             "min_ev": C.VALUE_MIN_EV, "recent": v["picks"][-40:]}
+    # bookmaker margins (current season, real historical odds)
+    season_start = (today_eat.year if today_eat.month >= 7 else today_eat.year - 1)
+    cut = f"{season_start}-07-01"
+    margins = {}
+    for key, cols in (("b365", ("b365_h", "b365_d", "b365_a")), ("avg", ("odd_h", "odd_d", "odd_a")), ("max", ("max_h", "max_d", "max_a"))):
+        ov = []
+        for m in matches:
+            if m["date"] < cut:
+                continue
+            a, b, c = (m.get(cols[0]), m.get(cols[1]), m.get(cols[2]))
+            if a and b and c:
+                ov.append(1 / a + 1 / b + 1 / c - 1.0)
+        if ov:
+            margins[key] = {"name": E.BOOK_NAMES[key], "matches": len(ov), "avg_overround": rnd(sum(ov) / len(ov))}
+    # models
+    mw = {k: rnd(x) for k, x in zip(MODEL_NAMES, weights)}
+    models = [{"key": k, "name": MODEL_LABELS[k], "logloss": rnd(agg["model_ll"][i]), "brier": rnd(agg["model_brier"][i]),
+               "weight": mw[k]} for i, k in enumerate(MODEL_NAMES)]
+    for m in models:
+        m["weight"] = round(m["weight"], 4)
+
+    counts = {
+        "historical_matches": len(matches), "competitions_total": len(comps),
+        "competitions_history": len(engines), "walkforward_matches": agg["n"],
+        "fixtures_total": len(fixtures_payload), "fixtures_rated": len(rated),
+        "fixtures_with_odds": sum(1 for f in fixtures_payload if f.get("books")),
+        "fixtures_verified": sum(1 for f in fixtures_payload if f.get("verified")),
+        "fixtures_with_ou25": sum(1 for f in fixtures_payload if f.get("ou25_odds")),
+        "pending_live": lr["pending"],
+    }
+
+    # 7) production-validation gate
+    checks = []
+    def check(key, ok, value, target):
+        checks.append({"key": key, "ok": bool(ok), "value": value, "target": target})
+    check("sample", agg["n"] >= 3000, agg["n"], ">= 3000")
+    check("logloss_vs_league", agg["logloss"] < agg["base_ll"], rnd(agg["logloss"]), f"< league baseline {rnd(agg['base_ll'])}")
+    check("logloss_vs_prev12", agg["logloss"] <= agg["prev12_ll"], rnd(agg["logloss"]), f"<= 12-view {rnd(agg['prev12_ll'])}")
+    check("brier_vs_league", agg["brier"] < agg["base_brier"], rnd(agg["brier"]), f"< league baseline {rnd(agg['base_brier'])}")
+    check("calibration_ece", agg["ece_1x2"] <= 0.035, rnd(agg["ece_1x2"]), "<= 0.035")
+    band_bad = [b for b in bands if b["n"] >= 100 and abs(b["hit_rate"] - b["avg_pred"]) > 0.08]
+    check("calibration_bands", len(band_bad) == 0, len(band_bad), "0 bands with n>=100 off by > 0.08")
+    check("active_models", sum(1 for w in mw.values() if w >= 0.05) >= 4, sum(1 for w in mw.values() if w >= 0.05), ">= 4 models with weight >= 5%")
+    check("fixture_sources", sum(1 for s in fix_status.values() if s.get("ok")) >= 2, sum(1 for s in fix_status.values() if s.get("ok")), ">= 2 live sources")
+    check("fixture_verification", counts["fixtures_total"] > 0 and counts["fixtures_verified"] / counts["fixtures_total"] >= 0.5,
+          counts["fixtures_verified"], ">= 50% verified by 2+ sources")
+    gate_ok = all(c["ok"] for c in checks)
+    gate = {"ok": gate_ok, "checks": checks}
+
+    perf = {
+        "generated_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "today_eat": today_eat.strftime("%Y-%m-%d"),
+        "omega": omega, "league_baseline": league_baseline, "prev12": prev12,
+        "models": models, "markets": markets, "leagues": leagues, "seasons": seasons, "monthly": monthly,
+        "bands": bands, "bands_safest": bands_safest, "thresholds": thresholds, "value": value,
+        "bookmaker_margins": margins, "live_record": lr, "gate": gate,
+        "calibration": calib, "weights": mw,
+        "window": {"start_main": C.BACKTEST_START_MAIN, "start_extra": C.BACKTEST_START_EXTRA,
+                   "end": max((r["d"] for r in records), default=None)},
+        "counts": counts,
+        "safest_min_conf": C.SAFEST_MIN_CONF,
+    }
+    # season (current) record from walk-forward
+    cur_season = f"{season_start}-07-01"
+    cur_records = [r for r in records if r["d"] >= cur_season]
+    cur_agg = E.aggregate(cur_records, comps)
+    cn = max(cur_agg["n"], 1)
+    perf["season_record"] = {"season": f"{season_start}/{str(season_start + 1)[-2:]}", "matches": cur_agg["n"],
+                             "hit_rate": rnd(cur_agg["hit1x2"] / cn) if cur_agg["n"] else None,
+                             "brier": rnd(cur_agg["brier"]) if cur_agg["n"] else None,
+                             "logloss": rnd(cur_agg["logloss"]) if cur_agg["n"] else None,
+                             "safest_hit_rate": rnd(cur_agg["markets"]["safest"][0] / cur_agg["markets"]["safest"][1])
+                             if cur_agg["markets"]["safest"][1] else None,
+                             "baseline_logloss": rnd(cur_agg["base_ll"]) if cur_agg["n"] else None}
+
+    # 8) write files
+    meta = {
+        "schema": 1, "generated_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "generated_at_eat": today_eat.strftime("%Y-%m-%d %H:%M"),
+        "today_eat": today_eat.strftime("%Y-%m-%d"), "refresh_minutes": 30,
+        "site": C.SITE_URL, "repo": C.REPO,
+        "counts": counts, "sources": {"history": hist_status, "fixtures": fix_status},
+        "weights": mw, "calibration": calib, "gate_ok": gate_ok, "gate": gate,
+        "current_season": perf["season_record"]["season"],
+    }
+    sizes = {}
+    sizes["meta"] = write_json(C.DATA_DIR / "meta.json", meta)
+    sizes["predictions"] = write_json(C.DATA_DIR / "predictions.json", {
+        "generated_at": meta["generated_at"], "today_eat": meta["today_eat"],
+        "dates": sorted({f["date_eat"] for f in fixtures_payload}),
+        "fixtures": fixtures_payload,
+    })
+    sizes["performance"] = write_json(C.DATA_DIR / "performance.json", perf)
+    news = build_news(fixtures_payload, perf, meta, gate)
+    sizes["news"] = write_json(C.DATA_DIR / "news.json", {"generated_at": meta["generated_at"], "items": news})
+    health = {
+        "status": "ok", "last_run_utc": meta["generated_at"], "duration_s": round(time.time() - t0, 1),
+        "history": hist_status, "fixtures": fix_status, "counts": counts, "gate_ok": gate_ok,
+    }
+    sizes["health"] = write_json(C.DATA_DIR / "health.json", health)
+    log(f"[omega] wrote {sizes}")
+    log(f"[omega] ensemble logloss={omega['logloss']} brier={omega['brier']} hit={omega['hit_rate']} "
+        f"prev12={prev12['logloss']} baseline={league_baseline['logloss']} ece={omega['ece']} gate={'PASS' if gate_ok else 'FAIL'}")
+    log(f"[omega] weights={mw}")
+    log(f"[omega] total {time.time() - t0:.1f}s (walk-forward {t_wf - t0:.1f}s)")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except Exception:  # noqa: BLE001
+        traceback.print_exc()
+        try:
+            C.DATA_DIR.mkdir(parents=True, exist_ok=True)
+            prev = read_json(C.DATA_DIR / "health.json", {}) or {}
+            prev.update({"status": "failed", "last_error_utc": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")})
+            write_json(C.DATA_DIR / "health.json", prev)
+        except Exception:  # noqa: BLE001
+            pass
+        sys.exit(1)

@@ -1,0 +1,305 @@
+/* OMEGA — Prediction Center page renderer */
+(function () {
+  const O = window.OMEGA;
+  const I = window.OMEGA_I18N;
+  const t = I.t;
+  const $ = O.$, $$ = O.$$, esc = O.esc;
+
+  const WINDOWS = { "3": 3, "6": 6, "12": 12, "24": 24, "72": 72, "168": 168 };
+  const st = {
+    date: null,
+    comp: "all",
+    win: "all",
+    safest: false,
+    live: false,
+    open: new Set(),
+    openOdds: new Set(),
+    focus: null,
+    shellBuilt: false,
+  };
+
+  function pred() { return O.state.predictions; }
+  function dates() { return ((pred() && pred().dates) || []).slice().sort(); }
+  function defaultDate() {
+    const ds = dates();
+    const today = O.todayEAT();
+    if (ds.includes(today)) return today;
+    return ds.find((d) => d >= today) || ds[ds.length - 1] || today;
+  }
+  function liveState(f) {
+    if (!f.kickoff_utc) return { live: false, soon: false };
+    const mins = (new Date(f.kickoff_utc).getTime() - Date.now()) / 60000;
+    return { live: mins <= 0 && mins >= -115, soon: mins > 0 && mins <= 60, mins: mins };
+  }
+  function filtered() {
+    const p = pred();
+    if (!p) return [];
+    let list = p.fixtures.filter((f) => f.date_eat === st.date);
+    if (st.comp !== "all") list = list.filter((f) => f.comp === st.comp);
+    if (st.win !== "all") {
+      const hrs = WINDOWS[st.win];
+      const now = Date.now();
+      list = list.filter((f) => f.kickoff_utc && new Date(f.kickoff_utc).getTime() - now <= hrs * 36e5);
+    }
+    return list.slice().sort((a, b) => String(a.kickoff_utc || a.date_eat + "T23:59").localeCompare(String(b.kickoff_utc || b.date_eat + "T23:59")));
+  }
+
+  // --------------------------------------------------------- card parts
+  function probRow(label, p, cls) {
+    return '<div class="prob-row"><span class="lab">' + esc(label) + "</span>" + O.pbar(p, cls || "") + '<span class="val">' + O.pct(p) + "</span></div>";
+  }
+  function mktRow(name, pick, p, cls) {
+    return '<div class="mkt-row"><span class="m-name">' + esc(name) + '</span><span class="m-pick">' + esc(pick) + "</span>" + O.pbar(p, cls || "") + '<span class="m-p">' + O.pct(p) + "</span></div>";
+  }
+  function catBlock(title, rows) {
+    return '<details class="acc sub"><summary><span class="chev" aria-hidden="true">›</span> ' + esc(title) + '</summary><div class="acc-body">' + rows + "</div></details>";
+  }
+
+  function marketsDrawer(f) {
+    const p = f.probs, k = f.picks;
+    const result = [
+      mktRow(t("pick_1"), O.pickLabel("1"), p["1x2"][0], "cyan"), mktRow(t("pick_X"), O.pickLabel("X"), p["1x2"][1], "violet"), mktRow(t("pick_2"), O.pickLabel("2"), p["1x2"][2], "magenta"),
+      mktRow(t("mkt_dc") + " · 1X", O.pickLabel("1X"), p.dc["1X"], "cyan"), mktRow(t("mkt_dc") + " · X2", O.pickLabel("X2"), p.dc["X2"], "magenta"), mktRow(t("mkt_dc") + " · 12", O.pickLabel("12"), p.dc["12"], ""),
+      mktRow(t("mkt_dnb") + " · H", O.pickLabel("H"), p.dnb[0], "cyan"), mktRow(t("mkt_dnb") + " · A", O.pickLabel("A"), p.dnb[1], "magenta"),
+    ].join("");
+    const goals = [
+      mktRow(t("mkt_ou15"), O.pickLabel(k.ou15[0]) + " (" + O.pct(k.ou15[1]) + ")", k.ou15[1], ""),
+      mktRow(t("mkt_ou25"), O.pickLabel(k.ou25[0]) + " (" + O.pct(k.ou25[1]) + ")", k.ou25[1], ""),
+      mktRow(t("mkt_ou35"), O.pickLabel(k.ou35[0]) + " (" + O.pct(k.ou35[1]) + ")", k.ou35[1], ""),
+      mktRow(t("mkt_btts"), O.pickLabel(k.btts[0]) + " (" + O.pct(k.btts[1]) + ")", k.btts[1], ""),
+    ].join("");
+    const score = f.top_scores.map((s) => mktRow(t("mkt_cs") + " " + s[0], (s[0] === k.cs[0] ? "★ " : "") + s[0], s[1], "orange")).join("");
+    const sp = f.specials || {};
+    const specials = [
+      mktRow(esc(f.home) + " " + t("goals_for") + " 0.5", "O0.5", sp.h_o05 || 0, "cyan"),
+      mktRow(esc(f.home) + " " + t("goals_for") + " 0.5", "U0.5", 1 - (sp.h_o05 || 0), "violet"),
+      mktRow(esc(f.away) + " " + t("goals_for") + " 0.5", "O0.5", sp.a_o05 || 0, "magenta"),
+      mktRow(esc(f.away) + " " + t("goals_for") + " 0.5", "U0.5", 1 - (sp.a_o05 || 0), "violet"),
+      mktRow(esc(f.home) + " win to nil", "WIN", sp.h_wtn || 0, "cyan"),
+      mktRow(esc(f.away) + " win to nil", "WIN", sp.a_wtn || 0, "magenta"),
+      mktRow(t("cat_specials") + " · even", "EVEN", sp.even || 0, ""),
+      mktRow(t("cat_specials") + " · odd", "ODD", 1 - (sp.even || 0), ""),
+    ].join("");
+    return '<div class="fx-drawer' + (st.open.has(f.id) ? " open" : "") + '" id="mk-' + esc(f.id) + '">' +
+      catBlock(t("cat_result"), result) + catBlock(t("cat_goals"), goals) + catBlock(t("cat_score"), score) + catBlock(t("cat_specials"), specials) +
+      '<p class="tiny dim" style="margin:8px 0 0">' + esc(t("top_scores")) + ": " + f.top_scores.slice(0, 3).map((s) => s[0] + " " + O.pct(s[1])).join(" · ") + "</p></div>";
+  }
+
+  function oddsDrawer(f) {
+    if (!f.books || !f.books.length) return "";
+    const bookRows = f.books.map((b) => "<tr><td class=\"name\">" + esc(b.name) + '</td><td class="num">' + O.num(b.odds[0]) + '</td><td class="num">' + O.num(b.odds[1]) + '</td><td class="num">' + O.num(b.odds[2]) + '</td><td class="num">' + O.pct(b.implied[0]) + "</td><td class=\"num\">" + O.pct(b.implied[1]) + "</td><td class=\"num\">" + O.pct(b.implied[2]) + '</td><td class="num orange">' + O.pct(b.overround) + "</td></tr>").join("");
+    const ou = f.ou25_odds || {};
+    const ouRows = Object.keys(ou).map((key) => {
+      const b = ou[key];
+      const nm = key === "b365" ? "Bet365" : (key === "avg" ? t("col_book") + " · avg" : t("col_book") + " · max");
+      return "<tr><td class=\"name\">" + esc(nm) + '</td><td class="num">' + O.num(b.odds[0]) + " (" + O.pct(b.implied[0]) + ')</td><td class="num">' + O.num(b.odds[1]) + " (" + O.pct(b.implied[1]) + ')</td><td class="num orange">' + O.pct(b.overround) + "</td></tr>";
+    }).join("");
+    const vals = (f.value || []).map((v) => '<span class="chip"><b>' + esc(O.pickLabel(v.pick)) + "</b> @ " + O.num(v.odds) + " · " + esc(v.book) + " · " + esc(t("ev_label")) + " +" + O.pct(v.ev) + " · " + esc(t("col_prob")) + " " + O.pct(v.p) + " (" + esc(t("fair")) + " " + O.num(v.fair) + ")</span>").join("");
+    return '<div class="fx-drawer' + (st.openOdds.has(f.id) ? " open" : "") + '" id="od-' + esc(f.id) + '">' +
+      '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>' + esc(t("col_book")) + '</th><th class="num">1</th><th class="num">X</th><th class="num">2</th><th class="num">' + esc(t("col_implied")) + " 1</th><th class=\"num\">" + esc(t("col_implied")) + ' X</th><th class="num">' + esc(t("col_implied")) + ' 2</th><th class="num">' + esc(t("col_margin")) + "</th></tr></thead><tbody>" + bookRows + "</tbody></table></div>" +
+      (ouRows ? '<div class="tbl-wrap" style="margin-top:10px"><table class="tbl"><thead><tr><th>O/U 2.5</th><th class="num">' + esc(t("pick_O2_5")) + '</th><th class="num">' + esc(t("pick_U2_5")) + '</th><th class="num">' + esc(t("col_margin")) + "</th></tr></thead><tbody>" + ouRows + "</tbody></table></div>" : "") +
+      '<div class="value-strip">' + (vals || '<span class="chip">' + esc(t("no_value")) + "</span>") + "</div>" +
+      '<p class="tiny dim" style="margin:6px 0 0">' + esc(t("best_price")) + " · " + esc(t("ev_label")) + " = " + esc(t("col_prob")) + " × " + esc(t("col_odds")) + " − 1</p></div>";
+  }
+
+  function card(f) {
+    const ls = liveState(f);
+    const rated = f.rated;
+    const flags = [O.flag(f.country_en || "")];
+    const badges = [];
+    if (f.verified) badges.push('<span class="badge ok" title="' + esc(t("b_verification_note")) + '"><span class="dot"></span>' + esc(t("b_verified")) + "</span>");
+    else badges.push('<span class="badge warn"><span class="dot"></span>' + esc(t("b_single")) + "</span>");
+    if (f.books && f.books.length) badges.push('<span class="badge info"><span class="dot"></span>' + esc(t("b_odds")) + "</span>");
+    if (ls.live) badges.push('<span class="badge hot"><span class="dot"></span>' + esc(t("b_live")) + "</span>");
+    else if (ls.soon) badges.push('<span class="badge hot"><span class="dot"></span>' + esc(t("b_soon")) + "</span>");
+    if (f.time_tbc) badges.push('<span class="badge warn"><span class="dot"></span>' + esc(t("b_tbc")) + "</span>");
+    if (!rated) badges.push('<span class="badge bad"><span class="dot"></span>' + esc(t("b_unrated")) + "</span>");
+    const when = f.kickoff_eat ? O.fmtDateShort(f.date_eat) + " · " + f.kickoff_eat.slice(11) + " EAT" : O.fmtDateShort(f.date_eat) + " · " + t("tbc");
+    let body = "";
+    if (rated) {
+      const p = f.probs, s = f.safest, tp = f.top_pick;
+      const vals = (f.value || []).map((v) => '<span class="chip"><b>' + esc(O.pickLabel(v.pick)) + "</b> @ " + O.num(v.odds) + " · EV +" + O.pct(v.ev) + "</span>").join("");
+      body = '' +
+        probRow(O.pickLabel("1"), p["1x2"][0], "cyan") + probRow(O.pickLabel("X"), p["1x2"][1], "violet") + probRow(O.pickLabel("2"), p["1x2"][2], "magenta") +
+        '<div class="xg-line"><span>xG <b>' + O.num(f.xg.home) + " – " + O.num(f.xg.away) + '</b></span><span>Total <b>' + O.num(f.xg.total) + '</b></span><span>Elo Δ <b>' + (f.ratings.elo_diff > 0 ? "+" : "") + O.num(f.ratings.elo_diff, 0) + "</b></span><span>" + O.stars(f.stars) + "</span></div>" +
+        '<div class="chips">' + f.top_scores.slice(0, 3).map((x) => '<span class="chip">' + esc(x[0]) + " <b>" + O.pct(x[1]) + "</b></span>").join("") + "</div>" +
+        '<div class="picks-row">' +
+        '<div class="pick-box"><span class="pb-lab">' + esc(t("top_pick")) + '</span><span class="pb-pick">' + esc(O.pickLabel(tp.pick)) + '</span><div class="pb-meta">' + O.pct(tp.p) + " · " + esc(t("fair_odds")) + " " + O.num(tp.fair) + "</div></div>" +
+        '<div class="pick-box safest"><span class="pb-lab">' + esc(t("safest_pick")) + '</span><span class="pb-pick">' + esc(O.pickLabel(s.pick)) + '</span><div class="pb-meta">' + O.pct(s.p) + " · " + esc(t("fair_odds")) + " " + O.num(s.fair) + " · " + esc(t("mkt_" + s.market).split(" (")[0]) + "</div></div>" +
+        "</div>" +
+        '<div class="value-strip">' + vals + "</div>" +
+        '<div class="fx-actions">' +
+        '<button type="button" class="btn small ghost" data-act="markets" data-id="' + esc(f.id) + '" aria-expanded="' + (st.open.has(f.id) ? "true" : "false") + '" aria-controls="mk-' + esc(f.id) + '">' + esc(st.open.has(f.id) ? t("hide_markets") : t("all_markets")) + " ▾</button>" +
+        (f.books && f.books.length ? '<button type="button" class="btn small ghost" data-act="odds" data-id="' + esc(f.id) + '" aria-expanded="' + (st.openOdds.has(f.id) ? "true" : "false") + '" aria-controls="od-' + esc(f.id) + '">' + esc(st.openOdds.has(f.id) ? t("hide_odds") : t("odds_value")) + " ▾</button>" : "") +
+        "</div>" + marketsDrawer(f) + oddsDrawer(f);
+    } else {
+      body = '<p class="small muted">' + esc(t("unrated_note")) + "</p>";
+    }
+    return '<article class="card fx-card tilt" id="fx-' + esc(f.id) + '" aria-label="' + esc((f.home || f.raw_home) + " vs " + (f.away || f.raw_away)) + '">' +
+      '<div class="fx-top"><span class="fx-league">' + flags.join(" ") + " " + esc(O.lname(f, "league")) + '</span><span class="fx-time">' + esc(when) + "</span></div>" +
+      '<div class="fx-body">' +
+      '<div class="fx-teams"><div class="fx-team">' + esc(f.home || f.raw_home) + '</div><div class="fx-vs">VS</div><div class="fx-team away">' + esc(f.away || f.raw_away) + "</div></div>" +
+      '<div class="fx-badges">' + badges.join("") + "</div>" + body + "</div></article>";
+  }
+
+  // ------------------------------------------------------------- boards
+  function boardHTML(list) {
+    let html = "";
+    const rated = list.filter((f) => f.rated);
+    if (st.safest) {
+      const safe = rated.slice().sort((a, b) => b.safest.p - a.safest.p).slice(0, 8);
+      const vals = [];
+      rated.forEach((f) => (f.value || []).forEach((v) => vals.push({ f: f, v: v })));
+      vals.sort((a, b) => b.v.ev - a.v.ev);
+      html += '<div class="card panel-lime tilt"><div class="sec-head"><h3 class="sec-title" style="font-size:14px">' + esc(t("board_safest_title")) + '</h3><span class="badge ok"><span class="dot"></span>' + esc(t("safest_min_conf") ? "" : "") + "TOP " + safe.length + "</span></div>" +
+        '<p class="sec-sub" style="margin-bottom:8px">' + esc(t("board_safest_sub")) + "</p>" +
+        (safe.length ? '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>#</th><th>' + esc(t("col_match")) + '</th><th>' + esc(t("col_comp")) + '</th><th>' + esc(t("col_kickoff")) + '</th><th>' + esc(t("col_pick")) + '</th><th>' + esc(t("col_conf")) + "</th><th></th></tr></thead><tbody>" +
+          safe.map((f, i) => "<tr><td class=\"num\">" + (i + 1) + '</td><td class="name">' + esc(f.home) + " vs " + esc(f.away) + '</td><td>' + esc(O.lname(f, "league")) + '</td><td class="nowrap">' + esc(f.kickoff_eat ? f.kickoff_eat.slice(11) : "TBC") + '</td><td class="lime">' + esc(O.pickLabel(f.safest.pick)) + '</td><td class="nowrap">' + O.pct(f.safest.p) + " " + O.asciiBar(f.safest.p, 8) + '</td><td class="nowrap">' + O.stars(f.stars) + "</td></tr>").join("") + "</tbody></table></div>" : '<div class="empty">' + esc(t("empty_filtered")) + "</div>") +
+        (vals.length ? '<div class="tbl-wrap" style="margin-top:12px"><table class="tbl"><thead><tr><th>' + esc(t("col_match")) + '</th><th>' + esc(t("col_pick")) + '</th><th class="num">' + esc(t("col_odds")) + '</th><th class="num">' + esc(t("col_prob")) + '</th><th class="num">' + esc(t("col_edge")) + '</th></tr></thead><tbody>' +
+          vals.slice(0, 8).map((x) => '<tr><td class="name">' + esc(x.f.home) + " vs " + esc(x.f.away) + '</td><td class="lime">' + esc(O.pickLabel(x.v.pick)) + '</td><td class="num">' + O.num(x.v.odds) + '</td><td class="num">' + O.pct(x.v.p) + '</td><td class="num"><span class="chip"><b>+' + O.pct(x.v.ev) + "</b></span></td></tr>").join("") + "</tbody></table></div>" : "") +
+        "</div>";
+    }
+    if (st.live) {
+      const liveOnes = rated.filter((f) => { const ls = liveState(f); return ls.live || ls.soon; });
+      html += '<div class="card panel-hot tilt"><div class="sec-head"><h3 class="sec-title" style="font-size:14px">' + esc(t("board_live_title")) + '</h3><span class="badge hot"><span class="dot"></span>' + liveOnes.length + "</span></div>" +
+        '<p class="sec-sub" style="margin-bottom:8px">' + esc(t("board_live_sub")) + "</p>" +
+        (liveOnes.length ? '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>' + esc(t("col_match")) + '</th><th>' + esc(t("col_comp")) + '</th><th>' + esc(t("col_kickoff")) + '</th><th>' + esc(t("col_pick")) + '</th><th>' + esc(t("col_conf")) + '</th><th>' + esc(t("col_status_r")) + "</th></tr></thead><tbody>" +
+          liveOnes.map((f) => { const ls = liveState(f); return '<tr><td class="name">' + esc(f.home) + " vs " + esc(f.away) + '</td><td>' + esc(O.lname(f, "league")) + '</td><td class="nowrap">' + esc(f.kickoff_eat ? f.kickoff_eat.slice(11) : "TBC") + '</td><td class="lime">' + esc(O.pickLabel(f.safest.pick)) + '</td><td class="nowrap">' + O.pct(f.safest.p) + '</td><td><span class="badge ' + (ls.live ? "hot" : "warn") + '"><span class="dot"></span>' + esc(ls.live ? t("b_live") : t("b_soon")) + "</span></td></tr>"; }).join("") + "</tbody></table></div>" : '<div class="empty">' + esc(t("board_live_empty")) + "</div>") +
+        "</div>";
+    }
+    return html;
+  }
+
+  // -------------------------------------------------------------- shell
+  function compOptions() {
+    const p = pred();
+    const map = new Map();
+    (p.fixtures || []).forEach((f) => {
+      if (!map.has(f.comp)) map.set(f.comp, { key: f.comp, name_en: f.league_en, name_fr: f.league_fr, country_en: f.country_en, country_fr: f.country_fr });
+    });
+    return Array.from(map.values()).sort((a, b) => (O.lname(a) + "").localeCompare(O.lname(b) + ""));
+  }
+
+  function buildShell() {
+    const main = $("#main");
+    const ds = dates();
+    const comps = compOptions();
+    main.innerHTML = '' +
+      '<header class="page-head"><span class="kicker">▸ Ω ' + esc(t("brand_sub")) + '</span><h1 class="page-title grad-text pixel">' + esc(t("pred_title")) + '</h1><p class="page-sub">' + esc(t("pred_sub")) + "</p></header>" +
+      '<div class="cube-wrap" aria-hidden="true"><div class="cube"><div class="face f1">1\nX\n2</div><div class="face f2">∑\n∫\nΔ</div><div class="face f3">Ω\nπ\nλ</div><div class="face f4">√\n∞\nθ</div><div class="face f5">≠\n≈\n÷</div><div class="face f6">%\n±\n≥</div></div></div>' +
+      '<section class="card panel-cyan" aria-label="Filters">' +
+      '<div class="controls">' +
+      '<div class="ctl"><label for="f-date">' + esc(t("filter_date")) + ' (EAT)</label><div class="date-nav"><button type="button" class="icon-btn" id="d-prev" aria-label="' + esc(t("prev_day")) + '" title="' + esc(t("prev_day")) + '">◀</button><input type="date" id="f-date" value="' + esc(st.date) + '"><button type="button" class="icon-btn" id="d-next" aria-label="' + esc(t("next_day")) + '" title="' + esc(t("next_day")) + '">▶</button></div></div>' +
+      '<div class="ctl"><label for="f-comp">' + esc(t("filter_league")) + '</label><select id="f-comp"><option value="all">' + esc(t("all_leagues")) + "</option>" + comps.map((c) => '<option value="' + esc(c.key) + '"' + (st.comp === c.key ? " selected" : "") + ">" + O.flag(c.country_en) + " " + esc(O.lname(c)) + (O.getLang && c.country_en ? " · " + esc(O.lname(c, "country")) : "") + "</option>").join("") + "</select></div>" +
+      '<div class="ctl"><label for="f-win">' + esc(t("filter_time")) + '</label><select id="f-win">' +
+      '<option value="all">' + esc(t("all_times")) + "</option>" +
+      [["3", "next_3h"], ["6", "next_6h"], ["12", "next_12h"], ["24", "next_24h"], ["72", "next_3d"], ["168", "next_7d"]].map((w) => '<option value="' + w[0] + '"' + (st.win === w[0] ? " selected" : "") + ">" + esc(t(w[1])) + "</option>").join("") + "</select></div>" +
+      "</div>" +
+      '<div class="toggles">' +
+      '<label class="switch"><input type="checkbox" id="t-safest"' + (st.safest ? " checked" : "") + '><span class="track" aria-hidden="true"></span><span class="sw-lab">' + esc(t("toggle_safest")) + "</span></label>" +
+      '<label class="switch"><input type="checkbox" id="t-live"' + (st.live ? " checked" : "") + '><span class="track" aria-hidden="true"></span><span class="sw-lab">' + esc(t("toggle_live")) + "</span></label>" +
+      '<button type="button" class="icon-btn" id="f-reset">' + esc(t("reset_filters")) + "</button>" +
+      "</div></section>" +
+      '<div id="summary" class="summary-line" aria-live="polite"></div>' +
+      '<div id="board"></div>' +
+      '<div id="grid" class="fx-grid"></div>';
+
+    const dd = $("#f-date"); if (dd && ds.length) { dd.min = ds[0]; dd.max = ds[ds.length - 1]; }
+    const on = (id, ev, fn) => { const el = $("#" + id); if (el) el.addEventListener(ev, fn); };
+    on("f-date", "change", (e) => { if (e.target.value) { st.date = e.target.value; applyFilters(); } });
+    on("f-comp", "change", (e) => { st.comp = e.target.value; applyFilters(); });
+    on("f-win", "change", (e) => { st.win = e.target.value; applyFilters(); });
+    on("t-safest", "change", (e) => { st.safest = e.target.checked; applyFilters(); });
+    on("t-live", "change", (e) => { st.live = e.target.checked; applyFilters(); });
+    on("f-reset", "click", () => { st.comp = "all"; st.win = "all"; st.safest = false; st.live = false; st.date = defaultDate(); $("#f-comp").value = "all"; $("#f-win").value = "all"; $("#t-safest").checked = false; $("#t-live").checked = false; $("#f-date").value = st.date; applyFilters(); });
+    on("d-prev", "click", () => stepDate(-1));
+    on("d-next", "click", () => stepDate(1));
+    const grid = $("#grid");
+    grid.addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-act]");
+      if (!btn) return;
+      const id = btn.dataset.id;
+      const set = btn.dataset.act === "markets" ? st.open : st.openOdds;
+      const open = !set.has(id);
+      if (open) set.add(id); else set.delete(id);
+      btn.setAttribute("aria-expanded", open ? "true" : "false");
+      const panel = document.getElementById((btn.dataset.act === "markets" ? "mk-" : "od-") + id);
+      if (panel) panel.classList.toggle("open", open);
+      btn.textContent = btn.dataset.act === "markets" ? (open ? t("hide_markets") : t("all_markets")) + " ▾" : (open ? t("hide_odds") : t("odds_value")) + " ▾";
+    });
+    st.shellBuilt = true;
+  }
+
+  function stepDate(dir) {
+    const ds = dates();
+    if (!ds.length) return;
+    let i = ds.indexOf(st.date);
+    if (i < 0) { i = ds.findIndex((d) => d >= st.date); if (i < 0) i = ds.length - 1; }
+    let j = i + dir;
+    if (j < 0) j = 0; if (j >= ds.length) j = ds.length - 1;
+    if (ds[j] !== st.date) { st.date = ds[j]; const dd = $("#f-date"); if (dd) dd.value = st.date; applyFilters(); }
+  }
+
+  function applyFilters() {
+    const list = filtered();
+    const rated = list.filter((f) => f.rated);
+    const sum = $("#summary");
+    if (sum) {
+      const chips = [
+        '<span class="badge info"><span class="dot"></span>' + esc(O.fmtDateShort(st.date)) + " · EAT</span>",
+        '<span class="badge"><span class="dot"></span>' + esc(t("summary_fixtures", { n: list.length })) + "</span>",
+        '<span class="badge ok"><span class="dot"></span>' + esc(t("summary_rated", { n: rated.length })) + "</span>",
+        '<span class="badge hot"><span class="dot"></span>' + esc(t("summary_verified", { n: list.filter((f) => f.verified).length })) + "</span>",
+        '<span class="badge warn"><span class="dot"></span>' + esc(t("summary_odds", { n: list.filter((f) => f.books && f.books.length).length })) + "</span>",
+      ];
+      if (st.comp !== "all") { const c = compOptions().find((x) => x.key === st.comp); if (c) chips.push('<span class="badge info"><span class="dot"></span>' + esc(O.lname(c)) + "</span>"); }
+      if (st.win !== "all") chips.push('<span class="badge info"><span class="dot"></span>' + esc(t({ "3": "next_3h", "6": "next_6h", "12": "next_12h", "24": "next_24h", "72": "next_3d", "168": "next_7d" }[st.win])) + "</span>");
+      sum.innerHTML = chips.join("");
+    }
+    const board = $("#board");
+    if (board) board.innerHTML = boardHTML(list);
+    const grid = $("#grid");
+    if (grid) {
+      grid.innerHTML = list.length ? list.map(card).join("") : '<div class="empty" style="grid-column:1/-1"><span class="big">∅</span>' + esc(t("empty_filtered")) + "</div>";
+    }
+    if (st.focus) {
+      const el = document.getElementById("fx-" + st.focus);
+      st.focus = null;
+      if (el) {
+        setTimeout(() => { el.scrollIntoView({ behavior: "smooth", block: "start" }); el.style.borderColor = "var(--lime)"; setTimeout(() => { el.style.borderColor = ""; }, 2400); }, 60);
+      }
+    }
+  }
+
+  function render() {
+    const main = $("#main");
+    const p = pred();
+    if (!p || !O.state.meta) {
+      main.innerHTML = O.state.offline && !p
+        ? '<div class="empty"><span class="big">Ω</span>' + esc(t("load_error")) + ' <button type="button" class="btn small" id="retry">' + esc(t("retry")) + "</button></div>"
+        : '<div class="loader"><span class="spin-glyph">Ω</span><br>' + esc(t("loading")) + "</div>";
+      const rb = $("#retry"); if (rb) rb.addEventListener("click", () => O.loadData(true));
+      st.shellBuilt = false;
+      return;
+    }
+    // read URL parameters once
+    if (!st._init) {
+      st._init = true;
+      try {
+        const q = new URLSearchParams(location.search);
+        if (q.get("date")) st.date = q.get("date");
+        if (q.get("comp")) st.comp = q.get("comp");
+        if (q.get("match")) { st.focus = q.get("match"); }
+        if (q.get("match")) {
+          const f = (p.fixtures || []).find((x) => x.id === q.get("match"));
+          if (f) { st.date = f.date_eat; st.comp = f.comp; st.open.add(f.id); st.openOdds.add(f.id); }
+        }
+      } catch (e) { /* ignore */ }
+    }
+    if (!st.date) st.date = defaultDate();
+    buildShell();
+    applyFilters();
+  }
+
+  document.addEventListener("DOMContentLoaded", () => O.boot("prediction", render));
+})();
