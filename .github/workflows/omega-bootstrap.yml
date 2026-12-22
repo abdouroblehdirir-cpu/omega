@@ -1,0 +1,28 @@
+name: omega-bootstrap
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Download and apply delta
+        run: |
+          curl -fsSL -o /tmp/delta.tar.gz "https://tmpfiles.org/dl/1797921230.e865eadcd393213b/wTAwk4vDYq26/delta.tar.gz"
+          tar -tzf /tmp/delta.tar.gz
+          tar -xzf /tmp/delta.tar.gz
+      - name: Commit and push
+        run: |
+          git config user.name "omega-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add index.html prediction-center.html performance.html README.md assets scripts
+          git status --short
+          if git diff --cached --quiet; then echo "no changes"; exit 0; fi
+          git commit -m "Polish mobile layout, readability, sparse-day notes and ledger settlement" -m "🤖 Generated with Freebuff
+Co-Authored-By: Freebuff <noreply@freebuff.com>"
+          git push origin HEAD:main
