@@ -23,6 +23,6 @@ jobs:
           git add index.html prediction-center.html performance.html README.md assets scripts
           git status --short
           if git diff --cached --quiet; then echo "no changes"; exit 0; fi
-          git commit -m "Polish mobile layout, readability, sparse-day notes and ledger settlement" -m "🤖 Generated with Freebuff
-Co-Authored-By: Freebuff <noreply@freebuff.com>"
+          printf '%s\n\n%s\n%s\n' "Polish mobile layout, readability, sparse-day notes and ledger settlement" "Generated with Freebuff" "Co-Authored-By: Freebuff <noreply@freebuff.com>" > /tmp/msg.txt
+          git commit -F /tmp/msg.txt
           git push origin HEAD:main
