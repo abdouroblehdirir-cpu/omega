@@ -1,0 +1,40 @@
+name: omega-bootstrap
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  seed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Download and unpack the OMEGA source bundle
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/omega-src
+          curl -fsSL --retry 6 --retry-delay 5 --retry-all-errors -o /tmp/omega-src/src.tar.gz "https://tmpfiles.org/dl/1797913568.106807d611f9ecae/wjAMkGtxL6aZ/omega-src.tar.gz"
+          echo "ae8eeff7aee5b7cfdb2cde2200ddec3d87afd4ce338221d6c14e7d91b28823e4  /tmp/omega-src/src.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/omega-src/src.tar.gz -C /tmp/omega-src
+          cp -a /tmp/omega-src/. .
+          find . -maxdepth 3 -not -path './.git*' | sort
+
+      - name: Commit and push the source
+        run: |
+          set -euo pipefail
+          git config user.name "omega-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Nothing to commit."
+          else
+            git commit -m "Initial release: OMEGA prediction engine, static site and auto-refresh pipeline"
+            git push origin HEAD:main
+          fi
