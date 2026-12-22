@@ -1,0 +1,100 @@
+name: OMEGA auto-refresh and deploy
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+  issues: write
+
+concurrency:
+  group: omega-pipeline
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install engine dependencies
+        run: pip install -r requirements.txt
+
+      - name: Restore historical data cache
+        uses: actions/cache@v4
+        with:
+          path: .cache
+          key: omega-cache-${{ github.run_id }}
+          restore-keys: |
+            omega-cache-
+
+      - name: Run OMEGA engine (fetch, predict, walk-forward audit, calibrate)
+        run: python scripts/omega/update.py
+
+      - name: Publish refreshed data to this repository
+        run: |
+          git config user.name "omega-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data
+          if git diff --cached --quiet; then
+            echo "No data change this run."
+          else
+            git commit -m "chore(data): OMEGA auto-refresh $(date -u +%Y-%m-%dT%H:%MZ)"
+            git pull --rebase --autostash origin "${GITHUB_REF_NAME}" || true
+            git push
+          fi
+
+      - name: Stage static site
+        run: |
+          rm -rf _site
+          mkdir -p _site
+          cp index.html prediction-center.html performance.html _site/
+          cp -r assets data _site/
+
+      - name: Upload site artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - name: Failure monitor (open an issue when the run fails)
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh label create "omega-alert" --color B60205 --description "OMEGA automated failure monitor" 2>/dev/null || true
+          TITLE="OMEGA pipeline failure $(date -u +%Y-%m-%dT%H:%MZ)"
+          BODY="The automated OMEGA run failed. The website keeps serving the last good data. Logs: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          gh issue create --title "$TITLE" --label "omega-alert" --body "$BODY" || true
+
+  deploy:
+    needs: update
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+      contents: read
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Enable GitHub Pages (GitHub Actions source) when possible
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/${GITHUB_REPOSITORY}/pages" -f build_type=workflow
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
