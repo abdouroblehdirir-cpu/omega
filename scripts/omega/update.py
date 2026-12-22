@@ -236,7 +236,12 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
 
 
 # ---------------------------------------------------------- ledger ----------
-def settle_ledger(live: list[dict], results_index: dict, now: datetime) -> list[dict]:
+LEDGER_EXPIRE_DAYS = 7  # pending entries with no result after this many days become void
+
+
+def settle_ledger(live: list[dict], results_index: dict, today_eat: date, now: datetime) -> list[dict]:
+    """Settle pending forecasts against real results. Entries with no result after
+    LEDGER_EXPIRE_DAYS are marked void (never counted as a win or a loss)."""
     pending = 0
     for e in live:
         if e.get("status") != "pending":
@@ -249,7 +254,12 @@ def settle_ledger(live: list[dict], results_index: dict, now: datetime) -> list[
                 hit = (hg, ag, odd)
                 break
         if hit is None:
-            pending += 1
+            if (today_eat - target).days > LEDGER_EXPIRE_DAYS:
+                e["status"] = "void"
+                e["void_reason"] = "no_result_found"
+                e["settled_utc"] = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+            else:
+                pending += 1
             continue
         hg, ag, _ = hit
         e["score"] = [hg, ag]
@@ -272,9 +282,11 @@ def settle_ledger(live: list[dict], results_index: dict, now: datetime) -> list[
 def live_record(live: list[dict]) -> dict:
     settled = [e for e in live if e.get("status") == "settled"]
     n = len(settled)
+    void = sum(1 for e in live if e.get("status") == "void")
     if n == 0:
         return {"settled": 0, "hits": 0, "misses": 0, "hit_rate": None, "brier": None, "logloss": None,
-                "safest_settled": 0, "safest_hits": 0, "safest_hit_rate": None, "pending": sum(1 for e in live if e.get("status") == "pending")}
+                "safest_settled": 0, "safest_hits": 0, "safest_hit_rate": None, "void": void,
+                "pending": sum(1 for e in live if e.get("status") == "pending")}
     hits = sum(1 for e in settled if e.get("top_hit"))
     safest = [e for e in settled if e.get("safest_hit") is not None]
     return {
@@ -283,6 +295,7 @@ def live_record(live: list[dict]) -> dict:
         "logloss": rnd(sum(e["logloss"] for e in settled) / n),
         "safest_settled": len(safest), "safest_hits": sum(1 for e in safest if e["safest_hit"]),
         "safest_hit_rate": rnd(sum(1 for e in safest if e["safest_hit"]) / len(safest)) if safest else None,
+        "void": void,
         "pending": sum(1 for e in live if e.get("status") == "pending"),
     }
 
@@ -469,7 +482,7 @@ def main() -> int:
         results_index[(m["comp"], m["home"], m["away"])].append((m["date"], m["hg"], m["ag"], m.get("odd_h")))
     for c in results_index:
         results_index[c].sort(key=lambda x: x[0], reverse=True)
-    live = settle_ledger(live, results_index, now)
+    live = settle_ledger(live, results_index, today_eat.date(), now)
     existing = {e["id"] for e in live}
     for f in rated:
         if f["id"] in existing:
@@ -483,8 +496,9 @@ def main() -> int:
             "odds_avg": avg["odds"] if avg else None, "status": "pending",
         })
     pending = [e for e in live if e.get("status") == "pending"]
+    void = sorted([e for e in live if e.get("status") == "void"], key=lambda e: e.get("settled_utc") or "", reverse=True)
     settled = sorted([e for e in live if e.get("status") == "settled"], key=lambda e: e.get("settled_utc") or "", reverse=True)
-    live = pending + settled[:600]
+    live = pending + void[:200] + settled[:600]
     lr = live_record(live)
     # walk-forward ledger (latest 320 settled forecasts)
     wf_ledger = []

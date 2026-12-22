@@ -41,7 +41,8 @@ walk-forward audit and re-publishes the site. No subscription, no ads, no paid A
    12-view baseline and league base frequencies. A production-validation gate summarises the
    checks.
 7. **Ledger:** every published forecast is stored before kick-off and settled automatically
-   when the real result arrives.
+   when the real result arrives (next 30-minute run). Entries with no result after 7 days
+   are marked VOID and never count as a win or a loss.
 
 ## Honest limits
 

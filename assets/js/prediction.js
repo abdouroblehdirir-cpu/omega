@@ -44,6 +44,46 @@
     return list.slice().sort((a, b) => String(a.kickoff_utc || a.date_eat + "T23:59").localeCompare(String(b.kickoff_utc || b.date_eat + "T23:59")));
   }
 
+  // next date after the current one with fixtures; mode "rated" needs more rated fixtures than minRated
+  function nextSlate(mode, minRated) {
+    const p = pred();
+    if (!p) return null;
+    const ratedBy = {}, anyBy = {};
+    (p.fixtures || []).forEach((f) => {
+      if (!f.date_eat || f.date_eat <= (st.date || "")) return;
+      anyBy[f.date_eat] = (anyBy[f.date_eat] || 0) + 1;
+      if (f.rated) ratedBy[f.date_eat] = (ratedBy[f.date_eat] || 0) + 1;
+    });
+    const ds = Object.keys(mode === "rated" ? ratedBy : anyBy).sort();
+    if (mode !== "rated") return ds[0] || null;
+    return ds.find((d) => (ratedBy[d] || 0) > (minRated || 0)) || null;
+  }
+
+  function sparseHTML(list) {
+    const ratedN = list.filter((f) => f.rated).length;
+    const unratedN = list.length - ratedN;
+    if (list.length === 0) {
+      const filteredActive = st.comp !== "all" || st.win !== "all";
+      const nd = filteredActive ? null : nextSlate("any");
+      return '<div class="card panel-cyan sparse-card"><h3 class="sparse-title">' + esc(filteredActive ? t("sparse_filtered_title") : t("sparse_none_title")) + "</h3>" +
+        "<p>" + esc(filteredActive ? t("sparse_filtered_text", { d: O.fmtDateShort(st.date) }) : t("sparse_none_text", { d: O.fmtDateShort(st.date) })) + "</p>" +
+        '<div class="fx-actions">' +
+        (filteredActive ? '<button type="button" class="btn small ghost" id="sparse-reset">' + esc(t("reset_filters")) + "</button>" : "") +
+        (nd ? '<button type="button" class="btn small" data-goto-date="' + esc(nd) + '">' + esc(t("sparse_next_btn", { d: O.fmtDateShort(nd) })) + "</button>" : "") +
+        "</div></div>";
+    }
+    if (ratedN <= 2) {
+      const nd = nextSlate("rated", ratedN);
+      return '<div class="card panel-cyan sparse-card"><h3 class="sparse-title">' + esc(t("sparse_thin_title")) + "</h3>" +
+        "<p>" + esc(unratedN > 0 ? t("sparse_thin_text", { rated: ratedN, total: list.length, unrated: unratedN }) : t("sparse_quiet_text", { rated: ratedN, d: O.fmtDateShort(st.date) })) + "</p>" +
+        '<p class="small muted">' + esc(t("sparse_thin_why")) + "</p>" +
+        '<div class="fx-actions"><a class="btn small ghost" href="performance.html#coverage">' + esc(t("sparse_cov_btn")) + "</a>" +
+        (nd ? '<button type="button" class="btn small ghost" data-goto-date="' + esc(nd) + '">' + esc(t("sparse_next_rated_btn", { d: O.fmtDateShort(nd) })) + "</button>" : "") +
+        "</div></div>";
+    }
+    return "";
+  }
+
   // --------------------------------------------------------- card parts
   function probRow(label, p, cls) {
     return '<div class="prob-row"><span class="lab">' + esc(label) + "</span>" + O.pbar(p, cls || "") + '<span class="val">' + O.pct(p) + "</span></div>";
@@ -201,6 +241,7 @@
       '<button type="button" class="icon-btn" id="f-reset">' + esc(t("reset_filters")) + "</button>" +
       "</div></section>" +
       '<div id="summary" class="summary-line" aria-live="polite"></div>' +
+      '<div id="sparse" aria-live="polite"></div>' +
       '<div id="board"></div>' +
       '<div id="grid" class="fx-grid"></div>';
 
@@ -226,6 +267,18 @@
       const panel = document.getElementById((btn.dataset.act === "markets" ? "mk-" : "od-") + id);
       if (panel) panel.classList.toggle("open", open);
       btn.textContent = btn.dataset.act === "markets" ? (open ? t("hide_markets") : t("all_markets")) + " ▾" : (open ? t("hide_odds") : t("odds_value")) + " ▾";
+    });
+    const sparseBox = $("#sparse");
+    if (sparseBox) sparseBox.addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-goto-date]");
+      if (b) {
+        st.date = b.dataset.gotoDate;
+        const dd = $("#f-date"); if (dd) dd.value = st.date;
+        applyFilters();
+        const top = $("#summary"); if (top) top.scrollIntoView({ behavior: "smooth", block: "start" });
+        return;
+      }
+      if (e.target.closest("#sparse-reset")) { const rb = $("#f-reset"); if (rb) rb.click(); }
     });
     st.shellBuilt = true;
   }
@@ -258,6 +311,8 @@
     }
     const board = $("#board");
     if (board) board.innerHTML = boardHTML(list);
+    const sparse = $("#sparse");
+    if (sparse) sparse.innerHTML = sparseHTML(list);
     const grid = $("#grid");
     if (grid) {
       grid.innerHTML = list.length ? list.map(card).join("") : '<div class="empty" style="grid-column:1/-1"><span class="big">∅</span>' + esc(t("empty_filtered")) + "</div>";

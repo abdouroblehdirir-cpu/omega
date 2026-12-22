@@ -75,6 +75,22 @@
     const upcoming = pred.fixtures.filter((f) => f.verified && f.rated && f.date_eat >= sl.date).slice().sort((a, b) => String(a.kickoff_utc || "9").localeCompare(String(b.kickoff_utc || "9"))).slice(0, 8);
     const newsItems = (news && news.items) || [];
     const models = (perf.models || []).slice().sort((a, b) => b.weight - a.weight);
+    const nextRated = (function () {
+      const by = {};
+      (pred.fixtures || []).forEach((f) => { if (f.rated && f.date_eat > sl.date) by[f.date_eat] = (by[f.date_eat] || 0) + 1; });
+      const ds = Object.keys(by).sort();
+      return ds.find((d) => by[d] > sl.rated.length) || ds[0] || null;
+    })();
+    const sparseBlock = (function () {
+      const unratedN = sl.all.length;
+      return '<div class="card panel-cyan sparse-card"><h3 class="sparse-title">' + esc(unratedN ? t("sparse_thin_title") : t("sparse_none_title")) + "</h3>" +
+        "<p>" + esc(unratedN ? t("sparse_thin_text", { rated: 0, total: unratedN, unrated: unratedN }) : t("sparse_none_text", { d: O.fmtDateShort(sl.date) })) + "</p>" +
+        (unratedN ? '<p class="small muted">' + esc(t("sparse_thin_why")) + "</p>" : "") +
+        '<div class="fx-actions">' +
+        (nextRated ? '<a class="btn small" href="prediction-center.html?date=' + encodeURIComponent(nextRated) + '">' + esc(t("home_next_rated_btn", { d: O.fmtDateShort(nextRated) })) + "</a>" : "") +
+        '<a class="btn small ghost" href="prediction-center.html?date=' + encodeURIComponent(sl.date) + '">' + esc(t("nav_pred")) + " →</a>" +
+        "</div></div>";
+    })();
 
     main.innerHTML = '' +
       // ------------------------------------------------------------- hero
@@ -109,7 +125,7 @@
       '<section class="section" aria-labelledby="safest-title">' +
       '<div class="sec-head"><h2 class="sec-title grad-text" id="safest-title">' + esc(t("safest_title")) + '</h2></div>' +
       '<p class="sec-sub">' + esc(t("safest_sub")) + "</p>" +
-      (sl.rated.length ? sl.rated.slice(0, 8).map(safestItem).join("") : '<div class="empty"><span class="big">∅</span>' + esc(t("safest_none")) + "</div>") +
+      (sl.rated.length ? sl.rated.slice(0, 8).map(safestItem).join("") : sparseBlock) +
       "</section>" +
 
       // ------------------------------------------------ verified fixtures

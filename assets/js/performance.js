@@ -49,6 +49,11 @@
         if (!d) return;
         if (d.open) openAcc.add(d.dataset.acc); else openAcc.delete(d.dataset.acc);
       }, true);
+      window.addEventListener("hashchange", () => {
+        const h = (location.hash || "").replace(/^#/, "").replace(/[^a-z0-9_-]/gi, "");
+        const target = main.querySelector('details.acc[data-acc="' + h + '"]');
+        if (target) { target.open = true; openAcc.add(target.dataset.acc); target.scrollIntoView({ block: "start" }); }
+      });
     }
     const o = perf.omega, base = perf.league_baseline, p12 = perf.prev12, lr = perf.live_record || {}, sr = perf.season_record || {};
     const gate = perf.gate || { ok: false, checks: [] };
@@ -60,11 +65,22 @@
       : kv(t("settle"), 0, "cyan") + kv(t("hits"), 0) + kv(t("misses"), 0) + kv(t("hit_rate"), "—") + kv(t("brier"), "—") + kv(t("logloss"), "—") + kv(t("pending"), lr.pending || 0, "orange");
     const seasonKv = kv(t("settle"), O.int(sr.matches || 0), "cyan") + kv(t("hit_rate"), O.pct(sr.hit_rate), "lime") + kv(t("safest_settled"), O.pct(sr.safest_hit_rate), "gold") + kv(t("brier"), O.num(sr.brier, 4), "cyan") + kv(t("logloss"), O.num(sr.logloss, 4), "magenta") + kv(t("league_baseline"), O.num(sr.baseline_logloss, 4), "orange");
 
+    const liveArr = (ledger && ledger.live) || [];
+    const pendingArr = liveArr.filter((e) => e.status === "pending").slice().sort((a, b) => String(a.kickoff_eat || a.date_eat).localeCompare(String(b.kickoff_eat || b.date_eat)));
+    const fp = pendingArr[0] || null;
+    const firstPendingTxt = fp ? O.fmtDateShort(fp.date_eat) + (fp.kickoff_eat ? " · " + fp.kickoff_eat.slice(11) + " EAT" : "") : "—";
+    const voidCount = lr.void != null ? lr.void : liveArr.filter((e) => e.status === "void").length;
+    const settleBox = lr.settled
+      ? '<p class="tbl-note">' + esc(t("settle_box_text")) + "</p>"
+      : '<div class="settle-box"><h3 class="settle-title">' + esc(t("settle_box_title")) + "</h3><p>" + esc(t("settle_box_text")) + '</p><p class="settle-meta">' + esc(t("settle_waiting", { pending: lr.pending || 0, d: firstPendingTxt })) + "</p>" +
+        (voidCount ? '<p class="settle-meta">' + esc(t("settle_void_note", { void: voidCount })) + "</p>" : "") +
+        '<p class="settle-meta">' + esc(t("settle_wf_lead")) + "</p></div>";
+
     const tiles = '<section class="section" aria-labelledby="live-title">' +
       '<div class="sec-head"><h2 class="sec-title grad-text" id="live-title">' + esc(t("live_record_title")) + '</h2><span class="badge ' + (lr.pending ? "warn" : "ok") + '"><span class="dot"></span>' + (lr.pending || 0) + " " + esc(t("pending")) + "</span></div>" +
       '<p class="sec-sub">' + esc(t("live_record_note")) + "</p>" +
       '<div class="card panel-cyan tilt"><div class="kv">' + liveKv + "</div>" +
-      (lr.settled ? "" : '<p class="small muted" style="margin:10px 0 0">' + esc(t("wait")) + " · " + esc(t("live_record_note")) + "</p>") + "</div>" +
+      (lr.settled ? "" : "") + settleBox + "</div>" +
       '<div class="sec-head" style="margin-top:18px"><h3 class="sec-title" style="font-size:14px">' + esc(t("season_record_title")) + '</h3><span class="badge info"><span class="dot"></span>' + esc(sr.season || meta.current_season) + "</span></div>" +
       '<p class="sec-sub">' + esc(t("season_record_note", { season: sr.season || meta.current_season })) + "</p>" +
       '<div class="card tilt"><div class="kv">' + seasonKv + "</div></div></section>";
@@ -162,28 +178,31 @@
     const liveEntries = ((ledger && ledger.live) || []).slice().sort((a, b) => String(b.date_eat).localeCompare(String(a.date_eat)) || String(a.kickoff_eat || "").localeCompare(String(b.kickoff_eat || "")));
     const wfEntries = (ledger && ledger.walkforward) || [];
     function stampFor(e) {
+      if (e.status === "void") return '<span class="stamp void">' + esc(t("void_stamp")) + "</span>";
       if (e.status !== "settled") return '<span class="stamp wait">' + esc(t("wait")) + "</span>";
       return '<span class="stamp ' + (e.top_hit ? "won" : "lost") + '">' + esc(e.top_hit ? t("won") : t("lost")) + "</span>";
     }
     const liveRows = liveEntries.slice(0, 60).map((e) => '<tr><td class="nowrap">' + esc(e.date_eat) + " " + esc(e.kickoff_eat ? e.kickoff_eat.slice(11) : "") + '</td><td class="name">' + esc(e.home) + " vs " + esc(e.away) + '</td><td class="lime">' + esc(O.pickLabel(e.top_pick.pick)) + " (" + O.pct(e.top_pick.p) + ")" + '</td><td class="gold">' + esc(O.pickLabel(e.safest.pick)) + " (" + O.pct(e.safest.p) + ")" + '</td><td class="num">' + (e.score ? esc(e.score[0] + "-" + e.score[1]) : "—") + "</td><td>" + stampFor(e) + "</td></tr>");
     const wfRows = wfEntries.slice(0, 80).map((e) => '<tr><td class="nowrap">' + esc(e.d) + '</td><td class="name">' + esc(e.h) + " vs " + esc(e.a) + '</td><td class="lime">' + esc(O.pickLabel(e.pick)) + " (" + O.pct(e.p_pick) + ")" + '</td><td class="gold">' + esc(O.pickLabel(e.safest)) + " (" + O.pct(e.p_safest) + ")" + '</td><td class="num">' + esc(e.score) + "</td><td>" + (e.hit ? '<span class="stamp won">' + esc(t("won")) + "</span>" : '<span class="stamp lost">' + esc(t("lost")) + "</span>") + "</td></tr>");
     const ledgerBody = '<p class="sec-sub">' + esc(t("ledger_note")) + "</p>" +
+      '<p class="summary-line"><span class="badge ' + (lr.settled ? "ok" : (lr.pending ? "warn" : "info")) + '"><span class="dot"></span>' + esc(t("ledger_status", { settled: lr.settled || 0, pending: lr.pending || 0, void: voidCount })) + "</span></p>" +
       '<h4 class="pixel" style="font-size:10px;color:var(--cyan);margin:4px 0 8px">' + esc(t("raw_json")) + "</h4>" +
       '<div class="raw-links"><a href="data/predictions.json">' + esc(t("raw_predictions")) + '</a><a href="data/performance.json">' + esc(t("raw_performance")) + '</a><a href="data/ledger.json">' + esc(t("raw_ledger")) + '</a><a href="data/meta.json">' + esc(t("raw_meta")) + '</a><a href="data/health.json">' + esc(t("raw_health")) + '</a><a href="data/news.json">' + esc(t("raw_news")) + '</a><a href="https://github.com/' + esc(meta.repo || "abdouroblehdirir-cpu/omega") + '" rel="noopener">' + esc(t("raw_repo")) + "</a></div>" +
       '<h4 class="pixel" style="font-size:10px;color:var(--cyan);margin:18px 0 8px">' + esc(t("ledger_live")) + "</h4>" +
       (liveRows.length ? '<div class="tbl-wrap" style="max-height:340px;overflow:auto"><table class="tbl"><thead><tr><th>' + esc(t("col_date")) + "</th><th>" + esc(t("col_match")) + "</th><th>" + esc(t("col_pick")) + " 1X2</th><th>" + esc(t("col_safest_pick")) + "</th><th class=\"num\">" + esc(t("col_result")) + "</th><th>" + esc(t("col_status_r")) + "</th></tr></thead><tbody>" + liveRows.join("") + "</tbody></table></div>" : '<p class="muted">' + esc(t("no_ledger")) + "</p>") +
       '<h4 class="pixel" style="font-size:10px;color:var(--cyan);margin:18px 0 8px">' + esc(t("ledger_wf")) + "</h4>" +
+      '<p class="tbl-note" style="margin:0 0 8px">' + esc(t("wf_settle_note")) + "</p>" +
       (wfRows.length ? '<div class="tbl-wrap" style="max-height:360px;overflow:auto"><table class="tbl"><thead><tr><th>' + esc(t("col_date")) + "</th><th>" + esc(t("col_match")) + "</th><th>" + esc(t("col_pick")) + " 1X2</th><th>" + esc(t("col_safest_pick")) + "</th><th class=\"num\">" + esc(t("col_result")) + "</th><th>" + esc(t("col_status_r")) + "</th></tr></thead><tbody>" + wfRows.join("") + "</tbody></table></div>" : '<p class="muted">' + esc(t("no_ledger")) + "</p>");
 
     // -------------------------------------------------------- methodology
     const methods = I.D.methods || [];
-    const mBlocks = methods.map((m) => {
+    const mBlocks = '<div class="prose">' + methods.map((m) => {
       const vars = { a: O.int(c.historical_matches), b: c.competitions_total, c: O.int(c.walkforward_matches) };
       let p = m.p[lang === "fr" ? 1 : 0], title = m.t[lang === "fr" ? 1 : 0];
       Object.keys(vars).forEach((k) => { p = p.replace(new RegExp("\\{" + k + "\\}", "g"), vars[k]); });
       return '<div class="method-block"><h3>' + esc(title) + "</h3><p>" + esc(p) + "</p></div>";
-    }).join("");
-    const disc = ["disclaimer_1", "disclaimer_2", "disclaimer_3", "disclaimer_4"].map((k) => '<div class="disclaimer">' + esc(t(k)) + "</div>").join("");
+    }).join("") + "</div>";
+    const disc = '<div class="prose">' + ["disclaimer_1", "disclaimer_2", "disclaimer_3", "disclaimer_4"].map((k) => '<div class="disclaimer">' + esc(t(k)) + "</div>").join("") + "</div>";
 
     // ------------------------------------------------------------- output
     main.innerHTML = '' +
@@ -203,6 +222,11 @@
       acc("disclaimer", t("sec_disclaimer"), '<h3 class="pixel" style="font-size:11px;color:var(--orange);margin-bottom:10px">' + esc(t("disclaimer_title")) + "</h3>" + disc, "") +
       "</section>";
     O.setTilt(main);
+    const hash = (location.hash || "").replace(/^#/, "").replace(/[^a-z0-9_-]/gi, "");
+    if (hash) {
+      const target = main.querySelector('details.acc[data-acc="' + hash + '"]');
+      if (target) { target.open = true; openAcc.add(target.dataset.acc); setTimeout(() => target.scrollIntoView({ block: "start" }), 80); }
+    }
   }
 
   document.addEventListener("DOMContentLoaded", () => O.boot("performance", render));
