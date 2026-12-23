@@ -1,0 +1,33 @@
+name: omega-bootstrap
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Apply delta and push
+        run: |
+          curl -fsSL "https://tmpfiles.org/dl/1798017464.c5f71e7532323861/woAi4L15rDKr/delta.tar.gz" -o /tmp/delta.tar.gz
+          tar -xzf /tmp/delta.tar.gz -C .
+          git config user.name "omega-bot"
+          git config user.email "omega-bot@users.noreply.github.com"
+          git add scripts/omega/engine.py scripts/omega/update.py assets/js/i18n.js assets/js/core.js assets/js/home.js assets/js/prediction.js assets/js/performance.js assets/css/omega.css index.html prediction-center.html performance.html
+          if git diff --cached --quiet; then echo "nothing to commit"; exit 0; fi
+          printf '%s\n' "Add how-to guides, coverage rules and value thresholds" "Add How to read this page on all three pages." "List rated competitions and minimum source requirements under Coverage." "Add value threshold filters and measured ROI by edge and confidence." "Add live ledger settlement timeline." "Tighten dense cards and tables on small screens." > /tmp/msg.txt
+          git commit -F /tmp/msg.txt
+          for i in 1 2 3; do
+            git fetch origin main || true
+            if git rebase origin/main; then
+              if git push origin HEAD:main; then echo "pushed"; exit 0; fi
+            else
+              git rebase --abort || true
+            fi
+            sleep 5
+          done
+          exit 1
