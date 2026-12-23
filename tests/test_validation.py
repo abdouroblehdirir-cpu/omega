@@ -4,7 +4,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from omega.validation import agreeing_sources, source_contributed
+from omega.validation import agreeing_sources, independent_source_count, source_contributed
 
 
 class SourceContributionTests(unittest.TestCase):
@@ -22,6 +22,15 @@ class SourceContributionTests(unittest.TestCase):
 
     def test_malformed_count_does_not_raise(self):
         self.assertFalse(source_contributed({"ok": True, "fixtures": "unknown"}))
+
+    def test_duplicate_provider_endpoints_count_once_in_gate(self):
+        statuses = {
+            "thesportsdb_next": {"ok": True, "resolved": 4},
+            "thesportsdb": {"ok": True, "fixtures": 9},
+            "openfootball": {"ok": True, "resolved": 6},
+            "failed_feed": {"ok": False, "fixtures": 10},
+        }
+        self.assertEqual(independent_source_count(statuses), 2)
 
 
 class FixtureAgreementTests(unittest.TestCase):
