@@ -167,6 +167,7 @@ def _parse_fd_extra(text: str, code: str) -> list[dict]:
         key = f"X-{code}-{slug(league)}"
         out.append({
             "comp": key, "date": d, "home": home, "away": away, "hg": hg_i, "ag": ag_i,
+            "_result_source": "football-data.co.uk", "_result_verification": "single_source",
             "hs": None, "as": None, "hst": None, "ast": None,
             "odd_h": _num(row, ["AvgCH", "AvgH", "B365CH", "MaxCH"]),
             "odd_d": _num(row, ["AvgCD", "AvgD", "B365CD", "MaxCD"]),
