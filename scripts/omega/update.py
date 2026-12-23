@@ -210,22 +210,41 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
             e["kickoff_eat"] = None
             e["date_eat"] = e["date"]
             e["time_tbc"] = True
-        # verification: count independent sources that agree with the primary date (+-1 day)
+        # Verification requires independent source agreement on the fixture date.
+        # When both sources publish kick-off times, they must also be within six hours.
+        # Date-only feeds can confirm fixture existence/date, but cannot contradict a
+        # published time they do not provide.
         srcs = e["sources"]
-        primary = None
-        for name, val in srcs.items():
-            primary = (val or "")[:10]
-            break
+        primary_item = next(iter(srcs.items()), (None, None))
+        primary_name, primary_value = primary_item
+        primary_date = (primary_value or "")[:10]
+        primary_kickoff = None
+        if primary_value and "T" in primary_value:
+            try:
+                primary_kickoff = datetime.strptime(primary_value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+            except ValueError:
+                primary_kickoff = None
         agree = []
         for name, val in srcs.items():
-            d2 = (val or "")[:10]
-            if primary and d2:
+            source_date = (val or "")[:10]
+            if not primary_date or not source_date:
+                continue
+            try:
+                date_diff = abs((date.fromisoformat(source_date) - date.fromisoformat(primary_date)).days)
+            except ValueError:
+                continue
+            if date_diff > 1:
+                continue
+            source_kickoff = None
+            if val and "T" in val:
                 try:
-                    diff = abs((date.fromisoformat(d2) - date.fromisoformat(primary)).days)
+                    source_kickoff = datetime.strptime(val, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
                 except ValueError:
-                    diff = 9
-                if diff <= 1:
-                    agree.append(name)
+                    pass
+            if primary_kickoff and source_kickoff:
+                if abs(source_kickoff - primary_kickoff) > timedelta(hours=6):
+                    continue
+            agree.append(name)
         e["sources"] = agree
         e["verified"] = len(agree) >= 2
         e["date"] = e["date_eat"]
