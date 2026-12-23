@@ -222,7 +222,7 @@ def _parse_openligadb_season(payload: str, resolver: "TeamResolver", comp: str =
 
         kickoff = match.get("matchDateTime") or match.get("matchDateTimeUTC") or ""
         match_date = kickoff[:10]
-        if not re.fullmatch(r"\\d{4}-\\d{2}-\\d{2}", match_date):
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", match_date):
             continue
         out.append({
             "comp": comp, "date": match_date, "home": home, "away": away,
