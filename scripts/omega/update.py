@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from omega import config as C          # noqa: E402
 from omega import engine as E          # noqa: E402
 from omega import fetch as F           # noqa: E402
-from omega.validation import agreeing_sources, independent_source_count, source_contributed, wilson_interval  # noqa: E402
+from omega.validation import agreeing_sources, independent_source_count, result_provenance_summary, source_contributed, wilson_interval  # noqa: E402
 from omega.models import MODEL_NAMES   # noqa: E402
 
 EAT = ZoneInfo(C.EAT)
@@ -448,6 +448,7 @@ def main() -> int:
 
     # 1) data
     matches, comps, hist_status = F.fetch_history()
+    result_provenance = result_provenance_summary(matches)
     by_comp = defaultdict(list)
     for m in matches:
         by_comp[m["comp"]].append(m)
@@ -642,7 +643,7 @@ def main() -> int:
         "today_eat": today_eat.strftime("%Y-%m-%d"),
         "omega": omega, "league_baseline": league_baseline, "prev12": prev12,
         "models": models, "markets": markets, "leagues": leagues, "seasons": seasons, "monthly": monthly,
-        "uncertainty": uncertainty,
+        "uncertainty": uncertainty, "result_provenance": result_provenance,
         "bands": bands, "bands_safest": bands_safest, "thresholds": thresholds, "value": value,
         "bookmaker_margins": margins, "live_record": lr, "gate": gate,
         "calibration": calib, "weights": mw,
@@ -670,7 +671,7 @@ def main() -> int:
         "generated_at_eat": today_eat.strftime("%Y-%m-%d %H:%M"),
         "today_eat": today_eat.strftime("%Y-%m-%d"), "refresh_minutes": 30,
         "site": C.SITE_URL, "repo": C.REPO,
-        "counts": counts, "sources": {"history": hist_status, "fixtures": fix_status},
+        "counts": counts, "result_provenance": result_provenance, "sources": {"history": hist_status, "fixtures": fix_status},
         "weights": mw, "calibration": calib, "gate_ok": gate_ok, "gate": gate,
         "current_season": perf["season_record"]["season"],
     }
