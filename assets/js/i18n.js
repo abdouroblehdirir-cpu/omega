@@ -444,6 +444,10 @@
     // ------------------------------------------------------- value section
     value_frame: ["A higher edge is not safer. Each row shows the measured result of the same paper-bet rule at a higher minimum edge, over the same walk-forward window. Read the ROI before you raise a threshold.",
       "Une valeur plus haute n'est pas plus sûre. Chaque ligne montre le résultat mesuré de la même règle de paris fictifs à une valeur minimale plus haute, sur la même fenêtre en marche avant. Lisez le ROI avant de relever un seuil."],
+    value_warning: ["Warning: the historical paper-bet simulation is unprofitable. Positive model-estimated EV did not translate into positive realized returns in this sample. Do not interpret these selections as a demonstrated betting edge.",
+      "Avertissement : la simulation historique de paris fictifs n'est pas rentable. L'EV estimée par le modèle ne s'est pas traduite par des rendements réalisés positifs dans cet échantillon. N'interprétez pas ces sélections comme un avantage de pari démontré."],
+    uncertainty_note: ["95% Wilson score intervals show sampling uncertainty around hit rates, not a guarantee of future accuracy. They do not account for model drift, data errors or selection bias.",
+      "Les intervalles de Wilson à 95 % montrent l'incertitude d'échantillonnage autour des taux de réussite, et non une garantie de précision future. Ils ne tiennent pas compte de la dérive du modèle, des erreurs de données ou du biais de sélection."],
     value_by_edge: ["Paper value bets by minimum edge", "Paris de valeur fictifs par valeur minimale"],
     value_by_conf: ["Paper value bets by model confidence of the pick", "Paris de valeur fictifs par confiance du modèle"],
     col_min_edge: ["Minimum edge", "Valeur minimale"],
