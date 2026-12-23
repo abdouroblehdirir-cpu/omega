@@ -88,6 +88,45 @@ def _parse_kickoff(value: str | None) -> datetime | None:
         return None
 
 
+
+def reconcile_result_records(primary_matches: list[dict], secondary_matches: list[dict]) -> list[dict]:
+    """Attach independent-source verification to primary historical results.
+
+    Records must already use canonical competition/team names and ISO dates.
+    Ambiguous duplicate secondary keys are deliberately not used for verification.
+    """
+    index: dict[tuple, list[dict]] = {}
+    for row in secondary_matches:
+        key = (row.get("comp"), row.get("date"), row.get("home"), row.get("away"))
+        if all(key):
+            index.setdefault(key, []).append(row)
+
+    reconciled = []
+    for original in primary_matches:
+        row = dict(original)
+        key = (row.get("comp"), row.get("date"), row.get("home"), row.get("away"))
+        candidates = index.get(key, [])
+        row["_result_sources"] = sorted(set(row.get("_result_sources") or
+                                             [row.get("_result_source") or "unknown"]))
+        row["_result_verification"] = "single_source"
+        if len(candidates) == 1:
+            other = candidates[0]
+            row["_result_sources"] = sorted(set(row["_result_sources"] + ["OpenLigaDB"]))
+            try:
+                same_score = (int(row["hg"]), int(row["ag"])) == (
+                    int(other["hg"]), int(other["ag"]))
+            except (KeyError, TypeError, ValueError):
+                same_score = False
+            row["_result_verification"] = (
+                "independently_verified" if same_score else "conflict"
+            )
+            if same_score:
+                row["_result_source"] = "football-data.co.uk+OpenLigaDB"
+        elif len(candidates) > 1:
+            row["_result_verification"] = "unresolved_duplicate_secondary"
+        reconciled.append(row)
+    return reconciled
+
 def result_provenance_summary(matches: list[dict]) -> dict:
     """Summarize score provenance without treating a single feed as independent verification."""
     total = len(matches)
