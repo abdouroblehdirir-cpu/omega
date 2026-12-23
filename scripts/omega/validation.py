@@ -86,3 +86,22 @@ def _parse_kickoff(value: str | None) -> datetime | None:
         return datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
     except ValueError:
         return None
+
+
+def wilson_interval(successes: int, total: int, z: float = 1.959963984540054):
+    """Return a two-sided Wilson score interval for a binomial proportion.
+
+    Returns None when the sample is empty or counts are invalid.
+    """
+    try:
+        successes, total, z = int(successes), int(total), float(z)
+    except (TypeError, ValueError):
+        return None
+    if total <= 0 or successes < 0 or successes > total or z <= 0:
+        return None
+    p = successes / total
+    z2 = z * z
+    denom = 1.0 + z2 / total
+    center = (p + z2 / (2.0 * total)) / denom
+    margin = z * ((p * (1.0 - p) / total + z2 / (4.0 * total * total)) ** 0.5) / denom
+    return [max(0.0, center - margin), min(1.0, center + margin)]
