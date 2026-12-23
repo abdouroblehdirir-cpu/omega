@@ -4,6 +4,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
+from omega.fetch import _parse_openligadb_season
 from omega.validation import agreeing_sources, independent_source_count, reconcile_result_records, result_provenance_summary, source_contributed, wilson_interval
 
 
@@ -52,6 +53,43 @@ class ResultProvenanceTests(unittest.TestCase):
         self.assertEqual(summary["independently_verified"], 0)
 
 
+
+
+class OpenLigaDBParserTests(unittest.TestCase):
+    class Resolver:
+        def resolve(self, comp, name):
+            return {"FC Bayern München": "Bayern Munich", "RB Leipzig": "RB Leipzig"}.get(name)
+
+    def test_selects_regulation_time_not_penalties(self):
+        payload = [{
+            "matchIsFinished": True,
+            "matchDateTime": "2025-08-22T20:30:00",
+            "team1": {"teamName": "FC Bayern München"},
+            "team2": {"teamName": "RB Leipzig"},
+            "matchResults": [
+                {"resultTypeKind": "After90Minutes", "pointsTeam1": 2, "pointsTeam2": 1},
+                {"resultTypeKind": "AfterPenalties", "pointsTeam1": 5, "pointsTeam2": 4},
+            ],
+        }]
+        rows = _parse_openligadb_season(json.dumps(payload), self.Resolver())
+        self.assertEqual(len(rows), 1)
+        self.assertEqual((rows[0]["hg"], rows[0]["ag"]), (2, 1))
+
+    def test_ignores_unfinished_or_ambiguous_score_rows(self):
+        payload = [{
+            "matchIsFinished": True,
+            "matchDateTime": "2025-08-22T20:30:00",
+            "team1": {"teamName": "FC Bayern München"},
+            "team2": {"teamName": "RB Leipzig"},
+            "matchResults": [{"resultTypeKind": "AfterPenalties", "pointsTeam1": 5, "pointsTeam2": 4}],
+        }, {
+            "matchIsFinished": False,
+            "matchDateTime": "2025-08-23T15:30:00",
+            "team1": {"teamName": "FC Bayern München"},
+            "team2": {"teamName": "RB Leipzig"},
+            "matchResults": [],
+        }]
+        self.assertEqual(_parse_openligadb_season(json.dumps(payload), self.Resolver()), [])
 
 class HistoricalReconciliationTests(unittest.TestCase):
     def setUp(self):
