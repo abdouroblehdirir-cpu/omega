@@ -220,7 +220,9 @@ def _parse_openligadb_season(payload: str, resolver: "TeamResolver", comp: str =
         except (KeyError, TypeError, ValueError):
             continue
 
-        kickoff = match.get("matchDateTime") or match.get("matchDateTimeUTC") or ""
+        kickoff = match.get("matchDateTime") or ""
+        if not kickoff or kickoff.startswith("0001-"):
+            kickoff = match.get("matchDateTimeUTC") or ""
         match_date = kickoff[:10]
         if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", match_date):
             continue
@@ -253,12 +255,18 @@ def reconcile_openligadb_history(primary_matches: list[dict], force_fresh: bool 
             errors.append(f"{season}: {exc}")
 
     reconciled = reconcile_result_records(primary_matches, secondary)
-    matched = sum(1 for row in reconciled
-                  if row.get("comp") == "D1" and
-                  row.get("_result_verification") in {"independently_verified", "conflict"})
+    bundesliga_rows = [row for row in reconciled if row.get("comp") == "D1"]
+    verified = sum(1 for row in bundesliga_rows if row.get("_result_verification") == "independently_verified")
+    conflicts = sum(1 for row in bundesliga_rows if row.get("_result_verification") == "conflict")
+    duplicate = sum(1 for row in bundesliga_rows if row.get("_result_verification") == "unresolved_duplicate_secondary")
+    matched = verified + conflicts
     status = {
         "provider": "OpenLigaDB", "league": "bl1", "seasons_requested": len(seasons),
         "seasons_fetched": fetched, "secondary_results": len(secondary),
+        "primary_bundesliga_records": len(bundesliga_rows),
+        "independently_verified": verified, "conflicts": conflicts,
+        "unresolved_duplicates": duplicate, "unmatched_or_unresolved": len(bundesliga_rows) - matched,
+        "verification_pct": round(100.0 * verified / len(bundesliga_rows), 2) if bundesliga_rows else None,
         "reconciled_or_conflicting": matched, "errors": errors[:5],
     }
     log(f"[result-check] OpenLigaDB: {len(secondary)} regulation-time results; "
