@@ -134,7 +134,14 @@
       ? '<p class="tbl-note"><b>' + esc(t("uncertainty_note")) + '</b><br>1X2: ' +
         esc(intervalText(uncertainty.one_x_two)) + ' · Safest: ' + esc(intervalText(uncertainty.safest)) + "</p>"
       : "";
-    const btBody = '<p class="sec-sub">' + esc(t("bt_note", { a: perf.window.start_main, b: perf.window.start_extra, c: perf.window.end || perf.today_eat })) + "</p>" +
+    const resultProv = perf.result_provenance || {};
+    const provenanceLine = resultProv.total != null
+      ? '<p class="disclaimer"><b>' + esc(t("result_provenance_note", {
+          single: O.int(resultProv.single_source || 0),
+          verified: O.int(resultProv.independently_verified || 0)
+        })) + '</b></p>'
+      : "";
+    const btBody = '<p class="sec-sub">' + esc(t("bt_note", { a: perf.window.start_main, b: perf.window.start_extra, c: perf.window.end || perf.today_eat })) + "</p>" + provenanceLine +
       tbl([{ label: t("col_system") }, { label: t("col_matches"), num: true }, { label: t("col_brier"), num: true }, { label: t("col_logloss"), num: true }, { label: t("hit_rate"), num: true }], btRows) +
       uncertaintyLine +
       '<p class="tbl-note">' + esc(t("prev12_note")) + "</p>" +
