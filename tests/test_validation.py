@@ -4,7 +4,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from omega.validation import agreeing_sources, independent_source_count, source_contributed, wilson_interval
+from omega.validation import agreeing_sources, independent_source_count, result_provenance_summary, source_contributed, wilson_interval
 
 
 class SourceContributionTests(unittest.TestCase):
@@ -31,6 +31,25 @@ class SourceContributionTests(unittest.TestCase):
             "failed_feed": {"ok": False, "fixtures": 10},
         }
         self.assertEqual(independent_source_count(statuses), 2)
+
+
+class ResultProvenanceTests(unittest.TestCase):
+    def test_single_provider_results_are_not_claimed_as_verified(self):
+        rows = [
+            {"_result_source": "football-data.co.uk", "_result_verification": "single_source"},
+            {"_result_source": "football-data.co.uk", "_result_verification": "single_source"},
+        ]
+        summary = result_provenance_summary(rows)
+        self.assertEqual(summary["total"], 2)
+        self.assertEqual(summary["independently_verified"], 0)
+        self.assertEqual(summary["single_source"], 2)
+        self.assertEqual(summary["status"], "single_source")
+        self.assertEqual(summary["providers"], ["football-data.co.uk"])
+
+    def test_unknown_provenance_is_reported_not_assumed_verified(self):
+        summary = result_provenance_summary([{"hg": 2, "ag": 1}])
+        self.assertEqual(summary["unclassified"], 1)
+        self.assertEqual(summary["independently_verified"], 0)
 
 
 class WilsonIntervalTests(unittest.TestCase):
