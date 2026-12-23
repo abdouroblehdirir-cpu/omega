@@ -146,7 +146,9 @@ def result_provenance_summary(matches: list[dict]) -> dict:
         "providers": providers,
         "status": "single_source" if total and verified == 0 else ("mixed" if verified < total else "independently_verified"),
         "coverage_pct": round(100.0 * verified / total, 2) if total else None,
-        "warning": "Only exact competition/date/home/away matches with a matching regulation-time score are independently verified. Unmatched and ambiguous records remain unverified."
+        "warning": "Only exact competition/date/home/away matches with a matching regulation-time score are independently verified. Unmatched and ambiguous records remain unverified.",
+        "attribution": "Contains information from OpenLigaDB (https://www.openligadb.de/), licensed under the Open Database License (ODbL) v1.0.",
+        "license_url": "https://opendatacommons.org/licenses/odbl/1-0/"
     }
 
 
