@@ -124,4 +124,6 @@ def wilson_interval(successes: int, total: int, z: float = 1.959963984540054):
     denom = 1.0 + z2 / total
     center = (p + z2 / (2.0 * total)) / denom
     margin = z * ((p * (1.0 - p) / total + z2 / (4.0 * total * total)) ** 0.5) / denom
-    return [max(0.0, center - margin), min(1.0, center + margin)]
+    lower, upper = center - margin, center + margin
+    return [0.0 if lower <= 1e-12 else max(0.0, lower),
+            1.0 if upper >= 1.0 - 1e-12 else min(1.0, upper)]
