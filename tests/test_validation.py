@@ -4,7 +4,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from omega.validation import agreeing_sources, independent_source_count, result_provenance_summary, source_contributed, wilson_interval
+from omega.validation import agreeing_sources, independent_source_count, reconcile_result_records, result_provenance_summary, source_contributed, wilson_interval
 
 
 class SourceContributionTests(unittest.TestCase):
@@ -51,6 +51,50 @@ class ResultProvenanceTests(unittest.TestCase):
         self.assertEqual(summary["unclassified"], 1)
         self.assertEqual(summary["independently_verified"], 0)
 
+
+
+class HistoricalReconciliationTests(unittest.TestCase):
+    def setUp(self):
+        self.primary = [{
+            "comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
+            "away": "RB Leipzig", "hg": 6, "ag": 0,
+            "_result_source": "football-data.co.uk",
+            "_result_verification": "single_source",
+        }]
+
+    def test_matching_independent_score_is_verified(self):
+        secondary = [{
+            "comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
+            "away": "RB Leipzig", "hg": 6, "ag": 0,
+        }]
+        row = reconcile_result_records(self.primary, secondary)[0]
+        self.assertEqual(row["_result_verification"], "independently_verified")
+        self.assertEqual(row["_result_sources"], ["OpenLigaDB", "football-data.co.uk"])
+
+    def test_conflicting_score_is_flagged_not_overwritten(self):
+        secondary = [{
+            "comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
+            "away": "RB Leipzig", "hg": 5, "ag": 0,
+        }]
+        row = reconcile_result_records(self.primary, secondary)[0]
+        self.assertEqual(row["_result_verification"], "conflict")
+        self.assertEqual((row["hg"], row["ag"]), (6, 0))
+
+    def test_date_or_team_mismatch_stays_single_source(self):
+        secondary = [{
+            "comp": "D1", "date": "2025-08-23", "home": "Bayern Munich",
+            "away": "RB Leipzig", "hg": 6, "ag": 0,
+        }]
+        row = reconcile_result_records(self.primary, secondary)[0]
+        self.assertEqual(row["_result_verification"], "single_source")
+
+    def test_duplicate_secondary_records_are_not_used(self):
+        duplicate = {
+            "comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
+            "away": "RB Leipzig", "hg": 6, "ag": 0,
+        }
+        row = reconcile_result_records(self.primary, [duplicate, dict(duplicate)])[0]
+        self.assertEqual(row["_result_verification"], "unresolved_duplicate_secondary")
 
 class WilsonIntervalTests(unittest.TestCase):
     def test_known_fifty_percent_interval(self):
