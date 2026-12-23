@@ -130,20 +130,23 @@ def reconcile_result_records(primary_matches: list[dict], secondary_matches: lis
 def result_provenance_summary(matches: list[dict]) -> dict:
     """Summarize score provenance without treating a single feed as independent verification."""
     total = len(matches)
-    providers = sorted({str(m.get("_result_source") or "unknown") for m in matches})
+    providers = sorted({source for m in matches for source in (m.get("_result_sources") or [m.get("_result_source") or "unknown"])})
     verified = sum(1 for m in matches if m.get("_result_verification") == "independently_verified")
     conflicts = sum(1 for m in matches if m.get("_result_verification") == "conflict")
+    duplicate = sum(1 for m in matches if m.get("_result_verification") == "unresolved_duplicate_secondary")
     unknown = sum(1 for m in matches if m.get("_result_verification") not in
-                  {"single_source", "independently_verified", "conflict"})
+                  {"single_source", "independently_verified", "conflict", "unresolved_duplicate_secondary"})
     return {
         "total": total,
         "independently_verified": verified,
         "single_source": sum(1 for m in matches if m.get("_result_verification") == "single_source"),
         "conflicts": conflicts,
+        "unresolved_duplicate_secondary": duplicate,
         "unclassified": unknown,
         "providers": providers,
         "status": "single_source" if total and verified == 0 else ("mixed" if verified < total else "independently_verified"),
-        "warning": "Historical scores currently originate from football-data.co.uk only; no independent historical score reconciliation has been performed."
+        "coverage_pct": round(100.0 * verified / total, 2) if total else None,
+        "warning": "Only exact competition/date/home/away matches with a matching regulation-time score are independently verified. Unmatched and ambiguous records remain unverified."
     }
 
 
