@@ -4,7 +4,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from omega.validation import agreeing_sources, independent_source_count, source_contributed
+from omega.validation import agreeing_sources, independent_source_count, source_contributed, wilson_interval
 
 
 class SourceContributionTests(unittest.TestCase):
@@ -31,6 +31,22 @@ class SourceContributionTests(unittest.TestCase):
             "failed_feed": {"ok": False, "fixtures": 10},
         }
         self.assertEqual(independent_source_count(statuses), 2)
+
+
+class WilsonIntervalTests(unittest.TestCase):
+    def test_known_fifty_percent_interval(self):
+        interval = wilson_interval(50, 100)
+        self.assertAlmostEqual(interval[0], 0.4038, places=3)
+        self.assertAlmostEqual(interval[1], 0.5962, places=3)
+
+    def test_all_successes_and_no_successes_stay_bounded(self):
+        self.assertEqual(wilson_interval(10, 10)[1], 1.0)
+        self.assertEqual(wilson_interval(0, 10)[0], 0.0)
+
+    def test_empty_or_invalid_counts_return_none(self):
+        self.assertIsNone(wilson_interval(0, 0))
+        self.assertIsNone(wilson_interval(11, 10))
+        self.assertIsNone(wilson_interval(-1, 10))
 
 
 class FixtureAgreementTests(unittest.TestCase):
