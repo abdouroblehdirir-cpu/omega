@@ -24,6 +24,9 @@ jobs:
       - name: Validate Python syntax
         run: python -m compileall -q scripts/omega
 
+      - name: Run validation unit tests
+        run: python -m unittest discover -s tests -v
+
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
