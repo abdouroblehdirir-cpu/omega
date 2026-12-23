@@ -21,6 +21,16 @@ def _provider_key(source_name: str) -> str:
     return aliases.get(source_name, source_name)
 
 
+def independent_source_count(source_statuses: dict[str, dict]) -> int:
+    """Count successful fixture providers, not endpoints, in pipeline status."""
+    providers = {
+        _provider_key(name)
+        for name, status in source_statuses.items()
+        if source_contributed(status)
+    }
+    return len(providers)
+
+
 def agreeing_sources(source_values: dict[str, str], max_date_days: int = 1,
                      max_kickoff_hours: int = 6) -> list[str]:
     """Keep independent sources agreeing with the first source on date and available kickoff times.
