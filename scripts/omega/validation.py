@@ -88,6 +88,26 @@ def _parse_kickoff(value: str | None) -> datetime | None:
         return None
 
 
+def result_provenance_summary(matches: list[dict]) -> dict:
+    """Summarize score provenance without treating a single feed as independent verification."""
+    total = len(matches)
+    providers = sorted({str(m.get("_result_source") or "unknown") for m in matches})
+    verified = sum(1 for m in matches if m.get("_result_verification") == "independently_verified")
+    conflicts = sum(1 for m in matches if m.get("_result_verification") == "conflict")
+    unknown = sum(1 for m in matches if m.get("_result_verification") not in
+                  {"single_source", "independently_verified", "conflict"})
+    return {
+        "total": total,
+        "independently_verified": verified,
+        "single_source": sum(1 for m in matches if m.get("_result_verification") == "single_source"),
+        "conflicts": conflicts,
+        "unclassified": unknown,
+        "providers": providers,
+        "status": "single_source" if total and verified == 0 else ("mixed" if verified < total else "independently_verified"),
+        "warning": "Historical scores currently originate from football-data.co.uk only; no independent historical score reconciliation has been performed."
+    }
+
+
 def wilson_interval(successes: int, total: int, z: float = 1.959963984540054):
     """Return a two-sided Wilson score interval for a binomial proportion.
 
