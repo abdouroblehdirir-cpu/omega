@@ -25,6 +25,7 @@ from difflib import SequenceMatcher
 from zoneinfo import ZoneInfo
 
 from . import config as C
+from .validation import reconcile_result_records
 
 EAT = ZoneInfo(C.EAT)
 UK = ZoneInfo(C.UK_TZ)
@@ -307,8 +308,10 @@ def fetch_history(force_fresh: bool = False, log=print):
         seen.add(k)
         uniq.append(m)
 
+    uniq, result_reconciliation = reconcile_openligadb_history(uniq, force_fresh=force_fresh, log=log)
     competitions = build_competitions(uniq)
-    status = {"ok": len(jobs) - len(errors), "total": len(jobs), "errors": errors[:6]}
+    status = {"ok": len(jobs) - len(errors), "total": len(jobs), "errors": errors[:6],
+              "result_reconciliation": result_reconciliation}
     log(f"[history] {len(uniq)} matches, {len(competitions)} competitions, errors={len(errors)}")
     return uniq, competitions, status
 
