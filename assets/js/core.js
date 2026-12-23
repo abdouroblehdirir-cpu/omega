@@ -6,6 +6,7 @@
   const state = {
     data: { meta: null, predictions: null, performance: null, news: null, ledger: null, health: null },
     offline: false,
+    partial: false,
     lastLoad: 0,
     lastAttempt: 0,
     loading: false,
@@ -84,7 +85,7 @@
   }
   function freshness() {
     const m = state.data.meta;
-    if (state.offline) return m
+    if (state.offline) return state.partial
       ? { cls: "warn", key: "data_partial" }
       : { cls: "bad", key: "data_offline" };
     if (!m) return { cls: "warn", key: "data_aging" };
@@ -288,7 +289,9 @@
     b.className = "badge " + f.cls;
     const txt = $("#fresh-text"); if (txt) txt.textContent = t(f.key);
     const m = state.data.meta;
-    b.title = state.offline ? t("offline_note") : (m ? t("updated", { t: m.generated_at_eat }) : "");
+    b.title = state.offline
+      ? t(state.partial ? "partial_note" : "offline_note")
+      : (m ? t("updated", { t: m.generated_at_eat }) : "");
   }
   function updateCountdown() {
     const el = $("#countdown");
@@ -402,6 +405,7 @@
       if (cached && cached.meta) state.data = cached;
     }
     state.offline = failures.length > 0;
+    state.partial = successes > 0 && failures.length > 0;
     state.dataErrors = failures;
     KEYS.forEach((k) => { state[k] = state.data[k]; });
     state.loading = false;
