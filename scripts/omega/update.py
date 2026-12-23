@@ -23,6 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from omega import config as C          # noqa: E402
 from omega import engine as E          # noqa: E402
 from omega import fetch as F           # noqa: E402
+from omega.validation import agreeing_sources, source_contributed  # noqa: E402
 from omega.models import MODEL_NAMES   # noqa: E402
 
 EAT = ZoneInfo(C.EAT)
@@ -210,41 +211,9 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
             e["kickoff_eat"] = None
             e["date_eat"] = e["date"]
             e["time_tbc"] = True
-        # Verification requires independent source agreement on the fixture date.
-        # When both sources publish kick-off times, they must also be within six hours.
-        # Date-only feeds can confirm fixture existence/date, but cannot contradict a
-        # published time they do not provide.
-        srcs = e["sources"]
-        primary_item = next(iter(srcs.items()), (None, None))
-        primary_name, primary_value = primary_item
-        primary_date = (primary_value or "")[:10]
-        primary_kickoff = None
-        if primary_value and "T" in primary_value:
-            try:
-                primary_kickoff = datetime.strptime(primary_value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
-            except ValueError:
-                primary_kickoff = None
-        agree = []
-        for name, val in srcs.items():
-            source_date = (val or "")[:10]
-            if not primary_date or not source_date:
-                continue
-            try:
-                date_diff = abs((date.fromisoformat(source_date) - date.fromisoformat(primary_date)).days)
-            except ValueError:
-                continue
-            if date_diff > 1:
-                continue
-            source_kickoff = None
-            if val and "T" in val:
-                try:
-                    source_kickoff = datetime.strptime(val, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
-                except ValueError:
-                    pass
-            if primary_kickoff and source_kickoff:
-                if abs(source_kickoff - primary_kickoff) > timedelta(hours=6):
-                    continue
-            agree.append(name)
+        # Verification requires independent source agreement on date and,
+        # when both feeds publish them, compatible UTC kick-off times.
+        agree = agreeing_sources(e["sources"])
         e["sources"] = agree
         e["verified"] = len(agree) >= 2
         e["date"] = e["date_eat"]
@@ -645,11 +614,6 @@ def main() -> int:
     band_bad = [b for b in bands if b["n"] >= 100 and abs(b["hit_rate"] - b["avg_pred"]) > 0.08]
     check("calibration_bands", len(band_bad) == 0, len(band_bad), "0 bands with n>=100 off by > 0.08")
     check("active_models", sum(1 for w in mw.values() if w >= 0.05) >= 4, sum(1 for w in mw.values() if w >= 0.05), ">= 4 models with weight >= 5%")
-    def source_contributed(s):
-        # A successful HTTP response with an empty feed is not an active fixture source.
-        # Prefer resolved/matched counts where the collector exposes them.
-        n = s.get("resolved", s.get("matched", s.get("fixtures", 0)))
-        return bool(s.get("ok")) and int(n or 0) > 0
     active_fixture_sources = sum(1 for s in fix_status.values() if source_contributed(s))
     check("fixture_sources", active_fixture_sources >= 2, active_fixture_sources,
           ">= 2 sources returning usable fixtures")
