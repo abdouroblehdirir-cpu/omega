@@ -130,8 +130,10 @@
       const ci = item && item.hit_rate_ci;
       return ci && ci.length === 2 ? O.pct(ci[0]) + "–" + O.pct(ci[1]) + " (n=" + O.int(item.n) + ")" : "—";
     }
-    const uncertaintyLine = '<p class="tbl-note"><b>' + esc(t("uncertainty_note")) + '</b><br>1X2: ' +
-      esc(intervalText(uncertainty.one_x_two)) + ' · Safest: ' + esc(intervalText(uncertainty.safest)) + "</p>";
+    const uncertaintyLine = uncertainty.one_x_two && uncertainty.safest
+      ? '<p class="tbl-note"><b>' + esc(t("uncertainty_note")) + '</b><br>1X2: ' +
+        esc(intervalText(uncertainty.one_x_two)) + ' · Safest: ' + esc(intervalText(uncertainty.safest)) + "</p>"
+      : "";
     const btBody = '<p class="sec-sub">' + esc(t("bt_note", { a: perf.window.start_main, b: perf.window.start_extra, c: perf.window.end || perf.today_eat })) + "</p>" +
       tbl([{ label: t("col_system") }, { label: t("col_matches"), num: true }, { label: t("col_brier"), num: true }, { label: t("col_logloss"), num: true }, { label: t("hit_rate"), num: true }], btRows) +
       uncertaintyLine +
