@@ -21,7 +21,6 @@ import unicodedata
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
-from difflib import SequenceMatcher
 from zoneinfo import ZoneInfo
 
 from . import config as C
@@ -205,7 +204,10 @@ def _parse_openligadb_season(payload: str, resolver: "TeamResolver", comp: str =
         if not home or not away:
             continue
 
-        results = match.get("matchResults") or []
+        results = match.get("matchResults")
+        if not isinstance(results, list):
+            continue
+        results = [r for r in results if isinstance(r, dict)]
         final = next((r for r in results if
                       (r.get("resultTypeKind") or r.get("kind")) == "After90Minutes"), None)
         if final is None:
@@ -239,7 +241,8 @@ def reconcile_openligadb_history(primary_matches: list[dict], force_fresh: bool 
     """Reconcile Bundesliga historical scores against OpenLigaDB, preserving unmatched rows."""
     resolver = TeamResolver(primary_matches)
     seasons = sorted({int("20" + code[:2]) for code in C.SEASONS})
-    secondary, errors, fetched = [], [], 0
+    secondary, errors, fetched, seasons_with_results = [], [], 0, 0
+    season_details = []
 
     for season in seasons:
         url = f"https://api.openligadb.de/getmatchdata/bl1/{season}"
@@ -248,11 +251,38 @@ def reconcile_openligadb_history(primary_matches: list[dict], force_fresh: bool 
         try:
             payload = cached_get(url, f"openligadb_bl1_{season}.json",
                                  max_age_h=age_hours, fresh=force_fresh)
+            decoded = json.loads(payload)
+            if not isinstance(decoded, list) or not decoded:
+                raise ValueError("response is not a non-empty JSON match list")
+            structured = [
+                match for match in decoded
+                if isinstance(match, dict)
+                and isinstance(match.get("team1"), dict)
+                and isinstance(match.get("team2"), dict)
+                and isinstance(match.get("matchResults"), list)
+            ]
+            if not structured:
+                raise ValueError("response contains no structurally usable match records")
             rows = _parse_openligadb_season(payload, resolver)
             secondary.extend(rows)
             fetched += 1
+            if rows:
+                seasons_with_results += 1
+            season_details.append({
+                "season": season, "status": "ok" if rows else "fetched_no_usable_results",
+                "records_received": len(decoded), "structured_records": len(structured),
+                "finished_records": sum(1 for match in structured if match.get("matchIsFinished") is True),
+                "parsed_results": len(rows),
+                "rejected_or_unresolved": max(0, len(structured) - len(rows)),
+            })
         except Exception as exc:  # noqa: BLE001
             errors.append(f"{season}: {exc}")
+            season_details.append({
+                "season": season, "status": "error", "records_received": 0,
+                "structured_records": 0, "finished_records": 0,
+                "parsed_results": 0, "rejected_or_unresolved": 0,
+                "error": str(exc)[:240],
+            })
 
     reconciled = reconcile_result_records(primary_matches, secondary)
     bundesliga_rows = [row for row in reconciled if row.get("comp") == "D1"]
@@ -262,7 +292,8 @@ def reconcile_openligadb_history(primary_matches: list[dict], force_fresh: bool 
     matched = verified + conflicts
     status = {
         "provider": "OpenLigaDB", "league": "bl1", "seasons_requested": len(seasons),
-        "seasons_fetched": fetched, "secondary_results": len(secondary),
+        "seasons_fetched": fetched, "seasons_with_results": seasons_with_results,
+        "season_details": season_details, "secondary_results": len(secondary),
         "primary_bundesliga_records": len(bundesliga_rows),
         "independently_verified": verified, "conflicts": conflicts,
         "unresolved_duplicates": duplicate, "unmatched_or_unresolved": len(bundesliga_rows) - matched,
@@ -506,7 +537,7 @@ class TeamResolver:
         for comp, ts in self.teams.items():
             idx = {}
             for t in ts:
-                idx.setdefault(norm_team(t), t)
+                idx.setdefault(norm_team(t), []).append(t)
             self._norm_index[comp] = idx
         self._cache = {}
 
@@ -528,25 +559,15 @@ class TeamResolver:
         n = norm_team(raw)
         if not n:
             return None
+        # Only exact normalized identities are safe for historical score verification.
+        # If multiple canonical teams collapse to the same normalized key, leave unresolved.
         if n in idx:
-            return idx[n]
+            matches = idx[n]
+            return matches[0] if len(matches) == 1 else None
         if n in ALIASES and ALIASES[n] in canon:
             return ALIASES[n]
-        # prefix / containment match (prefer longest canonical name)
-        best = []
-        for t in canon:
-            nt = norm_team(t)
-            if len(nt) < 4:
-                continue
-            if n.startswith(nt) or nt.startswith(n) or (len(nt) >= 5 and nt in n):
-                best.append((len(nt), t))
-        if best:
-            best.sort(reverse=True)
-            return best[0][1]
-        # fuzzy fallback
-        scored = sorted(((SequenceMatcher(None, n, norm_team(t)).ratio(), t) for t in canon), reverse=True)
-        if scored and scored[0][0] >= 0.86:
-            return scored[0][1]
+        # No prefix, containment, or fuzzy fallback: plausible-looking near matches
+        # must never be promoted to independent score verification.
         return None
 
 
