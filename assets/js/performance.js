@@ -138,7 +138,9 @@
     const provenanceLine = resultProv.total != null
       ? '<p class="disclaimer"><b>' + esc(t("result_provenance_note", {
           single: O.int(resultProv.single_source || 0),
-          verified: O.int(resultProv.independently_verified || 0)
+          verified: O.int(resultProv.independently_verified || 0),
+          coverage: O.int(resultProv.coverage_pct || 0),
+          conflicts: O.int(resultProv.conflicts || 0)
         })) + '</b></p>'
       : "";
     const btBody = '<p class="sec-sub">' + esc(t("bt_note", { a: perf.window.start_main, b: perf.window.start_extra, c: perf.window.end || perf.today_eat })) + "</p>" + provenanceLine +
