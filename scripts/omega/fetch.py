@@ -184,6 +184,87 @@ def _parse_fd_extra(text: str, code: str) -> list[dict]:
     return out
 
 
+
+def _parse_openligadb_season(payload: str, resolver: "TeamResolver", comp: str = "D1") -> list[dict]:
+    """Parse only completed Bundesliga matches with an explicit regulation-time result."""
+    try:
+        matches = json.loads(payload)
+    except (TypeError, json.JSONDecodeError):
+        return []
+    if not isinstance(matches, list):
+        return []
+
+    out = []
+    for match in matches:
+        if not isinstance(match, dict) or match.get("matchIsFinished") is not True:
+            continue
+        team1 = (match.get("team1") or {}).get("teamName") or ""
+        team2 = (match.get("team2") or {}).get("teamName") or ""
+        home, away = resolver.resolve(comp, team1), resolver.resolve(comp, team2)
+        if not home or not away:
+            continue
+
+        results = match.get("matchResults") or []
+        final = next((r for r in results if
+                      (r.get("resultTypeKind") or r.get("kind")) == "After90Minutes"), None)
+        if final is None:
+            # Legacy OpenLigaDB records: accept an explicit full-time label only.
+            final = next((r for r in results if
+                          (r.get("resultName") or "").strip().casefold() in
+                          {"endergebnis", "end result", "full time", "full-time"}), None)
+        if final is None:
+            continue
+        try:
+            hg, ag = int(final["pointsTeam1"]), int(final["pointsTeam2"])
+        except (KeyError, TypeError, ValueError):
+            continue
+
+        kickoff = match.get("matchDateTime") or match.get("matchDateTimeUTC") or ""
+        match_date = kickoff[:10]
+        if not re.fullmatch(r"\\d{4}-\\d{2}-\\d{2}", match_date):
+            continue
+        out.append({
+            "comp": comp, "date": match_date, "home": home, "away": away,
+            "hg": hg, "ag": ag, "_result_source": "OpenLigaDB",
+            "_result_verification": "secondary_candidate",
+        })
+    return out
+
+
+def reconcile_openligadb_history(primary_matches: list[dict], force_fresh: bool = False,
+                                  log=print) -> tuple[list[dict], dict]:
+    """Reconcile Bundesliga historical scores against OpenLigaDB, preserving unmatched rows."""
+    resolver = TeamResolver(primary_matches)
+    seasons = sorted({int("20" + code[:2]) for code in C.SEASONS})
+    secondary, errors, fetched = [], [], 0
+
+    for season in seasons:
+        url = f"https://api.openligadb.de/getmatchdata/bl1/{season}"
+        # Completed historical seasons are effectively immutable; refresh the current season daily.
+        age_hours = 24 if season == datetime.now(timezone.utc).year else 24 * 365
+        try:
+            payload = cached_get(url, f"openligadb_bl1_{season}.json",
+                                 max_age_h=age_hours, fresh=force_fresh)
+            rows = _parse_openligadb_season(payload, resolver)
+            secondary.extend(rows)
+            fetched += 1
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f"{season}: {exc}")
+
+    reconciled = reconcile_result_records(primary_matches, secondary)
+    matched = sum(1 for row in reconciled
+                  if row.get("comp") == "D1" and
+                  row.get("_result_verification") in {"independently_verified", "conflict"})
+    status = {
+        "provider": "OpenLigaDB", "league": "bl1", "seasons_requested": len(seasons),
+        "seasons_fetched": fetched, "secondary_results": len(secondary),
+        "reconciled_or_conflicting": matched, "errors": errors[:5],
+    }
+    log(f"[result-check] OpenLigaDB: {len(secondary)} regulation-time results; "
+        f"{matched} Bundesliga records reconciled/conflicting; errors={len(errors)}")
+    return reconciled, status
+
+
 def fetch_history(force_fresh: bool = False, log=print):
     """Download + parse all historical results. Returns (matches, competitions, status)."""
     jobs = []
