@@ -1,11 +1,12 @@
 import json
 import sys
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from omega.fetch import _parse_openligadb_season
+from omega.fetch import TeamResolver, _parse_openligadb_season, reconcile_openligadb_history
 from omega.validation import agreeing_sources, independent_source_count, reconcile_result_records, result_provenance_summary, source_contributed, wilson_interval
 
 
@@ -76,6 +77,16 @@ class OpenLigaDBParserTests(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual((rows[0]["hg"], rows[0]["ag"]), (2, 1))
 
+    def test_malformed_match_results_are_ignored(self):
+        payload = [{
+            "matchIsFinished": True,
+            "matchDateTime": "2025-08-22T20:30:00",
+            "team1": {"teamName": "FC Bayern München"},
+            "team2": {"teamName": "RB Leipzig"},
+            "matchResults": {"resultTypeKind": "After90Minutes", "pointsTeam1": 2, "pointsTeam2": 1},
+        }]
+        self.assertEqual(_parse_openligadb_season(json.dumps(payload), self.Resolver()), [])
+
     def test_ignores_unfinished_or_ambiguous_score_rows(self):
         payload = [{
             "matchIsFinished": True,
@@ -91,6 +102,48 @@ class OpenLigaDBParserTests(unittest.TestCase):
             "matchResults": [],
         }]
         self.assertEqual(_parse_openligadb_season(json.dumps(payload), self.Resolver()), [])
+
+class StrictTeamResolutionTests(unittest.TestCase):
+    def test_exact_normalized_and_explicit_aliases_resolve(self):
+        resolver = TeamResolver([
+            {"comp": "D1", "home": "Bayern Munich", "away": "Leverkusen"},
+        ])
+        self.assertEqual(resolver.resolve("D1", "Bayern München"), "Bayern Munich")
+        self.assertEqual(resolver.resolve("D1", "Bayer 04 Leverkusen"), "Leverkusen")
+
+    def test_normalization_collision_is_ambiguous(self):
+        resolver = TeamResolver([
+            {"comp": "D1", "home": "FC Köln", "away": "Koln"},
+        ])
+        self.assertIsNone(resolver.resolve("D1", "Köln"))
+
+    def test_fuzzy_or_prefix_near_match_is_not_accepted(self):
+        resolver = TeamResolver([
+            {"comp": "D1", "home": "Bayern Munich", "away": "Bayer Leverkusen"},
+        ])
+        self.assertIsNone(resolver.resolve("D1", "Bayern Munich II"))
+        self.assertIsNone(resolver.resolve("D1", "Bayer Leverkusenn"))
+
+
+class OpenLigaDBIngestionStatusTests(unittest.TestCase):
+    def test_empty_success_response_is_not_counted_as_fetched(self):
+        with patch("omega.fetch.C.SEASONS", ["2526"]), patch(
+            "omega.fetch.cached_get", return_value="[]"
+        ):
+            _, status = reconcile_openligadb_history([], log=lambda *_: None)
+        self.assertEqual(status["seasons_fetched"], 0)
+        self.assertEqual(status["seasons_with_results"], 0)
+        self.assertEqual(status["season_details"][0]["status"], "error")
+        self.assertIn("non-empty", status["errors"][0])
+
+    def test_malformed_response_is_not_counted_as_fetched(self):
+        with patch("omega.fetch.C.SEASONS", ["2526"]), patch(
+            "omega.fetch.cached_get", return_value='{"events":[]}'
+        ):
+            _, status = reconcile_openligadb_history([], log=lambda *_: None)
+        self.assertEqual(status["seasons_fetched"], 0)
+        self.assertEqual(status["season_details"][0]["status"], "error")
+
 
 class HistoricalReconciliationTests(unittest.TestCase):
     def setUp(self):
