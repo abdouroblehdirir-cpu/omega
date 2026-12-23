@@ -31,6 +31,7 @@
     retry: ["Retry", "Réessayer"],
     no_data: ["No data yet. The next automated run will fill this section.", "Pas encore de données. La prochaine exécution automatique remplira cette section."],
     offline_note: ["Network unavailable — showing the last data loaded in this browser.", "Réseau indisponible — affichage des dernières données chargées dans ce navigateur."],
+    partial_note: ["Some data files could not be refreshed. Available data is shown.", "Certains fichiers n’ont pas pu être actualisés. Les données disponibles sont affichées."],
 
     // ------------------------------------------------------------------ home
     hero_kicker: ["FREE · OPEN DATA · PUBLIC LEDGER · UPDATED EVERY 30 MINUTES", "GRATUIT · DONNÉES OUVERTES · REGISTRE PUBLIC · MIS À JOUR TOUTES LES 30 MINUTES"],
