@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from omega import config as C          # noqa: E402
 from omega import engine as E          # noqa: E402
 from omega import fetch as F           # noqa: E402
-from omega.validation import agreeing_sources, independent_source_count, source_contributed  # noqa: E402
+from omega.validation import agreeing_sources, independent_source_count, source_contributed, wilson_interval  # noqa: E402
 from omega.models import MODEL_NAMES   # noqa: E402
 
 EAT = ZoneInfo(C.EAT)
@@ -622,11 +622,27 @@ def main() -> int:
     gate_ok = all(c["ok"] for c in checks)
     gate = {"ok": gate_ok, "checks": checks}
 
+    safest_hits, safest_n = agg["markets"]["safest"]
+    uncertainty = {
+        "method": "95% Wilson score interval for binomial hit rates",
+        "one_x_two": {
+            "hits": agg["hit1x2"], "n": agg["n"],
+            "hit_rate_ci": wilson_interval(agg["hit1x2"], agg["n"]),
+        },
+        "safest": {
+            "hits": safest_hits, "n": safest_n,
+            "hit_rate_ci": wilson_interval(safest_hits, safest_n),
+        },
+        "small_sample_threshold": 100,
+        "warning": "Intervals describe sampling uncertainty in hit rates; they do not measure model drift, source errors, market-price availability, or profitability.",
+    }
+
     perf = {
         "generated_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "today_eat": today_eat.strftime("%Y-%m-%d"),
         "omega": omega, "league_baseline": league_baseline, "prev12": prev12,
         "models": models, "markets": markets, "leagues": leagues, "seasons": seasons, "monthly": monthly,
+        "uncertainty": uncertainty,
         "bands": bands, "bands_safest": bands_safest, "thresholds": thresholds, "value": value,
         "bookmaker_margins": margins, "live_record": lr, "gate": gate,
         "calibration": calib, "weights": mw,
