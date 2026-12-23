@@ -645,7 +645,14 @@ def main() -> int:
     band_bad = [b for b in bands if b["n"] >= 100 and abs(b["hit_rate"] - b["avg_pred"]) > 0.08]
     check("calibration_bands", len(band_bad) == 0, len(band_bad), "0 bands with n>=100 off by > 0.08")
     check("active_models", sum(1 for w in mw.values() if w >= 0.05) >= 4, sum(1 for w in mw.values() if w >= 0.05), ">= 4 models with weight >= 5%")
-    check("fixture_sources", sum(1 for s in fix_status.values() if s.get("ok")) >= 2, sum(1 for s in fix_status.values() if s.get("ok")), ">= 2 live sources")
+    def source_contributed(s):
+        # A successful HTTP response with an empty feed is not an active fixture source.
+        # Prefer resolved/matched counts where the collector exposes them.
+        n = s.get("resolved", s.get("matched", s.get("fixtures", 0)))
+        return bool(s.get("ok")) and int(n or 0) > 0
+    active_fixture_sources = sum(1 for s in fix_status.values() if source_contributed(s))
+    check("fixture_sources", active_fixture_sources >= 2, active_fixture_sources,
+          ">= 2 sources returning usable fixtures")
     check("fixture_verification", counts["fixtures_total"] > 0 and counts["fixtures_verified"] / counts["fixtures_total"] >= 0.5,
           counts["fixtures_verified"], ">= 50% verified by 2+ sources")
     gate_ok = all(c["ok"] for c in checks)
