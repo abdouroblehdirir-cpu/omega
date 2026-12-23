@@ -49,6 +49,7 @@ def agreeing_sources(source_values: dict[str, str], max_date_days: int = 1,
 
     primary_kickoff = _parse_kickoff(primary_value)
     agree = []
+    accepted_kickoffs = []
     seen_providers = set()
     for name, value in source_values.items():
         provider = _provider_key(name)
@@ -66,11 +67,15 @@ def agreeing_sources(source_values: dict[str, str], max_date_days: int = 1,
             continue
 
         source_kickoff = _parse_kickoff(value)
-        if primary_kickoff and source_kickoff:
-            if abs(source_kickoff - primary_kickoff) > timedelta(hours=max_kickoff_hours):
-                continue
+        if source_kickoff and any(
+            abs(source_kickoff - accepted) > timedelta(hours=max_kickoff_hours)
+            for accepted in accepted_kickoffs
+        ):
+            continue
         agree.append(name)
         seen_providers.add(provider)
+        if source_kickoff:
+            accepted_kickoffs.append(source_kickoff)
     return agree
 
 
