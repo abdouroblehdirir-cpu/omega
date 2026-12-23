@@ -62,6 +62,17 @@ class FixtureAgreementTests(unittest.TestCase):
         }
         self.assertEqual(agreeing_sources(sources), ["primary", "date_only"])
 
+    def test_secondary_kickoff_times_are_compared_pairwise(self):
+        sources = {
+            "date_only_primary": "2026-12-24",
+            "source_a": "2026-12-24T08:00:00Z",
+            "source_b": "2026-12-24T19:00:00Z",
+        }
+        self.assertEqual(
+            agreeing_sources(sources),
+            ["date_only_primary", "source_a"],
+        )
+
     def test_two_endpoints_from_one_provider_count_once(self):
         sources = {
             "football-data": "2026-12-24T15:00:00Z",
