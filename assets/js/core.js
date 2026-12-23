@@ -84,7 +84,9 @@
   }
   function freshness() {
     const m = state.data.meta;
-    if (state.offline && !m) return { cls: "bad", key: "data_offline" };
+    if (state.offline) return m
+      ? { cls: "warn", key: "data_partial" }
+      : { cls: "bad", key: "data_offline" };
     if (!m) return { cls: "warn", key: "data_aging" };
     const ageMin = (Date.now() - new Date(m.generated_at).getTime()) / 60000;
     if (ageMin < 45) return { cls: "ok", key: "data_fresh" };
@@ -410,8 +412,10 @@
     state.nextRefresh = Date.now() + state.refreshMinutes * 60000;
     if (manual) {
       const stamp = state.data.meta ? " · " + state.data.meta.generated_at_eat : "";
-      if (failures.length) toast((successes ? "Partial refresh · " : "Refresh unavailable · ") + failures.slice(0, 3).join(", "));
-      else toast(t("data_fresh") + stamp);
+      if (failures.length) {
+        const details = failures.slice(0, 3).join(", ");
+        toast(t(successes ? "refresh_partial" : "refresh_failed", { details: details }));
+      } else toast(t("data_fresh") + stamp);
     }
     updateFreshness();
     updateCountdown();
