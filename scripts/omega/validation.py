@@ -13,12 +13,21 @@ def source_contributed(status: dict) -> bool:
         return False
 
 
+def _provider_key(source_name: str) -> str:
+    """Collapse multiple endpoints from one provider into one independent source."""
+    aliases = {
+        "thesportsdb_next": "thesportsdb",
+    }
+    return aliases.get(source_name, source_name)
+
+
 def agreeing_sources(source_values: dict[str, str], max_date_days: int = 1,
                      max_kickoff_hours: int = 6) -> list[str]:
-    """Keep sources agreeing with the first source on date and available kickoff times.
+    """Keep independent sources agreeing with the first source on date and available kickoff times.
 
     A date-only feed can confirm the fixture date, but it cannot contradict a
     kickoff time it does not publish. Times are expected in UTC ISO format.
+    Multiple endpoints belonging to the same provider count only once.
     """
     if not source_values:
         return []
@@ -30,7 +39,11 @@ def agreeing_sources(source_values: dict[str, str], max_date_days: int = 1,
 
     primary_kickoff = _parse_kickoff(primary_value)
     agree = []
+    seen_providers = set()
     for name, value in source_values.items():
+        provider = _provider_key(name)
+        if provider in seen_providers:
+            continue
         source_date = (value or "")[:10]
         if not source_date:
             continue
@@ -47,6 +60,7 @@ def agreeing_sources(source_values: dict[str, str], max_date_days: int = 1,
             if abs(source_kickoff - primary_kickoff) > timedelta(hours=max_kickoff_hours):
                 continue
         agree.append(name)
+        seen_providers.add(provider)
     return agree
 
 
