@@ -14,11 +14,24 @@
     live: false,
     valEv: "0",
     valMinP: "0",
+    view: "simple",
     open: new Set(),
     openOdds: new Set(),
+    catOpen: new Set(),
     focus: null,
     shellBuilt: false,
   };
+  try {
+    const sv = localStorage.getItem("omega_pred_view");
+    if (sv === "detailed" || sv === "simple") st.view = sv;
+    const so = JSON.parse(localStorage.getItem("omega_pred_drawers") || "null");
+    if (so && so.open) so.open.forEach((id) => st.open.add(id));
+    if (so && so.odds) so.odds.forEach((id) => st.openOdds.add(id));
+  } catch (e) { /* ignore */ }
+  function persistDrawers() {
+    try { localStorage.setItem("omega_pred_drawers", JSON.stringify({ open: Array.from(st.open).slice(-200), odds: Array.from(st.openOdds).slice(-200) })); } catch (e) { /* ignore */ }
+  }
+  function isShort(s) { return s && s.fair != null && s.fair <= 1.15; }
 
   function pred() { return O.state.predictions; }
   function dates() { return ((pred() && pred().dates) || []).slice().sort(); }
@@ -93,8 +106,8 @@
   function mktRow(name, pick, p, cls) {
     return '<div class="mkt-row"><span class="m-name">' + esc(name) + '</span><span class="m-pick">' + esc(pick) + "</span>" + O.pbar(p, cls || "") + '<span class="m-p">' + O.pct(p) + "</span></div>";
   }
-  function catBlock(title, rows) {
-    return '<details class="acc sub"><summary><span class="chev" aria-hidden="true">›</span> ' + esc(title) + '</summary><div class="acc-body">' + rows + "</div></details>";
+  function catBlock(key, title, rows) {
+    return '<details class="acc sub" data-key="' + esc(key) + '"' + (st.catOpen.has(key) ? " open" : "") + '><summary><span class="chev" aria-hidden="true">›</span> ' + esc(title) + '</summary><div class="acc-body">' + rows + "</div></details>";
   }
 
   function marketsDrawer(f) {
@@ -123,7 +136,7 @@
       mktRow(t("cat_specials") + " · odd", "ODD", 1 - (sp.even || 0), ""),
     ].join("");
     return '<div class="fx-drawer' + (st.open.has(f.id) ? " open" : "") + '" id="mk-' + esc(f.id) + '">' +
-      catBlock(t("cat_result"), result) + catBlock(t("cat_goals"), goals) + catBlock(t("cat_score"), score) + catBlock(t("cat_specials"), specials) +
+      catBlock(f.id + ":result", t("cat_result"), result) + catBlock(f.id + ":goals", t("cat_goals"), goals) + catBlock(f.id + ":score", t("cat_score"), score) + catBlock(f.id + ":specials", t("cat_specials"), specials) +
       '<p class="tiny dim" style="margin:8px 0 0">' + esc(t("top_scores")) + ": " + f.top_scores.slice(0, 3).map((s) => s[0] + " " + O.pct(s[1])).join(" · ") + "</p></div>";
   }
 
@@ -161,10 +174,12 @@
     if (rated) {
       const p = f.probs, s = f.safest, tp = f.top_pick;
       const vals = (f.value || []).map((v) => '<span class="chip"><b>' + esc(O.pickLabel(v.pick)) + "</b> @ " + O.num(v.odds) + " · EV +" + O.pct(v.ev) + "</span>").join("");
+      const xgRow = '<div class="xg-line"><span>xG <b>' + O.num(f.xg.home) + " – " + O.num(f.xg.away) + '</b></span><span>Total <b>' + O.num(f.xg.total) + '</b></span><span>Elo Δ <b>' + (f.ratings.elo_diff > 0 ? "+" : "") + O.num(f.ratings.elo_diff, 0) + "</b></span><span>" + O.stars(f.stars) + "</span></div>";
+      const chipsRow = '<div class="chips">' + f.top_scores.slice(0, 3).map((x) => '<span class="chip">' + esc(x[0]) + " <b>" + O.pct(x[1]) + "</b></span>").join("") + "</div>";
       body = '' +
         probRow(O.pickLabel("1"), p["1x2"][0], "cyan") + probRow(O.pickLabel("X"), p["1x2"][1], "violet") + probRow(O.pickLabel("2"), p["1x2"][2], "magenta") +
-        '<div class="xg-line"><span>xG <b>' + O.num(f.xg.home) + " – " + O.num(f.xg.away) + '</b></span><span>Total <b>' + O.num(f.xg.total) + '</b></span><span>Elo Δ <b>' + (f.ratings.elo_diff > 0 ? "+" : "") + O.num(f.ratings.elo_diff, 0) + "</b></span><span>" + O.stars(f.stars) + "</span></div>" +
-        '<div class="chips">' + f.top_scores.slice(0, 3).map((x) => '<span class="chip">' + esc(x[0]) + " <b>" + O.pct(x[1]) + "</b></span>").join("") + "</div>" +
+        '<div class="fx-secondary">' + xgRow + chipsRow + "</div>" +
+        '<details class="fx-more"><summary>' + esc(t("xg_label") + " · " + t("top_scores")) + '</summary><div class="fx-more-body">' + xgRow + chipsRow + "</div></details>" +
         '<div class="picks-row">' +
         '<div class="pick-box"><span class="pb-lab">' + esc(t("top_pick")) + '</span><span class="pb-pick">' + esc(O.pickLabel(tp.pick)) + '</span><div class="pb-meta">' + O.pct(tp.p) + " · " + esc(t("fair_odds")) + " " + O.num(tp.fair) + "</div></div>" +
         '<div class="pick-box safest"><span class="pb-lab">' + esc(t("safest_pick")) + '</span><span class="pb-pick">' + esc(O.pickLabel(s.pick)) + '</span><div class="pb-meta">' + O.pct(s.p) + " · " + esc(t("fair_odds")) + " " + O.num(s.fair) + " · " + esc(t("mkt_" + s.market).split(" (")[0]) + "</div></div>" +
@@ -184,12 +199,51 @@
       '<div class="fx-badges">' + badges.join("") + "</div>" + body + "</div></article>";
   }
 
+  // -------------------------------------------------------- simple list
+  function simpleView(list) {
+    if (!list.length) return '<div class="empty"><span class="big">∅</span>' + esc(t("empty_filtered")) + "</div>";
+    const note = '<p class="simple-note small dim">' + esc(t("pred_simple_note")) + "</p>";
+    const rows = list.map((f) => {
+      const ko = f.kickoff_eat ? f.kickoff_eat.slice(11) + " EAT" : t("tbc");
+      const when = O.fmtDateShort(f.date_eat) + " · " + ko;
+      if (!f.rated) {
+        return '<div class="fx-row unrated" role="listitem"><span class="fr-time">' + esc(when) + '</span><span class="fr-match"><b>' + esc(f.home || f.raw_home) + " vs " + esc(f.away || f.raw_away) + "</b><small>" + O.flag(f.country_en) + " " + esc(O.lname(f, "league")) + '</small></span><span class="fr-pick"><span class="badge bad"><span class="dot"></span>' + esc(t("b_unrated")) + '</span></span><span class="fr-value"></span><span class="fr-go"></span></div>';
+      }
+      const ls = liveState(f), s = f.safest;
+      const best = (f.value || []).slice().sort((a, b) => b.ev - a.ev)[0];
+      const liveBadge = ls.live ? ' <span class="badge hot"><span class="dot"></span>' + esc(t("b_live")) + "</span>" : (ls.soon ? ' <span class="badge hot"><span class="dot"></span>' + esc(t("b_soon")) + "</span>" : "");
+      return '<div class="fx-row" role="listitem">' +
+        '<span class="fr-time">' + esc(when) + liveBadge + "</span>" +
+        '<span class="fr-match"><b>' + esc(f.home) + " vs " + esc(f.away) + "</b><small>" + O.flag(f.country_en) + " " + esc(O.lname(f, "league")) + " · " + esc(f.verified ? t("b_verified") : t("b_single")) + "</small></span>" +
+        '<span class="fr-pick"><b class="lime">' + esc(O.pickLabel(s.pick)) + "</b><small>" + O.pct(s.p) + " · " + esc(t("fair_odds")) + " <b>" + O.num(s.fair) + "</b>" + (isShort(s) ? ' · <span class="orange">' + esc(t("short_price")) + "</span>" : "") + "</small></span>" +
+        '<span class="fr-value">' + (best ? '<span class="chip"><b>' + esc(O.pickLabel(best.pick)) + "</b> @ " + O.num(best.odds) + " · EV +" + O.pct(best.ev) + "</span>" : "") + "</span>" +
+        '<span class="fr-go"><button type="button" class="btn small ghost" data-open-match="' + esc(f.id) + '">' + esc(t("view_details")) + " ▸</button></span></div>";
+    }).join("");
+    return note + '<div class="simple-list" role="list" aria-label="' + esc(t("nav_pred")) + '">' + rows + "</div>";
+  }
+
+  function syncViewButtons() {
+    $$(".vt-btn").forEach((b) => {
+      const on = b.dataset.view === st.view;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+  }
+  function setView(v) {
+    st.view = v === "detailed" ? "detailed" : "simple";
+    try { localStorage.setItem("omega_pred_view", st.view); } catch (e) { /* ignore */ }
+    applyFilters();
+  }
+
   // ------------------------------------------------------------- boards
   function boardHTML(list) {
     let html = "";
     const rated = list.filter((f) => f.rated);
     if (st.safest) {
-      const safe = rated.slice().sort((a, b) => b.safest.p - a.safest.p).slice(0, 8);
+      const safe = rated.slice().sort((a, b) => {
+        const sa = isShort(a.safest) ? 1 : 0, sb = isShort(b.safest) ? 1 : 0;
+        return sa - sb || b.safest.p - a.safest.p;
+      }).slice(0, 8);
       const allVals = [];
       rated.forEach((f) => (f.value || []).forEach((v) => allVals.push({ f: f, v: v })));
       allVals.sort((a, b) => b.v.ev - a.v.ev);
@@ -214,11 +268,16 @@
             : '<div class="empty">' + esc(t("value_board_none")) + "</div>") +
           "</div>"
         : "";
+      const safeTable = safe.length
+        ? '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>#</th><th>' + esc(t("col_match")) + '</th><th>' + esc(t("col_comp")) + '</th><th>' + esc(t("col_kickoff")) + '</th><th>' + esc(t("col_pick")) + '</th><th>' + esc(t("col_conf")) + '</th><th class="num">' + esc(t("col_fair")) + "</th><th></th></tr></thead><tbody>" +
+          safe.map((f, i) => "<tr><td class=\"num\">" + (i + 1) + '</td><td class="name">' + esc(f.home) + " vs " + esc(f.away) + '</td><td>' + esc(O.lname(f, "league")) + '</td><td class="nowrap">' + esc(f.kickoff_eat ? f.kickoff_eat.slice(11) : "TBC") + '</td><td class="lime">' + esc(O.pickLabel(f.safest.pick)) + '</td><td class="nowrap">' + O.pct(f.safest.p) + " " + O.asciiBar(f.safest.p, 8) + '</td><td class="num nowrap">' + O.num(f.safest.fair) + (isShort(f.safest) ? ' <span class="chip short-chip">' + esc(t("short_price")) + "</span>" : "") + '</td><td class="nowrap">' + O.stars(f.stars) + "</td></tr>").join("") + "</tbody></table></div>"
+        : '<div class="empty">' + esc(t("empty_filtered")) + "</div>";
       html += '<div class="card panel-lime tilt"><div class="sec-head"><h3 class="sec-title" style="font-size:14px">' + esc(t("board_safest_title")) + '</h3><span class="badge ok"><span class="dot"></span>TOP ' + safe.length + "</span></div>" +
         '<p class="sec-sub" style="margin-bottom:8px">' + esc(t("board_safest_sub")) + "</p>" +
-        (safe.length ? '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>#</th><th>' + esc(t("col_match")) + '</th><th>' + esc(t("col_comp")) + '</th><th>' + esc(t("col_kickoff")) + '</th><th>' + esc(t("col_pick")) + '</th><th>' + esc(t("col_conf")) + "</th><th></th></tr></thead><tbody>" +
-          safe.map((f, i) => "<tr><td class=\"num\">" + (i + 1) + '</td><td class="name">' + esc(f.home) + " vs " + esc(f.away) + '</td><td>' + esc(O.lname(f, "league")) + '</td><td class="nowrap">' + esc(f.kickoff_eat ? f.kickoff_eat.slice(11) : "TBC") + '</td><td class="lime">' + esc(O.pickLabel(f.safest.pick)) + '</td><td class="nowrap">' + O.pct(f.safest.p) + " " + O.asciiBar(f.safest.p, 8) + '</td><td class="nowrap">' + O.stars(f.stars) + "</td></tr>").join("") + "</tbody></table></div>" : '<div class="empty">' + esc(t("empty_filtered")) + "</div>") +
         valBlock +
+        '<h4 class="pixel" style="font-size:10px;color:var(--cyan);margin:16px 0 8px">' + esc(t("col_conf")) + " · TOP " + safe.length + "</h4>" +
+        safeTable +
+        '<p class="tbl-note"><a href="performance.html">' + esc(t("perf_link")) + "</a></p>" +
         "</div>";
     }
     if (st.live) {
@@ -259,6 +318,7 @@
       [["3", "next_3h"], ["6", "next_6h"], ["12", "next_12h"], ["24", "next_24h"], ["72", "next_3d"], ["168", "next_7d"]].map((w) => '<option value="' + w[0] + '"' + (st.win === w[0] ? " selected" : "") + ">" + esc(t(w[1])) + "</option>").join("") + "</select></div>" +
       "</div>" +
       '<div class="toggles">' +
+      '<div class="view-toggle" role="group" aria-label="' + esc(t("pred_view_label")) + '"><span class="vt-lab">' + esc(t("pred_view_label")) + '</span><button type="button" class="vt-btn" data-view="simple">' + esc(t("pred_view_simple")) + '</button><button type="button" class="vt-btn" data-view="detailed">' + esc(t("pred_view_detailed")) + "</button></div>" +
       '<label class="switch"><input type="checkbox" id="t-safest"' + (st.safest ? " checked" : "") + '><span class="track" aria-hidden="true"></span><span class="sw-lab">' + esc(t("toggle_safest")) + "</span></label>" +
       '<label class="switch"><input type="checkbox" id="t-live"' + (st.live ? " checked" : "") + '><span class="track" aria-hidden="true"></span><span class="sw-lab">' + esc(t("toggle_live")) + "</span></label>" +
       '<button type="button" class="icon-btn" id="f-reset">' + esc(t("reset_filters")) + "</button>" +
@@ -278,19 +338,36 @@
     on("f-reset", "click", () => { st.comp = "all"; st.win = "all"; st.safest = false; st.live = false; st.valEv = "0"; st.valMinP = "0"; st.date = defaultDate(); $("#f-comp").value = "all"; $("#f-win").value = "all"; $("#t-safest").checked = false; $("#t-live").checked = false; $("#f-date").value = st.date; applyFilters(); });
     on("d-prev", "click", () => stepDate(-1));
     on("d-next", "click", () => stepDate(1));
+    $$(".vt-btn").forEach((b) => b.addEventListener("click", () => setView(b.dataset.view)));
+    syncViewButtons();
     const grid = $("#grid");
     grid.addEventListener("click", (e) => {
+      const openBtn = e.target.closest("button[data-open-match]");
+      if (openBtn) {
+        st.focus = openBtn.dataset.openMatch;
+        st.view = "detailed";
+        try { localStorage.setItem("omega_pred_view", "detailed"); } catch (err) { /* ignore */ }
+        applyFilters();
+        return;
+      }
       const btn = e.target.closest("button[data-act]");
       if (!btn) return;
       const id = btn.dataset.id;
       const set = btn.dataset.act === "markets" ? st.open : st.openOdds;
       const open = !set.has(id);
       if (open) set.add(id); else set.delete(id);
+      persistDrawers();
       btn.setAttribute("aria-expanded", open ? "true" : "false");
       const panel = document.getElementById((btn.dataset.act === "markets" ? "mk-" : "od-") + id);
       if (panel) panel.classList.toggle("open", open);
       btn.textContent = btn.dataset.act === "markets" ? (open ? t("hide_markets") : t("all_markets")) + " ▾" : (open ? t("hide_odds") : t("odds_value")) + " ▾";
     });
+    // remember sub-drawer (details) state inside market cards
+    grid.addEventListener("toggle", (e) => {
+      const d = e.target && e.target.closest ? e.target.closest("details.acc[data-key]") : null;
+      if (!d) return;
+      if (d.open) st.catOpen.add(d.dataset.key); else st.catOpen.delete(d.dataset.key);
+    }, true);
     const boardEl = $("#board");
     if (boardEl) boardEl.addEventListener("change", (e) => {
       if (e.target.id === "v-ev") st.valEv = e.target.value;
@@ -345,7 +422,15 @@
     if (sparse) sparse.innerHTML = sparseHTML(list);
     const grid = $("#grid");
     if (grid) {
-      grid.innerHTML = list.length ? list.map(card).join("") : '<div class="empty" style="grid-column:1/-1"><span class="big">∅</span>' + esc(t("empty_filtered")) + "</div>";
+      if (st.view === "simple") {
+        grid.className = "fx-simple";
+        grid.innerHTML = simpleView(list);
+      } else {
+        grid.className = "fx-grid";
+        grid.innerHTML = list.length ? list.map(card).join("") : '<div class="empty" style="grid-column:1/-1"><span class="big">∅</span>' + esc(t("empty_filtered")) + "</div>";
+      }
+      O.setTilt(grid);
+      syncViewButtons();
     }
     if (st.focus) {
       const el = document.getElementById("fx-" + st.focus);
@@ -374,8 +459,9 @@
         const q = new URLSearchParams(location.search);
         if (q.get("date")) st.date = q.get("date");
         if (q.get("comp")) st.comp = q.get("comp");
-        if (q.get("match")) { st.focus = q.get("match"); }
         if (q.get("match")) {
+          st.focus = q.get("match");
+          st.view = "detailed";
           const f = (p.fixtures || []).find((x) => x.id === q.get("match"));
           if (f) { st.date = f.date_eat; st.comp = f.comp; st.open.add(f.id); st.openOdds.add(f.id); }
         }

@@ -87,7 +87,7 @@
         settleTimeline +
         '<p class="settle-meta">' + esc(t("settle_wf_lead")) + "</p></div>";
 
-    const tiles = '<section class="section" aria-labelledby="live-title">' +
+    const tiles = '<section class="section" id="live" aria-labelledby="live-title">' +
       '<div class="sec-head"><h2 class="sec-title grad-text" id="live-title">' + esc(t("live_record_title")) + '</h2><span class="badge ' + (lr.pending ? "warn" : "ok") + '"><span class="dot"></span>' + (lr.pending || 0) + " " + esc(t("pending")) + "</span></div>" +
       '<p class="sec-sub">' + esc(t("live_record_note")) + "</p>" +
       '<div class="card panel-cyan tilt"><div class="kv">' + liveKv + "</div>" +
@@ -97,7 +97,7 @@
       '<div class="card tilt"><div class="kv">' + seasonKv + "</div></div></section>";
 
     // ------------------------------------------------------------- gate
-    const gateHTML = '<section class="section" aria-labelledby="gate-title">' +
+    const gateHTML = '<section class="section" id="gate" aria-labelledby="gate-title">' +
       '<div class="sec-head"><h2 class="sec-title grad-text" id="gate-title">' + esc(t("gate_title")) + "</h2></div>" +
       '<div class="gate ' + (gate.ok ? "ok" : "bad") + '">' +
       '<div class="gate-head"><span class="gate-status">' + esc(gate.ok ? "✔ " + t("gate_pass") : "✖ " + t("gate_fail")) + '</span><span class="muted small">' + esc(t("gate_note")) + "</span></div>" +
@@ -115,9 +115,20 @@
     ];
     const seasonRows = (perf.seasons || []).map((s) => '<tr><td class="name">' + esc(s.season) + '</td><td class="num">' + O.int(s.n) + '</td><td class="num">' + O.num(s.brier, 4) + '</td><td class="num">' + O.num(s.logloss, 4) + '</td><td class="num">' + O.pct(s.hit_rate) + " " + O.asciiBar(s.hit_rate, 8) + "</td></tr>");
     const monthRows = (perf.monthly || []).map((m) => '<tr><td class="name">' + esc(m.month) + '</td><td class="num">' + O.int(m.n) + '</td><td class="num">' + O.num(m.brier, 4) + '</td><td class="num">' + O.num(m.logloss, 4) + '</td><td class="num">' + O.pct(m.hit_rate) + " " + O.asciiBar(m.hit_rate, 8) + '</td><td class="num">' + O.pct(m.safest_hit_rate) + " " + O.asciiBar(m.safest_hit_rate, 8, "magenta") + "</td></tr>");
+    const roll = lr.rolling || {};
+    function rollRow(label, x) {
+      if (!x || !x.settled) return '<tr><td class="name">' + esc(label) + '</td><td class="num">0</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>';
+      return '<tr><td class="name">' + esc(label) + '</td><td class="num">' + O.int(x.settled) + '</td><td class="num lime">' + O.pct(x.hit_rate) + '</td><td class="num">' + O.num(x.brier, 4) + '</td><td class="num">' + O.num(x.logloss, 4) + '</td><td class="num gold">' + (x.safest_settled ? O.pct(x.safest_hit_rate) + " (" + x.safest_hits + "/" + x.safest_settled + ")" : "—") + "</td></tr>";
+    }
+    const rollingBody = '<h4 class="pixel" style="font-size:10px;color:var(--cyan);margin:18px 0 8px">' + esc(t("rolling_title")) + "</h4>" +
+      tbl([{ label: t("col_window") }, { label: t("settle"), num: true }, { label: t("hit_rate"), num: true }, { label: t("brier"), num: true }, { label: t("logloss"), num: true }, { label: t("safest_settled"), num: true }],
+        [rollRow(t("rolling_30"), roll.d30), rollRow(t("rolling_90"), roll.d90), rollRow(t("rolling_all"), lr)], 620) +
+      '<p class="tbl-note">' + esc(t("rolling_note")) + "</p>" +
+      (lr.settled ? "" : '<p class="tbl-note"><b class="orange">' + esc(t("rolling_none")) + "</b></p>");
     const btBody = '<p class="sec-sub">' + esc(t("bt_note", { a: perf.window.start_main, b: perf.window.start_extra, c: perf.window.end || perf.today_eat })) + "</p>" +
       tbl([{ label: t("col_system") }, { label: t("col_matches"), num: true }, { label: t("col_brier"), num: true }, { label: t("col_logloss"), num: true }, { label: t("hit_rate"), num: true }], btRows) +
       '<p class="tbl-note">' + esc(t("prev12_note")) + "</p>" +
+      rollingBody +
       '<h4 class="pixel" style="font-size:10px;color:var(--cyan);margin:16px 0 8px">' + esc(t("seasons_table")) + "</h4>" +
       tbl([{ label: t("col_month") }, { label: t("col_matches"), num: true }, { label: t("col_brier"), num: true }, { label: t("col_logloss"), num: true }, { label: t("hit_rate"), num: true }], seasonRows) +
       '<h4 class="pixel" style="font-size:10px;color:var(--cyan);margin:16px 0 8px">' + esc(t("monthly_table")) + "</h4>" +
@@ -137,7 +148,7 @@
 
     // ----------------------------------------------------------- models
     const modelRows = (perf.models || []).slice().sort((a, b) => b.weight - a.weight).map((m) =>
-      '<tr><td class="name">' + esc(I.mname(m.key)) + '</td><td class="num">' + O.num(m.logloss, 4) + '</td><td class="num">' + O.num(m.brier, 4) + '</td><td class="num">' + O.pct(m.weight) + " " + O.pbar(m.weight * 2.2, "cyan") + "</td></tr>");
+      '<tr><td class="name">' + esc(I.mname(m.key)) + '<small class="model-desc">' + esc(I.mdesc(m.key)) + '</small></td><td class="num">' + O.num(m.logloss, 4) + '</td><td class="num">' + O.num(m.brier, 4) + '</td><td class="num">' + O.pct(m.weight) + " " + O.pbar(m.weight * 2.2, "cyan") + "</td></tr>");
     const plattNames = ["platt_o15", "platt_o25", "platt_o35", "platt_btts", "platt_dc1x", "platt_dcx2", "platt_dc12"];
     const platt = (perf.calibration && perf.calibration.platt) || [];
     const calibRows = platt.map((ab, i) => '<tr><td class="name">' + esc(t(plattNames[i])) + '</td><td class="num cyan">' + O.num(ab[0], 3) + '</td><td class="num cyan">' + O.num(ab[1], 3) + "</td></tr>").join("");
@@ -265,6 +276,10 @@
     if (hash) {
       const target = main.querySelector('details.acc[data-acc="' + hash + '"]');
       if (target) { target.open = true; openAcc.add(target.dataset.acc); setTimeout(() => target.scrollIntoView({ block: "start" }), 80); }
+      else {
+        const sec = main.querySelector('[id="' + hash + '"]');
+        if (sec) setTimeout(() => sec.scrollIntoView({ block: "start" }), 80);
+      }
     }
   }
 

@@ -279,25 +279,50 @@ def settle_ledger(live: list[dict], results_index: dict, today_eat: date, now: d
     return live
 
 
-def live_record(live: list[dict]) -> dict:
+def _settled_window(settled: list[dict]) -> dict:
+    n = len(settled)
+    if n == 0:
+        return {"settled": 0, "hits": 0, "hit_rate": None, "brier": None, "logloss": None,
+                "safest_settled": 0, "safest_hits": 0, "safest_hit_rate": None}
+    hits = sum(1 for e in settled if e.get("top_hit"))
+    safest = [e for e in settled if e.get("safest_hit") is not None]
+    sh = sum(1 for e in safest if e["safest_hit"])
+    return {"settled": n, "hits": hits, "hit_rate": rnd(hits / n),
+            "brier": rnd(sum(e["brier"] for e in settled) / n),
+            "logloss": rnd(sum(e["logloss"] for e in settled) / n),
+            "safest_settled": len(safest), "safest_hits": sh,
+            "safest_hit_rate": rnd(sh / len(safest)) if safest else None}
+
+
+def live_record(live: list[dict], today_eat: date | None = None) -> dict:
     settled = [e for e in live if e.get("status") == "settled"]
     n = len(settled)
     void = sum(1 for e in live if e.get("status") == "void")
+    pending = sum(1 for e in live if e.get("status") == "pending")
+    # Rolling live windows measured on the match date (never on the backtest).
+    ref = today_eat or max((date.fromisoformat(e["date_eat"]) for e in settled if e.get("date_eat")), default=None)
+    rolling = {}
+    for key, days in (("d30", 30), ("d90", 90)):
+        if ref is None:
+            rolling[key] = _settled_window([])
+        else:
+            cut = (ref - timedelta(days=days)).strftime("%Y-%m-%d")
+            rolling[key] = _settled_window([e for e in settled if (e.get("date_eat") or "") >= cut])
+    base = {"void": void, "pending": pending, "rolling": rolling}
     if n == 0:
-        return {"settled": 0, "hits": 0, "misses": 0, "hit_rate": None, "brier": None, "logloss": None,
-                "safest_settled": 0, "safest_hits": 0, "safest_hit_rate": None, "void": void,
-                "pending": sum(1 for e in live if e.get("status") == "pending")}
+        base.update({"settled": 0, "hits": 0, "misses": 0, "hit_rate": None, "brier": None, "logloss": None,
+                     "safest_settled": 0, "safest_hits": 0, "safest_hit_rate": None})
+        return base
     hits = sum(1 for e in settled if e.get("top_hit"))
     safest = [e for e in settled if e.get("safest_hit") is not None]
-    return {
+    base.update({
         "settled": n, "hits": hits, "misses": n - hits, "hit_rate": rnd(hits / n),
         "brier": rnd(sum(e["brier"] for e in settled) / n),
         "logloss": rnd(sum(e["logloss"] for e in settled) / n),
         "safest_settled": len(safest), "safest_hits": sum(1 for e in safest if e["safest_hit"]),
         "safest_hit_rate": rnd(sum(1 for e in safest if e["safest_hit"]) / len(safest)) if safest else None,
-        "void": void,
-        "pending": sum(1 for e in live if e.get("status") == "pending"),
-    }
+    })
+    return base
 
 
 # ------------------------------------------------------------ news ----------
@@ -499,7 +524,7 @@ def main() -> int:
     void = sorted([e for e in live if e.get("status") == "void"], key=lambda e: e.get("settled_utc") or "", reverse=True)
     settled = sorted([e for e in live if e.get("status") == "settled"], key=lambda e: e.get("settled_utc") or "", reverse=True)
     live = pending + void[:200] + settled[:600]
-    lr = live_record(live)
+    lr = live_record(live, today_eat.date())
     # walk-forward ledger (latest 320 settled forecasts)
     wf_ledger = []
     for r in records[-320:]:

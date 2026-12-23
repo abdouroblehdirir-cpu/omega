@@ -162,11 +162,12 @@
     const ctx = cv.getContext ? cv.getContext("2d") : null;
     if (!ctx) return;
     const reduce = mq("(prefers-reduced-motion: reduce)").matches;
+    const light = state.page !== "home";
     const G = "0123456789+-×÷=≠≈∑∫√∞πΔΩ%^&*()[]{}<>/|αβγλμσφΣΠθ∂ABCXYZabcxyzπ√∑∞≠±≥≤";
-    const COLORS = ["#b8ff3c", "#4df3ff", "#ff4fd8", "#ffb347", "#9a6bff", "#22e6c8", "#ffe066"];
+    const COLORS = ["#7fe9f5", "#9bd95a", "#8a6bff", "#5fbfae"];
     let W = 0, H = 0, glyphs = [], last = 0, acc = 0, phase = 0;
     function build() {
-      const n = Math.max(34, Math.round((W * H) / 150));
+      const n = Math.max(18, Math.round((W * H) / (light ? 620 : 340)));
       glyphs = [];
       for (let i = 0; i < n; i++) {
         glyphs.push({
@@ -195,14 +196,15 @@
         const cx = (c[0] + 0.07 * Math.sin(phase * 0.25 + k)) * W, cy = (c[1] + 0.06 * Math.cos(phase * 0.21 + k * 1.7)) * H;
         const rg = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(W, H) * 0.42);
         rg.addColorStop(0, c[2]); rg.addColorStop(1, "rgba(0,0,0,0)");
-        ctx.globalAlpha = 0.3; ctx.fillStyle = rg; ctx.fillRect(0, 0, W, H);
+        ctx.globalAlpha = 0.14; ctx.fillStyle = rg; ctx.fillRect(0, 0, W, H);
       });
       ctx.textAlign = "center"; ctx.textBaseline = "middle";
       for (const gl of glyphs) {
         gl.x += gl.vx * dt * gl.z; gl.y += gl.vy * dt * gl.z;
         if (gl.y > H + 10) { gl.y = -8; gl.x = Math.random() * W; }
         if (gl.x < -10) gl.x = W + 8; else if (gl.x > W + 10) gl.x = -8;
-        ctx.globalAlpha = (0.22 + 0.5 * gl.z) * (0.65 + 0.35 * Math.sin(phase * 1.1 + gl.ph));
+        const base = light ? 0.05 : 0.1, amp = light ? 0.12 : 0.22;
+        ctx.globalAlpha = (base + amp * gl.z) * (0.65 + 0.35 * Math.sin(phase * 1.1 + gl.ph));
         ctx.fillStyle = gl.c;
         ctx.font = "bold " + Math.round(gl.size * (0.7 + 0.5 * gl.z)) + "px 'Courier New', monospace";
         ctx.fillText(gl.ch, gl.x, gl.y);
@@ -222,11 +224,22 @@
     if (!reduce) requestAnimationFrame(loop);
   }
 
+  function readingKeyHTML() {
+    const rows = [["key_conf", "confidence"], ["key_fair", "fair odds"], ["key_safest", "safest pick"], ["key_value", "value edge"]].map((r) =>
+      "<li><b>" + esc(t(r[0] + "_t")) + "</b><span>" + esc(t(r[0] + "_d")) + "</span></li>").join("");
+    return '<h3 class="rk-title pixel">' + esc(t("key_title")) + '</h3><p class="rk-lead">' + esc(t("key_intro")) + '</p><ul class="rk-list">' + rows +
+      '<li><b>' + esc(t("key_gate_t")) + "</b><span>" + esc(t("key_gate_d")) + "</span></li></ul>" +
+      '<button type="button" class="btn small ghost" id="readkey-close">' + esc(t("key_close")) + "</button>";
+  }
+
   // ---------------------------------------------------------- header
   function headerHTML() {
     const p = state.page;
     const f = freshness();
     const m = state.data.meta;
+    const g = state.data.performance && state.data.performance.gate;
+    const gateCls = g ? (g.ok ? "ok" : "bad") : "info";
+    const gateTxt = g ? (g.ok ? t("gate_pass_short") : t("gate_fail_short")) : "…";
     const nav = [["home", "index.html", "nav_home"], ["prediction", "prediction-center.html", "nav_pred"], ["performance", "performance.html", "nav_perf"]];
     return '' +
       '<div class="header-in">' +
@@ -237,6 +250,8 @@
       nav.map((n) => '<a href="' + n[1] + '" class="' + (p === n[0] ? "active" : "") + '"' + (p === n[0] ? ' aria-current="page"' : "") + ">" + esc(t(n[2])) + "</a>").join("") +
       "</nav>" +
       '<div class="header-controls">' +
+      '<a class="badge gate-pill ' + gateCls + '" href="performance.html#gate" title="' + esc(t("gate_title")) + '"><span class="dot"></span>' + esc(t("gate_pill", { s: gateTxt })) + "</a>" +
+      '<details class="readkey" id="readkey"><summary class="icon-btn" aria-label="' + esc(t("key_btn")) + '" title="' + esc(t("key_btn")) + '">?<span class="readkey-lab"> ' + esc(t("key_btn")) + '</span></summary><div class="readkey-panel" role="dialog" aria-label="' + esc(t("key_title")) + '">' + readingKeyHTML() + "</div></details>" +
       '<div class="lang-toggle" role="group" aria-label="Language / Langue">' +
       '<button type="button" data-lang="en" class="' + (I.getLang() === "en" ? "on" : "") + '" aria-pressed="' + (I.getLang() === "en") + '">EN</button>' +
       '<button type="button" data-lang="fr" class="' + (I.getLang() === "fr" ? "on" : "") + '" aria-pressed="' + (I.getLang() === "fr") + '">FR</button></div>' +
@@ -338,6 +353,16 @@
     }));
     const rb = $("#refresh-btn");
     if (rb) rb.addEventListener("click", () => loadData(true));
+    const rk = $("#readkey");
+    if (rk) {
+      const close = $("#readkey-close");
+      if (close) close.addEventListener("click", () => { rk.open = false; const s = $("summary", rk); if (s) s.focus(); });
+      if (!state.keyBound) {
+        state.keyBound = true;
+        document.addEventListener("click", (e) => { const d = $("#readkey"); if (d && d.open && !d.contains(e.target)) d.open = false; });
+        document.addEventListener("keydown", (e) => { const d = $("#readkey"); if (e.key === "Escape" && d && d.open) { d.open = false; const s = $("summary", d); if (s) s.focus(); } });
+      }
+    }
   }
   function rerender() {
     renderChrome();
