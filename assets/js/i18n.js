@@ -214,6 +214,7 @@
     perf_title: ["Performance & Methodology", "Performance et méthodologie"],
     perf_sub: ["Every number on this page is computed by the engine from real matches and out-of-sample walk-forward forecasts, and is recomputed on every automated run.",
       "Chaque chiffre de cette page est calculé par le moteur à partir de vrais matchs et de prévisions hors échantillon en marche avant, et recalculé à chaque exécution automatique."],
+    result_provenance_note: ["Historical scores: {single} single-source; {verified} independently verified. No independent historical score reconciliation has been performed, so the backtest is not an independently verified results audit.", "Résultats historiques : {single} à source unique ; {verified} vérifiés indépendamment. Aucun rapprochement indépendant des scores historiques n'a été effectué ; le backtest n'est donc pas un audit des résultats vérifiés indépendamment."],
     live_record_title: ["Live prediction ledger", "Registre des prévisions en direct"],
     live_record_note: ["Forecasts published on this site, settled automatically when the real result arrives.",
       "Prévisions publiées sur ce site, réglées automatiquement dès l'arrivée du vrai résultat."],
