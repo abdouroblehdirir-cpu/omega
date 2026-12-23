@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from omega import config as C          # noqa: E402
 from omega import engine as E          # noqa: E402
 from omega import fetch as F           # noqa: E402
-from omega.validation import agreeing_sources, source_contributed  # noqa: E402
+from omega.validation import agreeing_sources, independent_source_count, source_contributed  # noqa: E402
 from omega.models import MODEL_NAMES   # noqa: E402
 
 EAT = ZoneInfo(C.EAT)
@@ -614,7 +614,7 @@ def main() -> int:
     band_bad = [b for b in bands if b["n"] >= 100 and abs(b["hit_rate"] - b["avg_pred"]) > 0.08]
     check("calibration_bands", len(band_bad) == 0, len(band_bad), "0 bands with n>=100 off by > 0.08")
     check("active_models", sum(1 for w in mw.values() if w >= 0.05) >= 4, sum(1 for w in mw.values() if w >= 0.05), ">= 4 models with weight >= 5%")
-    active_fixture_sources = sum(1 for s in fix_status.values() if source_contributed(s))
+    active_fixture_sources = independent_source_count(fix_status)
     check("fixture_sources", active_fixture_sources >= 2, active_fixture_sources,
           ">= 2 sources returning usable fixtures")
     check("fixture_verification", counts["fixtures_total"] > 0 and counts["fixtures_verified"] / counts["fixtures_total"] >= 0.5,
