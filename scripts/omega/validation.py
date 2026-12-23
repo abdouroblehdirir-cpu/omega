@@ -1,0 +1,59 @@
+"""Pure validation helpers shared by the OMEGA update pipeline and tests."""
+from __future__ import annotations
+
+from datetime import date, datetime, timedelta, timezone
+
+
+def source_contributed(status: dict) -> bool:
+    """Return True only when a successful feed supplied usable fixture records."""
+    count = status.get("resolved", status.get("matched", status.get("fixtures", 0)))
+    try:
+        return bool(status.get("ok")) and int(count or 0) > 0
+    except (TypeError, ValueError):
+        return False
+
+
+def agreeing_sources(source_values: dict[str, str], max_date_days: int = 1,
+                     max_kickoff_hours: int = 6) -> list[str]:
+    """Keep sources agreeing with the first source on date and available kickoff times.
+
+    A date-only feed can confirm the fixture date, but it cannot contradict a
+    kickoff time it does not publish. Times are expected in UTC ISO format.
+    """
+    if not source_values:
+        return []
+
+    _, primary_value = next(iter(source_values.items()))
+    primary_date = (primary_value or "")[:10]
+    if not primary_date:
+        return []
+
+    primary_kickoff = _parse_kickoff(primary_value)
+    agree = []
+    for name, value in source_values.items():
+        source_date = (value or "")[:10]
+        if not source_date:
+            continue
+        try:
+            date_diff = abs((date.fromisoformat(source_date) -
+                             date.fromisoformat(primary_date)).days)
+        except ValueError:
+            continue
+        if date_diff > max_date_days:
+            continue
+
+        source_kickoff = _parse_kickoff(value)
+        if primary_kickoff and source_kickoff:
+            if abs(source_kickoff - primary_kickoff) > timedelta(hours=max_kickoff_hours):
+                continue
+        agree.append(name)
+    return agree
+
+
+def _parse_kickoff(value: str | None) -> datetime | None:
+    if not value or "T" not in value:
+        return None
+    try:
+        return datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
