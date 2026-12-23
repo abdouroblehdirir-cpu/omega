@@ -125,8 +125,16 @@
         [rollRow(t("rolling_30"), roll.d30), rollRow(t("rolling_90"), roll.d90), rollRow(t("rolling_all"), lr)], 620) +
       '<p class="tbl-note">' + esc(t("rolling_note")) + "</p>" +
       (lr.settled ? "" : '<p class="tbl-note"><b class="orange">' + esc(t("rolling_none")) + "</b></p>");
+    const uncertainty = perf.uncertainty || {};
+    function intervalText(item) {
+      const ci = item && item.hit_rate_ci;
+      return ci && ci.length === 2 ? O.pct(ci[0]) + "–" + O.pct(ci[1]) + " (n=" + O.int(item.n) + ")" : "—";
+    }
+    const uncertaintyLine = '<p class="tbl-note"><b>' + esc(t("uncertainty_note")) + '</b><br>1X2: ' +
+      esc(intervalText(uncertainty.one_x_two)) + ' · Safest: ' + esc(intervalText(uncertainty.safest)) + "</p>";
     const btBody = '<p class="sec-sub">' + esc(t("bt_note", { a: perf.window.start_main, b: perf.window.start_extra, c: perf.window.end || perf.today_eat })) + "</p>" +
       tbl([{ label: t("col_system") }, { label: t("col_matches"), num: true }, { label: t("col_brier"), num: true }, { label: t("col_logloss"), num: true }, { label: t("hit_rate"), num: true }], btRows) +
+      uncertaintyLine +
       '<p class="tbl-note">' + esc(t("prev12_note")) + "</p>" +
       rollingBody +
       '<h4 class="pixel" style="font-size:10px;color:var(--cyan);margin:16px 0 8px">' + esc(t("seasons_table")) + "</h4>" +
@@ -182,6 +190,7 @@
     const valueBody = '<p class="sec-sub">' + esc(t("value_note", { ev: O.pct(perf.value.min_ev, 0) })) + "</p>" +
       '<div class="kv">' + kv(t("value_picks"), O.int(v.picks), "cyan") + kv(t("value_wins"), O.int(v.wins), "lime") + kv(t("value_profit"), (v.profit >= 0 ? "+" : "") + O.num(v.profit, 2), v.profit >= 0 ? "lime" : "red") + kv(t("value_roi"), (v.roi == null ? "—" : (v.roi >= 0 ? "+" : "") + O.pct(v.roi)), v.roi >= 0 ? "lime" : "red") + kv(t("value_avg_ev"), v.avg_ev == null ? "—" : "+" + O.pct(v.avg_ev), "gold") + "</div>" +
       '<p class="sec-sub">' + esc(t("value_frame")) + "</p>" +
+      (v.roi != null && v.roi < 0 ? '<p class="disclaimer"><b>' + esc(t("value_warning")) + "</b></p>" : "") +
       '<h4 class="pixel" style="font-size:10px;color:var(--cyan);margin:16px 0 8px">' + esc(t("value_by_edge")) + "</h4>" +
       tbl([{ label: t("col_min_edge") }, { label: t("col_picks"), num: true }, { label: t("value_wins"), num: true }, { label: t("value_profit"), num: true }, { label: t("value_roi"), num: true }], evRows, 460) +
       '<h4 class="pixel" style="font-size:10px;color:var(--cyan);margin:16px 0 8px">' + esc(t("value_by_conf")) + "</h4>" +
