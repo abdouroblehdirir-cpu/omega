@@ -42,6 +42,7 @@
     stat_ll: ["Log loss · baseline", "Log loss · référence"],
     stat_hist: ["Historical matches trained on", "Matchs historiques d'entraînement"],
     stat_ece: ["Calibration error (ECE)", "Erreur de calibration (ECE)"],
+    stat_comps: ["competitions", "compétitions"],
     slate_today: ["Today's slate · {d}", "Programme du jour · {d}"],
     slate_next: ["Next slate · {d}", "Prochain programme · {d}"],
     slate_empty: ["No rated fixtures on today's slate.", "Aucun match noté au programme du jour."],
@@ -344,6 +345,126 @@
     raw_health: ["health.json — last automated run", "health.json — dernière exécution automatique"],
     raw_news: ["news.json — generated headlines", "news.json — titres générés"],
     raw_repo: ["Source code & workflow on GitHub ↗", "Code source et workflow sur GitHub ↗"],
+    // ---------------------------------------------------------- onboarding
+    howto_title: ["How to read this page", "Comment lire cette page"],
+    howto_tag: ["Short guide for non-stats readers", "Guide court pour non-spécialistes"],
+    howto: [
+      {
+        home: {
+          lead: "OMEGA turns match history into probabilities. Here is what the numbers mean and how to use them.",
+          items: [
+            ["Fixtures and rated", "A fixture is one match. Rated means OMEGA has enough free history to give a forecast. Other matches are listed without a forecast."],
+            ["Safest pick", "The choice with the highest model probability across all markets. The percentage is how often that kind of pick landed in testing."],
+            ["Fair odds", "The break-even price for the stated probability. 70% confidence means fair odds of about 1.43. A bookmaker price above that gives a value edge."],
+            ["Value edge (EV)", "Model probability × best available price − 1. A positive value shows where the model disagrees with the price. It is not a promise to win."],
+            ["Check the audit", "The Performance page shows the live ledger, the walk-forward test and the gate. Every number there is measured, including the losses."],
+          ],
+        },
+        pred: {
+          lead: "This page lists the slate in East Africa Time. The filters change which matches you see. They do not change the forecasts.",
+          items: [
+            ["Date, competition, timeline", "Pick a date, a competition or a kick-off window. The counters under the filters show how many matches have a forecast."],
+            ["Top pick and safest pick", "Top pick is the most likely result in the match result market. Safest pick is the highest-confidence choice across all markets, such as double chance or goals."],
+            ["Badges", "2+ sources means independent free sources agree on the fixture. 1 source means only one source lists it. Odds means real bookmaker prices exist for the match."],
+            ["Drawers", "All markets opens every market with its probability. Odds and value opens bookmaker prices, the margin, and any positive edge against the best price."],
+            ["Safest and value board", "Turn on the board for a ranked table. The value side lets you raise the minimum edge and minimum confidence. A higher edge is riskier, not safer."],
+          ],
+        },
+        perf: {
+          lead: "This is the audit. Every number is recomputed on each automated run from real matches.",
+          items: [
+            ["Live ledger and walk-forward", "The live ledger holds forecasts published on this site before kick-off. The walk-forward ledger below it holds 320 past matches predicted before they were played. Both use the same scoring code."],
+            ["Settling", "When the real result arrives, the next run marks each live entry won or lost. Entries with no result after 7 days are marked void and never count as a win or a loss."],
+            ["Gate", "A set of checks on out-of-sample data: beats the league baseline, small calibration error, enough fixtures from 2+ sources. All must pass before OMEGA claims an edge."],
+            ["Calibration", "If OMEGA says 70%, the pick should land about 7 times in 10. The bands table compares the stated probability with the real hit rate."],
+            ["Value ROI", "Paper bets on the highest-edge price. The measured return is below zero at the current edge threshold. The by-edge table shows each threshold; read it before you trust any edge."],
+          ],
+        },
+      },
+      {
+        home: {
+          lead: "OMEGA transforme l'historique des matchs en probabilités. Voici ce que veulent dire les chiffres et comment les utiliser.",
+          items: [
+            ["Matchs et matchs notés", "Un match est une rencontre. Noté signifie qu'OMEGA a assez d'historique gratuit pour donner une prévision. Les autres matchs sont listés sans prévision."],
+            ["Pari le plus sûr", "Le choix à plus forte probabilité du modèle, tous marchés confondus. Le pourcentage indique la fréquence réelle de réussite de ce type de pari dans les tests."],
+            ["Cote juste", "La cote d'équilibre pour la probabilité annoncée. 70 % de confiance donne une cote juste d'environ 1,43. Une cote bookmaker au-dessus crée une valeur."],
+            ["Valeur (EV)", "Probabilité du modèle × meilleure cote disponible − 1. Une valeur positive montre où le modèle n'est pas d'accord avec la cote. Ce n'est pas une promesse de gain."],
+            ["Vérifier l'audit", "La page Performance montre le registre en direct, le test en marche avant et la porte de validation. Chaque chiffre est mesuré, pertes comprises."],
+          ],
+        },
+        pred: {
+          lead: "Cette page liste le programme à l'heure d'Afrique de l'Est. Les filtres changent les matchs affichés. Ils ne changent pas les prévisions.",
+          items: [
+            ["Date, compétition, fenêtre", "Choisissez une date, une compétition ou une fenêtre de coup d'envoi. Les compteurs sous les filtres indiquent combien de matchs ont une prévision."],
+            ["Pari principal et pari le plus sûr", "Le pari principal est le résultat le plus probable du marché 1X2. Le pari le plus sûr est le choix le plus confiant tous marchés confondus, comme la double chance ou les buts."],
+            ["Étiquettes", "2+ sources signifie que des sources gratuites indépendantes confirment le match. 1 source signifie qu'une seule source le liste. Cotes signifie que de vraies cotes bookmakers existent."],
+            ["Tiroirs", "Tous les marchés ouvre chaque marché avec sa probabilité. Cotes et valeur ouvre les cotes bookmakers, la marge et tout avantage positif face à la meilleure cote."],
+            ["Tableau sûreté et valeur", "Activez le tableau pour un classement. Côté valeur, vous pouvez relever la valeur minimale et la probabilité minimale. Une valeur plus haute est plus risquée, pas plus sûre."],
+          ],
+        },
+        perf: {
+          lead: "Voici l'audit. Chaque chiffre est recalculé à chaque exécution automatique à partir de vrais matchs.",
+          items: [
+            ["Registre direct et marche avant", "Le registre direct contient les prévisions publiées sur ce site avant le coup d'envoi. Le registre marche avant ci-dessous contient 320 matchs passés prédits avant d'être joués. Le même code de score sert aux deux."],
+            ["Règlement", "Quand le vrai résultat arrive, l'exécution suivante marque chaque entrée directe gagnée ou perdue. Une entrée sans résultat après 7 jours est marquée annulée et ne compte jamais."],
+            ["Porte de validation", "Une série de contrôles hors échantillon : meilleur que la référence des ligues, erreur de calibration faible, assez de matchs de 2+ sources. Tous doivent réussir avant qu'OMEGA revendique un avantage."],
+            ["Calibration", "Si OMEGA annonce 70 %, le pari doit réussir environ 7 fois sur 10. Le tableau des bandes compare la probabilité annoncée au taux de réussite réel."],
+            ["ROI de valeur", "Paris fictifs sur la cote à plus forte valeur. Le rendement mesuré est négatif au seuil de valeur actuel. Le tableau par seuil montre chaque niveau ; lisez-le avant de faire confiance à une valeur."],
+          ],
+        },
+      },
+    ],
+
+    // ---------------------------------------------------- coverage clarity
+    col_country: ["Country", "Pays"],
+    cov_rated_title: ["Rated competitions ({n})", "Compétitions notées ({n})"],
+    cov_rated_note: ["A competition is rated only when the free historical files hold at least 120 completed matches for it. OMEGA fits and tests its six models on that history. A forecast is made only in these competitions.",
+      "Une compétition est notée seulement quand les fichiers historiques gratuits contiennent au moins 120 matchs terminés pour elle. OMEGA ajuste et teste ses six modèles sur cet historique. Une prévision n'est faite que dans ces compétitions."],
+    col_rated_n: ["Walk-forward matches", "Matchs en marche avant"],
+    cov_reqs_title: ["Minimum source requirements", "Exigences minimales sur les sources"],
+    cov_req_1t: ["History per competition", "Historique par compétition"],
+    cov_req_1d: ["At least 120 completed matches in the free football-data.co.uk files, with team names OMEGA can match.", "Au moins 120 matchs terminés dans les fichiers gratuits football-data.co.uk, avec des noms d'équipes qu'OMEGA peut rapprocher."],
+    cov_req_2t: ["Both teams", "Les deux équipes"],
+    cov_req_2d: ["Both teams must exist in that history. A fixture with an unknown team gets no forecast.", "Les deux équipes doivent exister dans cet historique. Un match avec une équipe inconnue ne reçoit aucune prévision."],
+    cov_req_3t: ["Fixture listing", "Présence du match"],
+    cov_req_3d: ["At least one free source (football-data.co.uk, openfootball, OpenLigaDB, TheSportsDB) must list the fixture. The 2+ sources badge appears when independent sources agree on the date.", "Au moins une source gratuite (football-data.co.uk, openfootball, OpenLigaDB, TheSportsDB) doit lister le match. L'étiquette 2+ sources apparaît quand des sources indépendantes concordent sur la date."],
+    cov_req_4t: ["Bookmaker odds", "Cotes bookmakers"],
+    cov_req_4d: ["Value picks need real prices from the free historical files. No prices means no value pick, and the match is shown without an odds badge.", "Les paris de valeur ont besoin de vraies cotes des fichiers historiques gratuits. Sans cotes, pas de pari de valeur, et le match s'affiche sans étiquette cotes."],
+    cov_req_5t: ["No forecast outside the universe", "Aucune prévision hors univers"],
+    cov_req_5d: ["Fixtures outside the rated competitions are listed for information with the label Outside rated coverage. OMEGA never guesses them.", "Les matchs hors des compétitions notées sont listés pour information avec l'étiquette Hors couverture notée. OMEGA n'invente jamais de prévision pour eux."],
+    cov_unrated_title: ["Not rated on this fixture feed ({n})", "Non notées dans ce flux de matchs ({n})"],
+    cov_unrated_note: ["These competitions appear in the free fixture feeds but are outside the rated universe. They are listed for information only.", "Ces compétitions apparaissent dans les flux de matchs gratuits mais sont hors de l'univers noté. Elles sont listées pour information seulement."],
+
+    // ------------------------------------------------------- value section
+    value_frame: ["A higher edge is not safer. Each row shows the measured result of the same paper-bet rule at a higher minimum edge, over the same walk-forward window. Read the ROI before you raise a threshold.",
+      "Une valeur plus haute n'est pas plus sûre. Chaque ligne montre le résultat mesuré de la même règle de paris fictifs à une valeur minimale plus haute, sur la même fenêtre en marche avant. Lisez le ROI avant de relever un seuil."],
+    value_by_edge: ["Paper value bets by minimum edge", "Paris de valeur fictifs par valeur minimale"],
+    value_by_conf: ["Paper value bets by model confidence of the pick", "Paris de valeur fictifs par confiance du modèle"],
+    col_min_edge: ["Minimum edge", "Valeur minimale"],
+    col_conf_band: ["Model probability", "Probabilité du modèle"],
+    conf_lt35: ["Under 35%", "Moins de 35 %"],
+    conf_35to50: ["35–50%", "35–50 %"],
+    conf_ge50: ["50% and over", "50 % et plus"],
+    board_value_title: ["Value picks vs bookmaker odds", "Paris de valeur face aux cotes bookmakers"],
+    col_min_prob: ["Min. model probability", "Probabilité min. du modèle"],
+    min_edge_any: ["Any edge", "Toute valeur"],
+    min_edge_5: ["Edge ≥ 5%", "Valeur ≥ 5 %"],
+    min_edge_10: ["Edge ≥ 10%", "Valeur ≥ 10 %"],
+    min_edge_15: ["Edge ≥ 15%", "Valeur ≥ 15 %"],
+    val_any_p: ["Any probability", "Toute probabilité"],
+    min_prob_30: ["Probability ≥ 30%", "Probabilité ≥ 30 %"],
+    min_prob_40: ["Probability ≥ 40%", "Probabilité ≥ 40 %"],
+    min_prob_50: ["Probability ≥ 50%", "Probabilité ≥ 50 %"],
+    value_board_caution: ["Value picks show where the model disagrees with the best available price. They are not tips. In the walk-forward test this rule lost money on average (ROI {roi}). Higher edges are riskier, not safer.",
+      "Les paris de valeur montrent où le modèle n'est pas d'accord avec la meilleure cote disponible. Ce ne sont pas des conseils. Dans le test en marche avant, cette règle a perdu de l'argent en moyenne (ROI {roi}). Une valeur plus haute est plus risquée, pas plus sûre."],
+    value_board_count: ["{shown} of {total} value picks pass these thresholds.", "{shown} paris de valeur sur {total} passent ces seuils."],
+    value_board_none: ["No value pick passes these thresholds for the current filter.", "Aucun pari de valeur ne passe ces seuils pour le filtre actuel."],
+
+    // ------------------------------------------------ live ledger timeline
+    settle_timeline_title: ["Settlement timeline", "Calendrier de règlement"],
+    settle_timeline_note: ["Pending forecasts by match date. Each entry settles a few hours after the match ends, on the next automated run.", "Prévisions en attente par date de match. Chaque entrée se règle quelques heures après la fin du match, à l'exécution automatique suivante."],
+    settle_opened: ["Ledger opened {d} with the first published forecasts.", "Registre ouvert le {d} avec les premières prévisions publiées."],
+
     methods: [
       {
         t: ["1 · Data", "1 · Données"],

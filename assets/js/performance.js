@@ -70,10 +70,21 @@
     const fp = pendingArr[0] || null;
     const firstPendingTxt = fp ? O.fmtDateShort(fp.date_eat) + (fp.kickoff_eat ? " · " + fp.kickoff_eat.slice(11) + " EAT" : "") : "—";
     const voidCount = lr.void != null ? lr.void : liveArr.filter((e) => e.status === "void").length;
+    const tlBy = {};
+    pendingArr.forEach((e) => { if (e.date_eat) tlBy[e.date_eat] = (tlBy[e.date_eat] || 0) + 1; });
+    const tlDates = Object.keys(tlBy).sort();
+    const openedRaw = liveArr.map((e) => e.added_utc).filter(Boolean).sort()[0];
+    const openedTxt = openedRaw ? O.fmtDateShort(String(openedRaw).slice(0, 10)) : "";
+    const settleTimeline = tlDates.length
+      ? '<div class="settle-cal"><h4 class="pixel" style="font-size:9px;color:var(--cyan);margin:2px 0 6px">' + esc(t("settle_timeline_title")) + '</h4><div class="cal-chips">' +
+        tlDates.slice(0, 12).map((d) => '<span class="cal-chip"><b>' + esc(O.fmtDateShort(d)) + "</b> " + tlBy[d] + "</span>").join("") + "</div>" +
+        '<p class="settle-meta" style="margin-top:8px">' + esc(t("settle_timeline_note")) + (openedTxt ? " " + esc(t("settle_opened", { d: openedTxt })) : "") + "</p></div>"
+      : "";
     const settleBox = lr.settled
       ? '<p class="tbl-note">' + esc(t("settle_box_text")) + "</p>"
       : '<div class="settle-box"><h3 class="settle-title">' + esc(t("settle_box_title")) + "</h3><p>" + esc(t("settle_box_text")) + '</p><p class="settle-meta">' + esc(t("settle_waiting", { pending: lr.pending || 0, d: firstPendingTxt })) + "</p>" +
         (voidCount ? '<p class="settle-meta">' + esc(t("settle_void_note", { void: voidCount })) + "</p>" : "") +
+        settleTimeline +
         '<p class="settle-meta">' + esc(t("settle_wf_lead")) + "</p></div>";
 
     const tiles = '<section class="section" aria-labelledby="live-title">' +
@@ -154,8 +165,16 @@
     const vBy = v.by_market || {};
     const vByRows = Object.keys(vBy).map((k) => '<tr><td class="name">' + esc(t("mkt_" + k) || k) + '</td><td class="num">' + O.int(vBy[k].picks) + '</td><td class="num">' + O.int(vBy[k].wins) + '</td><td class="num ' + (vBy[k].profit >= 0 ? "lime" : "red") + '">' + (vBy[k].profit >= 0 ? "+" : "") + O.num(vBy[k].profit, 2) + "</td></tr>");
     const vRecent = (v.recent || []).slice().reverse().map((p) => '<tr><td class="nowrap">' + esc(p.d) + '</td><td class="name">' + esc(p.h) + " vs " + esc(p.a) + '</td><td>' + esc(O.pickLabel(p.pick)) + '</td><td class="num">' + O.num(p.odds) + '</td><td class="num">' + O.pct(p.p) + '</td><td class="num">+' + O.pct(p.ev) + '</td><td class="num">' + esc(p.score) + '</td><td><span class="stamp ' + (p.won ? "won" : "lost") + '">' + esc(p.won ? t("won") : t("lost")) + "</span></td></tr>");
+    const evRowsAll = [{ min_ev: v.min_ev, picks: v.picks, wins: v.wins, profit: v.profit, roi: v.roi }].concat(v.by_ev || []);
+    const evRows = evRowsAll.map((x) => '<tr><td class="name num">≥ ' + esc(O.pct(x.min_ev, 0)) + '</td><td class="num">' + O.int(x.picks) + '</td><td class="num">' + O.int(x.wins) + '</td><td class="num ' + (x.profit >= 0 ? "lime" : "red") + '">' + (x.profit >= 0 ? "+" : "") + O.num(x.profit, 2) + '</td><td class="num ' + ((x.roi || 0) >= 0 ? "lime" : "red") + '">' + (x.roi == null ? "—" : (x.roi >= 0 ? "+" : "") + O.pct(x.roi)) + "</td></tr>");
+    const confRows = (v.by_conf || []).map((x) => '<tr><td class="name">' + esc(t("conf_" + x.key)) + '</td><td class="num">' + O.int(x.picks) + '</td><td class="num">' + O.int(x.wins) + '</td><td class="num ' + (x.profit >= 0 ? "lime" : "red") + '">' + (x.profit >= 0 ? "+" : "") + O.num(x.profit, 2) + '</td><td class="num ' + ((x.roi || 0) >= 0 ? "lime" : "red") + '">' + (x.roi == null ? "—" : (x.roi >= 0 ? "+" : "") + O.pct(x.roi)) + "</td></tr>");
     const valueBody = '<p class="sec-sub">' + esc(t("value_note", { ev: O.pct(perf.value.min_ev, 0) })) + "</p>" +
       '<div class="kv">' + kv(t("value_picks"), O.int(v.picks), "cyan") + kv(t("value_wins"), O.int(v.wins), "lime") + kv(t("value_profit"), (v.profit >= 0 ? "+" : "") + O.num(v.profit, 2), v.profit >= 0 ? "lime" : "red") + kv(t("value_roi"), (v.roi == null ? "—" : (v.roi >= 0 ? "+" : "") + O.pct(v.roi)), v.roi >= 0 ? "lime" : "red") + kv(t("value_avg_ev"), v.avg_ev == null ? "—" : "+" + O.pct(v.avg_ev), "gold") + "</div>" +
+      '<p class="sec-sub">' + esc(t("value_frame")) + "</p>" +
+      '<h4 class="pixel" style="font-size:10px;color:var(--cyan);margin:16px 0 8px">' + esc(t("value_by_edge")) + "</h4>" +
+      tbl([{ label: t("col_min_edge") }, { label: t("col_picks"), num: true }, { label: t("value_wins"), num: true }, { label: t("value_profit"), num: true }, { label: t("value_roi"), num: true }], evRows, 460) +
+      '<h4 class="pixel" style="font-size:10px;color:var(--cyan);margin:16px 0 8px">' + esc(t("value_by_conf")) + "</h4>" +
+      (confRows.length ? tbl([{ label: t("col_conf_band") }, { label: t("col_picks"), num: true }, { label: t("value_wins"), num: true }, { label: t("value_profit"), num: true }, { label: t("value_roi"), num: true }], confRows, 460) : '<p class="muted">' + esc(t("no_data")) + "</p>") +
       '<h4 class="pixel" style="font-size:10px;color:var(--cyan);margin:16px 0 8px">' + esc(t("value_by_market")) + "</h4>" +
       (vByRows.length ? tbl([{ label: t("col_market") }, { label: t("col_picks"), num: true }, { label: t("value_wins"), num: true }, { label: t("value_profit"), num: true }], vByRows, 420) : '<p class="muted">' + esc(t("no_data")) + "</p>") +
       '<h4 class="pixel" style="font-size:10px;color:var(--cyan);margin:16px 0 8px">' + esc(t("margins_title")) + "</h4>" +
@@ -168,11 +187,30 @@
     const srcFix = (meta.sources && meta.sources.fixtures) || {};
     const hist = (meta.sources && meta.sources.history) || {};
     const srcRows = Object.keys(srcFix).map((k) => '<tr><td class="name">' + esc(k) + "</td><td>" + (srcFix[k].ok ? '<span class="stamp won">' + esc(t("src_ok")) + "</span>" : '<span class="stamp lost">' + esc(t("src_fail")) + "</span>") + '</td><td class="num">' + (srcFix[k].fixtures != null ? O.int(srcFix[k].fixtures) : "—") + "</td><td class=\"small muted\">" + esc(srcFix[k].error || (srcFix[k].resolved != null ? "+" + srcFix[k].resolved + " matched" : (srcFix[k].matched != null ? srcFix[k].matched + " matched" : ""))) + "</td></tr>");
+    const ratedComps = (perf.leagues || []).slice().sort((a, b) => String(a.name_en || "").localeCompare(String(b.name_en || "")));
+    const ratedRows = ratedComps.map((l) => '<tr><td class="name">' + O.flag(l.country_en) + " " + esc(O.lname(l)) + '</td><td>' + esc(O.lname(l, "country") || "—") + '</td><td class="num">' + O.int(l.n) + '</td><td class="num lime">' + O.pct(l.hit_rate) + "</td></tr>");
+    const unMap = new Map();
+    ((O.state.predictions && O.state.predictions.fixtures) || []).forEach((f) => {
+      if (f.rated) return;
+      const cur = unMap.get(f.comp) || { name_en: f.league_en, name_fr: f.league_fr, country_en: f.country_en, country_fr: f.country_fr, n: 0 };
+      cur.n += 1; unMap.set(f.comp, cur);
+    });
+    const unrated = Array.from(unMap.values()).sort((a, b) => String(a.name_en || "").localeCompare(String(b.name_en || "")));
+    const reqItems = [1, 2, 3, 4, 5].map((i) => '<li><b>' + esc(t("cov_req_" + i + "t")) + "</b><span>" + esc(t("cov_req_" + i + "d")) + "</span></li>").join("");
+    const ratedNow = ratedComps.length;
     const coverageBody = '<p class="sec-sub">' + esc(t("coverage_note")) + "</p>" +
       '<div class="kv">' + kv(t("cov_total"), O.int(c.fixtures_total), "cyan") + kv(t("cov_rated"), O.int(c.fixtures_rated), "lime") + kv(t("cov_odds"), O.int(c.fixtures_with_odds), "cyan") + kv(t("cov_ou"), O.int(c.fixtures_with_ou25), "cyan") + kv(t("cov_verified"), O.int(c.fixtures_verified), "gold") + "</div>" +
-      '<h4 class="pixel" style="font-size:10px;color:var(--cyan);margin:16px 0 8px">' + esc(t("cov_sources")) + "</h4>" +
+      '<h4 class="pixel" style="font-size:10px;color:var(--cyan);margin:18px 0 8px">' + esc(t("cov_rated_title", { n: ratedNow })) + "</h4>" +
+      '<p class="tbl-note" style="margin:0 0 8px">' + esc(t("cov_rated_note")) + "</p>" +
+      (ratedRows.length ? tbl([{ label: t("col_league") }, { label: t("col_country") }, { label: t("col_rated_n"), num: true }, { label: t("hit_rate"), num: true }], ratedRows, 480) : "") +
+      '<h4 class="pixel" style="font-size:10px;color:var(--cyan);margin:18px 0 8px">' + esc(t("cov_reqs_title")) + "</h4>" +
+      '<ul class="req-list">' + reqItems + "</ul>" +
+      (unrated.length ? '<h4 class="pixel" style="font-size:10px;color:var(--cyan);margin:18px 0 8px">' + esc(t("cov_unrated_title", { n: unrated.length })) + "</h4>" +
+        '<p class="tbl-note" style="margin:0 0 8px">' + esc(t("cov_unrated_note")) + "</p>" +
+        '<div class="chips">' + unrated.map((x) => '<span class="chip">' + O.flag(x.country_en) + " " + esc(O.lname(x)) + " (" + x.n + ")</span>").join("") + "</div>" : "") +
+      '<h4 class="pixel" style="font-size:10px;color:var(--cyan);margin:18px 0 8px">' + esc(t("cov_sources")) + "</h4>" +
       tbl([{ label: t("col_source") }, { label: t("col_status") }, { label: t("col_fixtures"), num: true }, { label: "" }], srcRows, 480) +
-      '<div class="kv" style="margin-top:12px">' + kv(t("hist_status"), O.int((hist.ok || 0) + "/" + (hist.total || 0)) + " CSV", "lime") + "</div>";
+      '<div class="kv" style="margin-top:12px">' + kv(t("hist_status"), O.int(hist.ok || 0) + "/" + O.int(hist.total || 0) + " CSV", "lime") + "</div>";
 
     // ------------------------------------------------------------ ledger
     const liveEntries = ((ledger && ledger.live) || []).slice().sort((a, b) => String(b.date_eat).localeCompare(String(a.date_eat)) || String(a.kickoff_eat || "").localeCompare(String(b.kickoff_eat || "")));
@@ -207,6 +245,7 @@
     // ------------------------------------------------------------- output
     main.innerHTML = '' +
       '<header class="page-head"><span class="kicker">▸ Ω ' + esc(t("brand_sub")) + '</span><h1 class="page-title grad-text pixel">' + esc(t("perf_title")) + '</h1><p class="page-sub">' + esc(t("perf_sub")) + "</p></header>" +
+      O.howto("perf") +
       '<div class="cube-wrap" aria-hidden="true"><div class="cube"><div class="face f1">Brier·LogLoss</div><div class="face f2">∑∫Δ</div><div class="face f3">Ωπλ</div><div class="face f4">≠ECE</div><div class="face f5">≈÷±</div><div class="face f6">ROI·EV·%</div></div></div>' +
       tiles + gateHTML +
       '<section class="section">' +

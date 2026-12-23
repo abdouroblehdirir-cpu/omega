@@ -375,7 +375,9 @@ def aggregate(records: list[dict], comps_meta: dict) -> dict:
         "prev12_brier": 0.0, "prev12_ll": 0.0, "base_brier": 0.0, "base_ll": 0.0, "base_hit": 0,
         "markets": {k: [0, 0] for k in MARKET_ORDER},
         "league": {}, "season": {}, "month": {}, "bands": {}, "bands_safest": {},
-        "value": {"n": 0, "wins": 0, "profit": 0.0, "staked": 0.0, "ev_sum": 0.0, "picks": [], "by_market": {}},
+        "value": {"n": 0, "wins": 0, "profit": 0.0, "staked": 0.0, "ev_sum": 0.0, "picks": [], "by_market": {},
+                  "by_ev": {k: [0, 0, 0.0] for k in ("0.05", "0.08", "0.12", "0.20")},
+                  "by_conf": {k: [0, 0, 0.0] for k in ("lt35", "35to50", "ge50")}},
         "thresholds": {f"{t:.2f}": [0, 0] for t in (0.60, 0.65, 0.70, 0.75, 0.80, 0.85)},
         "ece_1x2": 0.0,
     }
@@ -470,11 +472,17 @@ def aggregate(records: list[dict], comps_meta: dict) -> dict:
                 h = pick_hits(lab, hg, ag)
                 won = 1 if h else 0
                 v = agg["value"]
+                pay = (od - 1.0) if won else -1.0
                 v["n"] += 1; v["wins"] += won; v["staked"] += 1.0
-                v["profit"] += (od - 1.0) if won else -1.0
+                v["profit"] += pay
                 v["ev_sum"] += ev
                 bm = v["by_market"].setdefault(mkt, [0, 0, 0.0])
-                bm[0] += 1; bm[1] += won; bm[2] += (od - 1.0) if won else -1.0
+                bm[0] += 1; bm[1] += won; bm[2] += pay
+                for t_ in v["by_ev"]:
+                    if ev >= float(t_):
+                        b_ = v["by_ev"][t_]; b_[0] += 1; b_[1] += won; b_[2] += pay
+                ck = "lt35" if pr < 0.35 else ("35to50" if pr < 0.50 else "ge50")
+                cb = v["by_conf"][ck]; cb[0] += 1; cb[1] += won; cb[2] += pay
                 if len(v["picks"]) < 400:
                     v["picks"].append({"d": r["d"], "c": r["c"], "h": r["h"], "a": r["a"],
                                        "mkt": mkt, "pick": lab, "p": round(pr, 4), "odds": od,

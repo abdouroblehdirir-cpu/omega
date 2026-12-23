@@ -91,6 +91,16 @@
     if (ageMin < 100) return { cls: "warn", key: "data_aging" };
     return { cls: "bad", key: "data_stale" };
   }
+  function howto(page) {
+    const rows = I.D.howto;
+    const idx = I.getLang() === "fr" ? 1 : 0;
+    const h = rows && rows[idx] && rows[idx][page];
+    if (!h) return "";
+    return '<details class="howto card">' +
+      '<summary><span class="howto-ico" aria-hidden="true">?</span><span class="howto-sum">' + esc(t("howto_title")) + '</span><span class="howto-tag">' + esc(t("howto_tag")) + '</span><span class="chev" aria-hidden="true">›</span></summary>' +
+      '<div class="howto-body"><p class="howto-lead">' + esc(h.lead) + '</p><ul class="howto-list">' +
+      h.items.map((it) => '<li><b>' + esc(it[0]) + '</b><span>' + esc(it[1]) + '</span></li>').join("") + '</ul></div></details>';
+  }
   function setTilt(root) {
     $$(".tilt", root).forEach((card) => {
       if (card._tilt) return;
@@ -391,6 +401,6 @@
 
   window.OMEGA = {
     boot, loadData, rerender, state, $, $$, esc, pct, num, int, fair, asciiBar, pbar, stars, pickLabel, marketLabel,
-    lname, flag, fmtEAT, fmtEATShort, fmtDateShort, fmtEAT, toast, todayEAT, setTilt, freshness, tickerText, renderFooter, renderHeader, bindChrome,
+    lname, flag, fmtEAT, fmtEATShort, fmtDateShort, fmtEAT, toast, todayEAT, setTilt, howto, freshness, tickerText, renderFooter, renderHeader, bindChrome,
   };
 })();

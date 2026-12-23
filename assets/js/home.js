@@ -105,6 +105,7 @@
       '<div class="float-glyphs">' + ["∑", "π", "√", "∞", "Δ", "λ", "θ", "∫", "≠", "Ω", "÷", "≈"].map((g, i) => '<span style="left:' + (6 + i * 8) + "%;animation-duration:" + (9 + (i % 5) * 2.2) + "s;animation-delay:-" + (i * 1.3) + 's">' + g + "</span>").join("") + "</div>" +
       '<pre class="ascii-ball" id="ascii-ball" aria-hidden="true"></pre><div class="ball-shadow"></div>' +
       "</div></section>" +
+      O.howto("home") +
 
       // -------------------------------------------------------- slate tiles
       '<section class="section" aria-labelledby="slate-title">' +

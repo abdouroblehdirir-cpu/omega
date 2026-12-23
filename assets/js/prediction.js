@@ -12,6 +12,8 @@
     win: "all",
     safest: false,
     live: false,
+    valEv: "0",
+    valMinP: "0",
     open: new Set(),
     openOdds: new Set(),
     focus: null,
@@ -188,15 +190,35 @@
     const rated = list.filter((f) => f.rated);
     if (st.safest) {
       const safe = rated.slice().sort((a, b) => b.safest.p - a.safest.p).slice(0, 8);
-      const vals = [];
-      rated.forEach((f) => (f.value || []).forEach((v) => vals.push({ f: f, v: v })));
-      vals.sort((a, b) => b.v.ev - a.v.ev);
-      html += '<div class="card panel-lime tilt"><div class="sec-head"><h3 class="sec-title" style="font-size:14px">' + esc(t("board_safest_title")) + '</h3><span class="badge ok"><span class="dot"></span>' + esc(t("safest_min_conf") ? "" : "") + "TOP " + safe.length + "</span></div>" +
+      const allVals = [];
+      rated.forEach((f) => (f.value || []).forEach((v) => allVals.push({ f: f, v: v })));
+      allVals.sort((a, b) => b.v.ev - a.v.ev);
+      const evMin = parseFloat(st.valEv || "0");
+      const pMin = parseFloat(st.valMinP || "0");
+      const vals = allVals.filter((x) => x.v.ev >= evMin - 1e-9 && x.v.p >= pMin - 1e-9);
+      const perfV = (O.state.performance && O.state.performance.value) || {};
+      const roiTxt = perfV.roi == null ? "—" : (perfV.roi >= 0 ? "+" : "") + O.pct(perfV.roi);
+      const evSel = [["0", "min_edge_any"], ["0.05", "min_edge_5"], ["0.10", "min_edge_10"], ["0.15", "min_edge_15"]]
+        .map((o) => '<option value="' + o[0] + '"' + (o[0] === String(st.valEv) ? " selected" : "") + ">" + esc(t(o[1])) + "</option>").join("");
+      const pSel = [["0", "val_any_p"], ["0.3", "min_prob_30"], ["0.4", "min_prob_40"], ["0.5", "min_prob_50"]]
+        .map((o) => '<option value="' + o[0] + '"' + (o[0] === String(st.valMinP) ? " selected" : "") + ">" + esc(t(o[1])) + "</option>").join("");
+      const valBlock = allVals.length
+        ? '<div class="value-board"><div class="value-board-head"><h4 class="pixel" style="font-size:10px;color:var(--lime);margin:0">' + esc(t("board_value_title")) + '</h4>' +
+          '<div class="vb-filters"><label class="vb-ctl" for="v-ev"><span>' + esc(t("col_min_edge")) + '</span><select id="v-ev">' + evSel + '</select></label>' +
+          '<label class="vb-ctl" for="v-p"><span>' + esc(t("col_min_prob")) + '</span><select id="v-p">' + pSel + "</select></label></div></div>" +
+          '<p class="tbl-note">' + esc(t("value_board_caution", { roi: roiTxt })) + "</p>" +
+          (vals.length
+            ? '<p class="tbl-note"><b class="lime">' + esc(t("value_board_count", { shown: Math.min(vals.length, 8), total: allVals.length })) + "</b></p>" +
+              '<div class="tbl-wrap"><table class="tbl" style="min-width:0"><thead><tr><th>' + esc(t("col_match")) + '</th><th>' + esc(t("col_pick")) + '</th><th class="num">' + esc(t("col_odds")) + '</th><th class="num">' + esc(t("col_prob")) + '</th><th class="num">' + esc(t("col_edge")) + '</th></tr></thead><tbody>' +
+              vals.slice(0, 8).map((x) => '<tr><td class="name">' + esc(x.f.home) + " vs " + esc(x.f.away) + '</td><td class="lime">' + esc(O.pickLabel(x.v.pick)) + '</td><td class="num">' + O.num(x.v.odds) + '</td><td class="num">' + O.pct(x.v.p) + '</td><td class="num"><span class="chip"><b>+' + O.pct(x.v.ev) + "</b></span></td></tr>").join("") + "</tbody></table></div>"
+            : '<div class="empty">' + esc(t("value_board_none")) + "</div>") +
+          "</div>"
+        : "";
+      html += '<div class="card panel-lime tilt"><div class="sec-head"><h3 class="sec-title" style="font-size:14px">' + esc(t("board_safest_title")) + '</h3><span class="badge ok"><span class="dot"></span>TOP ' + safe.length + "</span></div>" +
         '<p class="sec-sub" style="margin-bottom:8px">' + esc(t("board_safest_sub")) + "</p>" +
         (safe.length ? '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>#</th><th>' + esc(t("col_match")) + '</th><th>' + esc(t("col_comp")) + '</th><th>' + esc(t("col_kickoff")) + '</th><th>' + esc(t("col_pick")) + '</th><th>' + esc(t("col_conf")) + "</th><th></th></tr></thead><tbody>" +
           safe.map((f, i) => "<tr><td class=\"num\">" + (i + 1) + '</td><td class="name">' + esc(f.home) + " vs " + esc(f.away) + '</td><td>' + esc(O.lname(f, "league")) + '</td><td class="nowrap">' + esc(f.kickoff_eat ? f.kickoff_eat.slice(11) : "TBC") + '</td><td class="lime">' + esc(O.pickLabel(f.safest.pick)) + '</td><td class="nowrap">' + O.pct(f.safest.p) + " " + O.asciiBar(f.safest.p, 8) + '</td><td class="nowrap">' + O.stars(f.stars) + "</td></tr>").join("") + "</tbody></table></div>" : '<div class="empty">' + esc(t("empty_filtered")) + "</div>") +
-        (vals.length ? '<div class="tbl-wrap" style="margin-top:12px"><table class="tbl"><thead><tr><th>' + esc(t("col_match")) + '</th><th>' + esc(t("col_pick")) + '</th><th class="num">' + esc(t("col_odds")) + '</th><th class="num">' + esc(t("col_prob")) + '</th><th class="num">' + esc(t("col_edge")) + '</th></tr></thead><tbody>' +
-          vals.slice(0, 8).map((x) => '<tr><td class="name">' + esc(x.f.home) + " vs " + esc(x.f.away) + '</td><td class="lime">' + esc(O.pickLabel(x.v.pick)) + '</td><td class="num">' + O.num(x.v.odds) + '</td><td class="num">' + O.pct(x.v.p) + '</td><td class="num"><span class="chip"><b>+' + O.pct(x.v.ev) + "</b></span></td></tr>").join("") + "</tbody></table></div>" : "") +
+        valBlock +
         "</div>";
     }
     if (st.live) {
@@ -226,6 +248,7 @@
     const comps = compOptions();
     main.innerHTML = '' +
       '<header class="page-head"><span class="kicker">▸ Ω ' + esc(t("brand_sub")) + '</span><h1 class="page-title grad-text pixel">' + esc(t("pred_title")) + '</h1><p class="page-sub">' + esc(t("pred_sub")) + "</p></header>" +
+      O.howto("pred") +
       '<div class="cube-wrap" aria-hidden="true"><div class="cube"><div class="face f1">1\nX\n2</div><div class="face f2">∑\n∫\nΔ</div><div class="face f3">Ω\nπ\nλ</div><div class="face f4">√\n∞\nθ</div><div class="face f5">≠\n≈\n÷</div><div class="face f6">%\n±\n≥</div></div></div>' +
       '<section class="card panel-cyan" aria-label="Filters">' +
       '<div class="controls">' +
@@ -252,7 +275,7 @@
     on("f-win", "change", (e) => { st.win = e.target.value; applyFilters(); });
     on("t-safest", "change", (e) => { st.safest = e.target.checked; applyFilters(); });
     on("t-live", "change", (e) => { st.live = e.target.checked; applyFilters(); });
-    on("f-reset", "click", () => { st.comp = "all"; st.win = "all"; st.safest = false; st.live = false; st.date = defaultDate(); $("#f-comp").value = "all"; $("#f-win").value = "all"; $("#t-safest").checked = false; $("#t-live").checked = false; $("#f-date").value = st.date; applyFilters(); });
+    on("f-reset", "click", () => { st.comp = "all"; st.win = "all"; st.safest = false; st.live = false; st.valEv = "0"; st.valMinP = "0"; st.date = defaultDate(); $("#f-comp").value = "all"; $("#f-win").value = "all"; $("#t-safest").checked = false; $("#t-live").checked = false; $("#f-date").value = st.date; applyFilters(); });
     on("d-prev", "click", () => stepDate(-1));
     on("d-next", "click", () => stepDate(1));
     const grid = $("#grid");
@@ -267,6 +290,13 @@
       const panel = document.getElementById((btn.dataset.act === "markets" ? "mk-" : "od-") + id);
       if (panel) panel.classList.toggle("open", open);
       btn.textContent = btn.dataset.act === "markets" ? (open ? t("hide_markets") : t("all_markets")) + " ▾" : (open ? t("hide_odds") : t("odds_value")) + " ▾";
+    });
+    const boardEl = $("#board");
+    if (boardEl) boardEl.addEventListener("change", (e) => {
+      if (e.target.id === "v-ev") st.valEv = e.target.value;
+      else if (e.target.id === "v-p") st.valMinP = e.target.value;
+      else return;
+      boardEl.innerHTML = boardHTML(filtered());
     });
     const sparseBox = $("#sparse");
     if (sparseBox) sparseBox.addEventListener("click", (e) => {

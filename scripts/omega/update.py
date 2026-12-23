@@ -553,6 +553,10 @@ def main() -> int:
     value = {"picks": v["n"], "wins": v["wins"], "staked": rnd(v["staked"], 2), "profit": rnd(v["profit"], 2),
              "roi": rnd(v["profit"] / v["staked"]) if v["staked"] else None, "avg_ev": rnd(v["ev_sum"] / v["n"]) if v["n"] else None,
              "by_market": {k: {"picks": a, "wins": b, "profit": rnd(c, 2)} for k, (a, b, c) in v["by_market"].items()},
+             "by_ev": [{"min_ev": float(k), "picks": a, "wins": b, "profit": rnd(c, 2), "roi": rnd(c / a) if a else None}
+                       for k, (a, b, c) in sorted(v["by_ev"].items())],
+             "by_conf": [{"key": k, "picks": a, "wins": b, "profit": rnd(c, 2), "roi": rnd(c / a) if a else None}
+                         for k, (a, b, c) in v["by_conf"].items()],
              "min_ev": C.VALUE_MIN_EV, "recent": v["picks"][-40:]}
     # bookmaker margins (current season, real historical odds)
     season_start = (today_eat.year if today_eat.month >= 7 else today_eat.year - 1)
