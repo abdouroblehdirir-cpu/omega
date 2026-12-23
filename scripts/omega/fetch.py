@@ -130,6 +130,7 @@ def _parse_fd_season(text: str, code: str) -> list[dict]:
         ast = row.get("AST", "")
         out.append({
             "comp": code, "date": d, "home": home, "away": away, "hg": hg_i, "ag": ag_i,
+            "_result_source": "football-data.co.uk", "_result_verification": "single_source",
             "hs": int(float(hs)) if hs not in ("", None) else None,
             "as": int(float(as_)) if as_ not in ("", None) else None,
             "hst": int(float(hst)) if hst not in ("", None) else None,
