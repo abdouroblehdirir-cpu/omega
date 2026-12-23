@@ -378,21 +378,29 @@
     state.loading = true;
     state.lastAttempt = Date.now();
     const rb = $("#refresh-btn"); if (rb) rb.classList.add("spin");
-    try {
-      const q = "?t=" + Date.now();
-      const res = await Promise.all(KEYS.map((k) => fetch("data/" + k + ".json" + q, { cache: "no-store" }).then((r) => { if (!r.ok) throw new Error(k + " " + r.status); return r.json(); })));
-      const next = {};
-      KEYS.forEach((k, i) => { next[k] = res[i]; });
-      state.data = next;
-      state.offline = false;
-      cacheSave();
-    } catch (err) {
-      state.offline = true;
-      if (!state.data.meta) {
-        const c = cacheLoad();
-        if (c && c.meta) { state.data = c; state.offline = true; }
+    const next = Object.assign({}, state.data);
+    const failures = [];
+    let successes = 0;
+    const q = "?t=" + Date.now();
+    await Promise.all(KEYS.map(async (k) => {
+      try {
+        const r = await fetch("data/" + k + ".json" + q, { cache: "no-store" });
+        if (!r.ok) throw new Error(k + " " + r.status);
+        next[k] = await r.json();
+        successes += 1;
+      } catch (err) {
+        failures.push(k + ": " + (err && err.message ? err.message : "request failed"));
       }
+    }));
+    if (successes > 0) {
+      state.data = next;
+      cacheSave();
+    } else if (!state.data.meta) {
+      const cached = cacheLoad();
+      if (cached && cached.meta) state.data = cached;
     }
+    state.offline = failures.length > 0;
+    state.dataErrors = failures;
     KEYS.forEach((k) => { state[k] = state.data[k]; });
     state.loading = false;
     if (rb) rb.classList.remove("spin");
@@ -400,7 +408,11 @@
     state.lastLoad = Date.now();
     state.refreshMinutes = (state.data.meta && state.data.meta.refresh_minutes) || 30;
     state.nextRefresh = Date.now() + state.refreshMinutes * 60000;
-    if (manual) toast(state.offline ? t("offline_note") : t("data_fresh") + " · " + (state.data.meta ? state.data.meta.generated_at_eat : ""));
+    if (manual) {
+      const stamp = state.data.meta ? " · " + state.data.meta.generated_at_eat : "";
+      if (failures.length) toast((successes ? "Partial refresh · " : "Refresh unavailable · ") + failures.slice(0, 3).join(", "));
+      else toast(t("data_fresh") + stamp);
+    }
     updateFreshness();
     updateCountdown();
     rerender();
