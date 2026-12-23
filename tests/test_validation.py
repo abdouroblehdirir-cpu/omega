@@ -53,6 +53,24 @@ class FixtureAgreementTests(unittest.TestCase):
         }
         self.assertEqual(agreeing_sources(sources), ["primary", "date_only"])
 
+    def test_two_endpoints_from_one_provider_count_once(self):
+        sources = {
+            "football-data": "2026-12-24T15:00:00Z",
+            "thesportsdb_next": "2026-12-24T15:30:00Z",
+            "thesportsdb": "2026-12-24T15:30:00Z",
+        }
+        self.assertEqual(
+            agreeing_sources(sources),
+            ["football-data", "thesportsdb_next"],
+        )
+
+    def test_same_provider_does_not_create_two_source_verification(self):
+        sources = {
+            "thesportsdb_next": "2026-12-24T15:00:00Z",
+            "thesportsdb": "2026-12-24T15:00:00Z",
+        }
+        self.assertEqual(agreeing_sources(sources), ["thesportsdb_next"])
+
     def test_empty_or_invalid_sources_are_rejected(self):
         self.assertEqual(agreeing_sources({}), [])
         self.assertEqual(agreeing_sources({"bad": "not-a-date"}), [])
