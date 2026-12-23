@@ -1,0 +1,62 @@
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+
+from omega.validation import agreeing_sources, source_contributed
+
+
+class SourceContributionTests(unittest.TestCase):
+    def test_successful_nonempty_fixture_feed_counts(self):
+        self.assertTrue(source_contributed({"ok": True, "fixtures": 12}))
+
+    def test_empty_successful_feed_does_not_count(self):
+        self.assertFalse(source_contributed({"ok": True, "fixtures": 0}))
+
+    def test_resolved_count_takes_precedence(self):
+        self.assertFalse(source_contributed({"ok": True, "fixtures": 30, "resolved": 0}))
+
+    def test_failed_feed_does_not_count(self):
+        self.assertFalse(source_contributed({"ok": False, "fixtures": 10}))
+
+    def test_malformed_count_does_not_raise(self):
+        self.assertFalse(source_contributed({"ok": True, "fixtures": "unknown"}))
+
+
+class FixtureAgreementTests(unittest.TestCase):
+    def test_matching_kickoff_times_agree(self):
+        sources = {
+            "primary": "2026-12-24T15:00:00Z",
+            "secondary": "2026-12-24T16:30:00Z",
+        }
+        self.assertEqual(agreeing_sources(sources), ["primary", "secondary"])
+
+    def test_kickoff_difference_over_six_hours_is_rejected(self):
+        sources = {
+            "primary": "2026-12-24T08:00:00Z",
+            "secondary": "2026-12-24T16:30:00Z",
+        }
+        self.assertEqual(agreeing_sources(sources), ["primary"])
+
+    def test_date_difference_over_one_day_is_rejected(self):
+        sources = {
+            "primary": "2026-12-24T15:00:00Z",
+            "secondary": "2026-12-26T15:00:00Z",
+        }
+        self.assertEqual(agreeing_sources(sources), ["primary"])
+
+    def test_date_only_source_can_confirm_date(self):
+        sources = {
+            "primary": "2026-12-24T15:00:00Z",
+            "date_only": "2026-12-24",
+        }
+        self.assertEqual(agreeing_sources(sources), ["primary", "date_only"])
+
+    def test_empty_or_invalid_sources_are_rejected(self):
+        self.assertEqual(agreeing_sources({}), [])
+        self.assertEqual(agreeing_sources({"bad": "not-a-date"}), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
