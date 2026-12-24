@@ -121,7 +121,7 @@ class LiveLedgerScoringTests(unittest.TestCase):
             [entry], index, resolver, date(2026, 12, 24),
             datetime(2026, 12, 24, tzinfo=timezone.utc),
         )
-        self.assertEqual(settled[0]["status"], "settled")
+        self.assertEqual(settled[0]["status"], "settled", f"settlement audit: {settled[0].get('settlement_audit')}")
         self.assertAlmostEqual(settled[0]["logloss"], -math.log(0.7), places=4)
         record = live_record(settled, date(2026, 12, 24))
         self.assertEqual(record["settled"], 1)
