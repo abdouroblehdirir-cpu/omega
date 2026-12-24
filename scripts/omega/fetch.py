@@ -198,8 +198,13 @@ def _parse_openligadb_season(payload: str, resolver: "TeamResolver", comp: str =
     for match in matches:
         if not isinstance(match, dict) or match.get("matchIsFinished") is not True:
             continue
-        team1 = (match.get("team1") or {}).get("teamName") or ""
-        team2 = (match.get("team2") or {}).get("teamName") or ""
+        team1_obj, team2_obj = match.get("team1"), match.get("team2")
+        if not isinstance(team1_obj, dict) or not isinstance(team2_obj, dict):
+            continue
+        team1 = team1_obj.get("teamName") or ""
+        team2 = team2_obj.get("teamName") or ""
+        if not isinstance(team1, str) or not isinstance(team2, str) or not team1.strip() or not team2.strip():
+            continue
         home, away = resolver.resolve(comp, team1), resolver.resolve(comp, team2)
         if not home or not away:
             continue
@@ -218,7 +223,12 @@ def _parse_openligadb_season(payload: str, resolver: "TeamResolver", comp: str =
         if final is None:
             continue
         try:
-            hg, ag = int(final["pointsTeam1"]), int(final["pointsTeam2"])
+            raw_hg, raw_ag = final["pointsTeam1"], final["pointsTeam2"]
+            if isinstance(raw_hg, bool) or isinstance(raw_ag, bool):
+                continue
+            hg, ag = int(raw_hg), int(raw_ag)
+            if hg < 0 or ag < 0:
+                continue
         except (KeyError, TypeError, ValueError):
             continue
 
@@ -226,7 +236,9 @@ def _parse_openligadb_season(payload: str, resolver: "TeamResolver", comp: str =
         if not kickoff or kickoff.startswith("0001-"):
             kickoff = match.get("matchDateTimeUTC") or ""
         match_date = kickoff[:10]
-        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", match_date):
+        try:
+            datetime.strptime(match_date, "%Y-%m-%d")
+        except (TypeError, ValueError):
             continue
         out.append({
             "comp": comp, "date": match_date, "home": home, "away": away,
@@ -268,19 +280,21 @@ def reconcile_openligadb_history(primary_matches: list[dict], force_fresh: bool 
             fetched += 1
             if rows:
                 seasons_with_results += 1
+            finished_count = sum(1 for match in structured if match.get("matchIsFinished") is True)
             season_details.append({
                 "season": season, "status": "ok" if rows else "fetched_no_usable_results",
                 "records_received": len(decoded), "structured_records": len(structured),
-                "finished_records": sum(1 for match in structured if match.get("matchIsFinished") is True),
+                "finished_records": finished_count,
+                "unfinished_records": len(structured) - finished_count,
                 "parsed_results": len(rows),
-                "rejected_or_unresolved": max(0, len(structured) - len(rows)),
+                "rejected_or_unresolved_finished": max(0, finished_count - len(rows)),
             })
         except Exception as exc:  # noqa: BLE001
             errors.append(f"{season}: {exc}")
             season_details.append({
                 "season": season, "status": "error", "records_received": 0,
                 "structured_records": 0, "finished_records": 0,
-                "parsed_results": 0, "rejected_or_unresolved": 0,
+                "parsed_results": 0, "unfinished_records": 0, "rejected_or_unresolved_finished": 0,
                 "error": str(exc)[:240],
             })
 
