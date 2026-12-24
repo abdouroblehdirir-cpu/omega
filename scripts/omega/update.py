@@ -25,6 +25,7 @@ from omega import engine as E          # noqa: E402
 from omega import fetch as F           # noqa: E402
 from omega.validation import agreeing_sources, independent_source_count, result_provenance_summary, source_contributed, wilson_interval  # noqa: E402
 from omega.models import MODEL_NAMES   # noqa: E402
+from omega.settlement import build_result_index, resolve_result  # noqa: E402
 
 EAT = ZoneInfo(C.EAT)
 UTC = timezone.utc
@@ -227,43 +228,40 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
 LEDGER_EXPIRE_DAYS = 7  # pending entries with no result after this many days become void
 
 
-def settle_ledger(live: list[dict], results_index: dict, today_eat: date, now: datetime) -> list[dict]:
-    """Settle pending forecasts against real results. Entries with no result after
-    LEDGER_EXPIRE_DAYS are marked void (never counted as a win or a loss)."""
-    pending = 0
-    for e in live:
-        if e.get("status") != "pending":
+def settle_ledger(live: list[dict], results_index: dict, resolver, today_eat: date, now: datetime) -> list[dict]:
+    """Settle only unique, identity-resolved result candidates; retain audit metadata."""
+    for entry in live:
+        if entry.get("status") != "pending":
             continue
-        cands = results_index.get((e["comp"], e["home"], e["away"]), [])
-        target = date.fromisoformat(e["date_eat"])
-        hit = None
-        for d, hg, ag, odd in cands:
-            if abs((date.fromisoformat(d) - target).days) <= 2:
-                hit = (hg, ag, odd)
-                break
-        if hit is None:
-            if (today_eat - target).days > LEDGER_EXPIRE_DAYS:
-                e["status"] = "void"
-                e["void_reason"] = "no_result_found"
-                e["settled_utc"] = now.strftime("%Y-%m-%dT%H:%M:%SZ")
-            else:
-                pending += 1
+        outcome = resolve_result(entry, results_index, resolver)
+        entry["settlement_audit"] = {
+            "checked_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "status": outcome["status"],
+            "reason": outcome.get("reason"),
+            "candidate_count": outcome.get("candidate_count", 0),
+        }
+        if outcome["status"] != "settled":
+            if (today_eat - date.fromisoformat(entry["date_eat"])).days > LEDGER_EXPIRE_DAYS:
+                entry["status"] = "void"
+                entry["void_reason"] = outcome.get("reason", "no_result_found")
+                entry["settled_utc"] = now.strftime("%Y-%m-%dT%H:%M:%SZ")
             continue
-        hg, ag, _ = hit
-        e["score"] = [hg, ag]
-        e["settled_utc"] = now.strftime("%Y-%m-%dT%H:%M:%SZ")
-        tk = e["top_pick"]["pick"]
-        sk = e["safest"]["pick"]
+        hg, ag = outcome["score"]
+        entry["score"] = [hg, ag]
+        entry["settled_utc"] = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+        entry["settlement_source"] = outcome["source"]
+        entry["settlement_verification"] = outcome["verification"]
+        entry["settlement_match_date"] = outcome["date"]
+        tk = entry["top_pick"]["pick"]
+        sk = entry["safest"]["pick"]
         th = E.pick_hits(tk, hg, ag)
         sh = E.pick_hits(sk, hg, ag)
         y = 0 if hg > ag else (1 if hg == ag else 2)
-        p = e["p1x2"]
+        p = entry["p1x2"]
         onehot = [1.0 if i == y else 0.0 for i in range(3)]
-        e["top_hit"] = bool(th)
-        e["safest_hit"] = None if sh is None else bool(sh)
-        e["brier"] = rnd(sum((p[i] - onehot[i]) ** 2 for i in range(3)))
-        e["logloss"] = rnd(-math.log(max(p[y], 1e-9)))
-        e["status"] = "settled"
+        entry["top_hit"] = bool(th)
+        entry["safest_hit"] = None if sh is None else bool(sh)
+        entry["brier"] = rnd(sum((p[i] - onehot[i]) ** 2 for i in range(3)))
     return live
 
 
@@ -491,12 +489,9 @@ def main() -> int:
     ledger_path = C.DATA_DIR / "ledger.json"
     ledger = read_json(ledger_path, {"live": []}) or {"live": []}
     live = ledger.get("live", [])
-    results_index = defaultdict(list)
-    for m in matches:
-        results_index[(m["comp"], m["home"], m["away"])].append((m["date"], m["hg"], m["ag"], m.get("odd_h")))
-    for c in results_index:
-        results_index[c].sort(key=lambda x: x[0], reverse=True)
-    live = settle_ledger(live, results_index, today_eat.date(), now)
+    results_index = build_result_index(matches)
+    settlement_resolver = F.TeamResolver(matches)
+    live = settle_ledger(live, results_index, settlement_resolver, today_eat.date(), now)
     existing = {e["id"] for e in live}
     for f in rated:
         if f["id"] in existing:
