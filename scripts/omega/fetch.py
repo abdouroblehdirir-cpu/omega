@@ -254,6 +254,103 @@ def _parse_openligadb_season(payload: str, resolver: "TeamResolver", comp: str =
     return out
 
 
+def _parse_openfootball_result_season(payload: str, resolver: "TeamResolver",
+                                         comp: str) -> list[dict]:
+    """Parse only explicit full-time scores from OpenFootball's public-domain JSON."""
+    try:
+        decoded = json.loads(payload)
+    except (TypeError, json.JSONDecodeError):
+        return []
+    if isinstance(decoded, list):
+        decoded = decoded[0] if decoded else {}
+    if not isinstance(decoded, dict) or not isinstance(decoded.get("matches"), list):
+        return []
+
+    out = []
+    for match in decoded["matches"]:
+        if not isinstance(match, dict):
+            continue
+        if str(match.get("status", "")).strip().casefold() in {
+            "postponed", "cancelled", "canceled", "abandoned", "suspended"
+        }:
+            continue
+        score = match.get("score")
+        if not isinstance(score, dict):
+            continue
+        ft = score.get("ft")
+        if not isinstance(ft, list) or len(ft) != 2:
+            continue
+        if any(isinstance(value, bool) or not isinstance(value, int) or value < 0
+               for value in ft):
+            continue
+        raw_home = str(match.get("team1") or "").strip()
+        raw_away = str(match.get("team2") or "").strip()
+        if not raw_home or not raw_away:
+            continue
+        home = resolver.resolve(comp, raw_home)
+        away = resolver.resolve(comp, raw_away)
+        if not home or not away or home == away:
+            continue
+        match_date = str(match.get("date") or "").strip()
+        try:
+            datetime.strptime(match_date, "%Y-%m-%d")
+        except ValueError:
+            continue
+        out.append({
+            "comp": comp, "date": match_date, "home": home, "away": away,
+            "hg": ft[0], "ag": ft[1], "_result_source": "OpenFootball",
+            "_result_verification": "secondary_candidate",
+        })
+    return out
+
+
+def reconcile_openfootball_history(primary_matches: list[dict], force_fresh: bool = False,
+                                   log=print) -> tuple[list[dict], dict]:
+    """Cross-check supported current-season results against OpenFootball's public-domain data."""
+    resolver = TeamResolver(primary_matches)
+    secondary, errors, fetched, season_details = [], [], 0, []
+    season = C.OPENFOOTBALL_SEASON
+
+    for filename, (comp, _tz) in C.OPENFOOTBALL.items():
+        url = (f"https://raw.githubusercontent.com/openfootball/football.json/master/"
+               f"{season}/{filename}.json")
+        try:
+            payload = cached_get(url, f"openfootball_results_{season}_{filename}.json",
+                                 max_age_h=12, fresh=force_fresh)
+            decoded = json.loads(payload)
+            if not isinstance(decoded, dict) or not isinstance(decoded.get("matches"), list):
+                raise ValueError("response is not a valid season match document")
+            rows = _parse_openfootball_result_season(payload, resolver, comp)
+            secondary.extend(rows)
+            fetched += 1
+            season_details.append({
+                "competition": comp, "file": filename, "status": "ok",
+                "records_received": len(decoded["matches"]), "parsed_results": len(rows),
+            })
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f"{filename}: {exc}")
+            season_details.append({
+                "competition": comp, "file": filename, "status": "error",
+                "records_received": 0, "parsed_results": 0, "error": str(exc)[:200],
+            })
+
+    reconciled = reconcile_result_records(primary_matches, secondary)
+    verified = sum(1 for row in reconciled
+                   if row.get("_result_verification") == "independently_verified")
+    conflicts = sum(1 for row in reconciled if row.get("_result_verification") == "conflict")
+    status = {
+        "provider": "OpenFootball", "season": season,
+        "competitions_requested": len(C.OPENFOOTBALL), "competitions_fetched": fetched,
+        "secondary_results": len(secondary), "independently_verified_total": verified,
+        "conflicts_total": conflicts, "competition_details": season_details,
+        "errors": errors[:8],
+        "license": "Public domain; https://github.com/openfootball/football.json",
+    }
+    log(f"[result-check] OpenFootball: {len(secondary)} current-season results; "
+        f"{verified} total independently verified after reconciliation; errors={len(errors)}")
+    return reconciled, status
+
+
 def reconcile_openligadb_history(primary_matches: list[dict], force_fresh: bool = False,
                                   log=print) -> tuple[list[dict], dict]:
     """Reconcile Bundesliga historical scores against OpenLigaDB, preserving unmatched rows."""
@@ -368,9 +465,13 @@ def fetch_history(force_fresh: bool = False, log=print):
         uniq.append(m)
 
     uniq, result_reconciliation = reconcile_openligadb_history(uniq, force_fresh=force_fresh, log=log)
+    uniq, openfootball_reconciliation = reconcile_openfootball_history(
+        uniq, force_fresh=force_fresh, log=log
+    )
     competitions = build_competitions(uniq)
     status = {"ok": len(jobs) - len(errors), "total": len(jobs), "errors": errors[:6],
-              "result_reconciliation": result_reconciliation}
+              "result_reconciliation": result_reconciliation,
+              "openfootball_reconciliation": openfootball_reconciliation}
     log(f"[history] {len(uniq)} matches, {len(competitions)} competitions, errors={len(errors)}")
     return uniq, competitions, status
 
