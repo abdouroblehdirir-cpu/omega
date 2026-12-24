@@ -1,0 +1,67 @@
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+
+from omega.fetch import TeamResolver
+from omega.settlement import build_result_index, resolve_result
+
+
+class SettlementResolverTests(unittest.TestCase):
+    def setUp(self):
+        self.history = [
+            {"comp": "P1", "date": "2026-12-22", "home": "Sporting Braga",
+             "away": "Academico de Viseu", "hg": 2, "ag": 0,
+             "_result_source": "feed-a", "_result_verification": "single_source"},
+            {"comp": "P1", "date": "2026-12-22", "home": "Sporting Braga",
+             "away": "Academico de Viseu", "hg": 2, "ag": 0,
+             "_result_source": "feed-a", "_result_verification": "single_source"},
+        ]
+        self.index = build_result_index(self.history)
+        self.resolver = TeamResolver(self.history)
+        self.entry = {"comp": "P1", "date_eat": "2026-12-22",
+                      "home": "Sporting Braga", "away": "Academico de Viseu"}
+
+    def test_unique_result_settles_and_preserves_provenance(self):
+        result = resolve_result(self.entry, self.index, self.resolver)
+        self.assertEqual(result["status"], "settled")
+        self.assertEqual(result["score"], [2, 0])
+        self.assertEqual(result["source"], "feed-a")
+        self.assertEqual(result["verification"], "single_source")
+
+    def test_team_name_variant_resolves_only_when_identity_is_unique(self):
+        entry = dict(self.entry, home="Sporting-Braga")
+        result = resolve_result(entry, self.index, self.resolver)
+        self.assertEqual(result["status"], "settled")
+
+    def test_conflicting_scores_are_ambiguous(self):
+        rows = self.history + [dict(self.history[0], hg=1, ag=0)]
+        result = resolve_result(self.entry, build_result_index(rows), self.resolver)
+        self.assertEqual(result["status"], "ambiguous")
+        self.assertEqual(result["reason"], "multiple_result_candidates")
+
+    def test_adjacent_date_candidates_are_not_silently_selected(self):
+        rows = self.history[:1] + [dict(self.history[0], date="2026-12-23")]
+        result = resolve_result(self.entry, build_result_index(rows), self.resolver)
+        self.assertEqual(result["status"], "ambiguous")
+
+    def test_competition_mismatch_does_not_settle(self):
+        rows = [dict(self.history[0], comp="E2")]
+        result = resolve_result(self.entry, build_result_index(rows), self.resolver)
+        self.assertEqual(result["status"], "not_found")
+
+    def test_unresolved_team_identity_does_not_settle(self):
+        entry = dict(self.entry, home="Unknown Athletic")
+        result = resolve_result(entry, self.index, self.resolver)
+        self.assertEqual(result["status"], "not_found")
+        self.assertEqual(result["reason"], "team_identity_unresolved")
+
+    def test_invalid_date_is_rejected(self):
+        entry = dict(self.entry, date_eat="not-a-date")
+        result = resolve_result(entry, self.index, self.resolver)
+        self.assertEqual(result["reason"], "invalid_forecast_date")
+
+
+if __name__ == "__main__":
+    unittest.main()
