@@ -54,6 +54,17 @@ def resolve_result(entry: dict, index: dict, resolver: TeamResolver,
             candidates.append(row)
     if not candidates:
         return {"status": "not_found", "reason": "no_matching_result"}
+    # A matching score is not sufficient when its source reconciliation has
+    # already identified a conflict or unresolved duplicate provider record.
+    unsafe_provenance = {
+        "conflict", "unresolved_duplicate_secondary",
+    }
+    if any(r.get("_result_verification") in unsafe_provenance for r in candidates):
+        return {
+            "status": "ambiguous", "reason": "result_provenance_conflict",
+            "candidate_count": len(candidates),
+            "candidate_scores": sorted({(int(r["hg"]), int(r["ag"])) for r in candidates}),
+        }
     signatures = {(str(r["date"]), int(r["hg"]), int(r["ag"])) for r in candidates}
     scores = {(int(r["hg"]), int(r["ag"])) for r in candidates}
     if len(signatures) != 1 or len(scores) != 1:
