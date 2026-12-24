@@ -77,6 +77,40 @@ class OpenLigaDBParserTests(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual((rows[0]["hg"], rows[0]["ag"]), (2, 1))
 
+    def test_malformed_team_objects_are_ignored(self):
+        payload = [{
+            "matchIsFinished": True,
+            "matchDateTime": "2025-08-22T20:30:00",
+            "team1": "Bayern",
+            "team2": {"teamName": "RB Leipzig"},
+            "matchResults": [{"resultTypeKind": "After90Minutes", "pointsTeam1": 2, "pointsTeam2": 1}],
+        }]
+        self.assertEqual(_parse_openligadb_season(json.dumps(payload), self.Resolver()), [])
+
+    def test_negative_or_boolean_scores_are_rejected(self):
+        base = {
+            "matchIsFinished": True,
+            "matchDateTime": "2025-08-22T20:30:00",
+            "team1": {"teamName": "FC Bayern München"},
+            "team2": {"teamName": "RB Leipzig"},
+        }
+        for home_score, away_score in [(-1, 0), (True, 1)]:
+            payload = [dict(base, matchResults=[{
+                "resultTypeKind": "After90Minutes",
+                "pointsTeam1": home_score, "pointsTeam2": away_score,
+            }])]
+            self.assertEqual(_parse_openligadb_season(json.dumps(payload), self.Resolver()), [])
+
+    def test_impossible_calendar_date_is_rejected(self):
+        payload = [{
+            "matchIsFinished": True,
+            "matchDateTime": "2025-19-42T20:30:00",
+            "team1": {"teamName": "FC Bayern München"},
+            "team2": {"teamName": "RB Leipzig"},
+            "matchResults": [{"resultTypeKind": "After90Minutes", "pointsTeam1": 2, "pointsTeam2": 1}],
+        }]
+        self.assertEqual(_parse_openligadb_season(json.dumps(payload), self.Resolver()), [])
+
     def test_malformed_match_results_are_ignored(self):
         payload = [{
             "matchIsFinished": True,
