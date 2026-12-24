@@ -5,7 +5,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from omega.fetch import TeamResolver
-from omega.settlement import build_result_index, resolve_result
+from omega.settlement import build_result_index, build_settlement_diagnostics, resolve_result
 
 
 class SettlementResolverTests(unittest.TestCase):
@@ -61,6 +61,28 @@ class SettlementResolverTests(unittest.TestCase):
         entry = dict(self.entry, date_eat="not-a-date")
         result = resolve_result(entry, self.index, self.resolver)
         self.assertEqual(result["reason"], "invalid_forecast_date")
+
+    def test_diagnostics_explain_pending_entry_without_mutating_it(self):
+        pending = dict(self.entry, id="P1-test", status="pending")
+        report = build_settlement_diagnostics([pending], self.index, self.resolver)
+        self.assertEqual(report["total_pending_checked"], 1)
+        self.assertEqual(report["would_settle"], 1)
+        self.assertEqual(report["entries"][0]["candidate_count"], 2)
+        self.assertEqual(pending["status"], "pending")
+        self.assertNotIn("score", pending)
+
+    def test_diagnostics_report_missing_result_reason(self):
+        pending = dict(self.entry, id="P1-missing", status="pending", home="Unknown Athletic")
+        report = build_settlement_diagnostics([pending], self.index, self.resolver)
+        self.assertEqual(report["not_found"], 1)
+        self.assertEqual(report["entries"][0]["reason"], "team_identity_unresolved")
+        self.assertEqual(report["entries"][0]["candidate_count"], 0)
+
+    def test_diagnostics_ignore_non_pending_entries(self):
+        settled = dict(self.entry, status="settled")
+        report = build_settlement_diagnostics([settled], self.index, self.resolver)
+        self.assertEqual(report["total_pending_checked"], 0)
+        self.assertEqual(report["entries"], [])
 
 
 if __name__ == "__main__":
