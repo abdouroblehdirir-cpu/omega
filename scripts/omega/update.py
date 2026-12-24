@@ -262,6 +262,7 @@ def settle_ledger(live: list[dict], results_index: dict, resolver, today_eat: da
         entry["top_hit"] = bool(th)
         entry["safest_hit"] = None if sh is None else bool(sh)
         entry["brier"] = rnd(sum((p[i] - onehot[i]) ** 2 for i in range(3)))
+        entry["logloss"] = rnd(-math.log(max(p[y], 1e-9)))
     return live
 
 
