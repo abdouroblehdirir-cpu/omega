@@ -25,7 +25,7 @@ from omega import engine as E          # noqa: E402
 from omega import fetch as F           # noqa: E402
 from omega.validation import agreeing_sources, independent_source_count, result_provenance_summary, source_contributed, wilson_interval  # noqa: E402
 from omega.models import MODEL_NAMES   # noqa: E402
-from omega.settlement import build_result_index, resolve_result  # noqa: E402
+from omega.settlement import build_result_index, build_settlement_diagnostics, resolve_result  # noqa: E402
 
 EAT = ZoneInfo(C.EAT)
 UTC = timezone.utc
@@ -491,6 +491,15 @@ def main() -> int:
     live = ledger.get("live", [])
     results_index = build_result_index(matches)
     settlement_resolver = F.TeamResolver(matches)
+    settlement_diagnostics = build_settlement_diagnostics(
+        live, results_index, settlement_resolver
+    )
+    log(
+        "[settlement-audit] pending={total_pending_checked} "
+        "would_settle={would_settle} ambiguous={ambiguous} not_found={not_found}".format(
+            **settlement_diagnostics
+        )
+    )
     live = settle_ledger(live, results_index, settlement_resolver, today_eat.date(), now)
     existing = {e["id"] for e in live}
     for f in rated:
@@ -671,6 +680,16 @@ def main() -> int:
         "current_season": perf["season_record"]["season"],
     }
     sizes = {}
+    sizes["settlement_audit"] = write_json(
+        C.DATA_DIR / "settlement-audit.json", {
+            "generated_at": meta["generated_at"],
+            **settlement_diagnostics,
+        }
+    )
+    meta["settlement_audit"] = {
+        key: value for key, value in settlement_diagnostics.items()
+        if key != "entries"
+    }
     sizes["meta"] = write_json(C.DATA_DIR / "meta.json", meta)
     sizes["predictions"] = write_json(C.DATA_DIR / "predictions.json", {
         "generated_at": meta["generated_at"], "today_eat": meta["today_eat"],
