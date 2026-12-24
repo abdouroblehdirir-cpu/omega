@@ -49,6 +49,18 @@ class SettlementResolverTests(unittest.TestCase):
         result = resolve_result(self.entry, build_result_index(rows), self.resolver)
         self.assertEqual(result["status"], "ambiguous")
 
+    def test_conflicted_result_provenance_does_not_settle(self):
+        rows = [dict(self.history[0], _result_verification="conflict")]
+        result = resolve_result(self.entry, build_result_index(rows), self.resolver)
+        self.assertEqual(result["status"], "ambiguous")
+        self.assertEqual(result["reason"], "result_provenance_conflict")
+
+    def test_unresolved_duplicate_provenance_does_not_settle(self):
+        rows = [dict(self.history[0], _result_verification="unresolved_duplicate_secondary")]
+        result = resolve_result(self.entry, build_result_index(rows), self.resolver)
+        self.assertEqual(result["status"], "ambiguous")
+        self.assertEqual(result["reason"], "result_provenance_conflict")
+
     def test_competition_mismatch_does_not_settle(self):
         rows = [dict(self.history[0], comp="E2")]
         result = resolve_result(self.entry, build_result_index(rows), self.resolver)
