@@ -90,10 +90,10 @@ def _parse_kickoff(value: str | None) -> datetime | None:
 
 
 def reconcile_result_records(primary_matches: list[dict], secondary_matches: list[dict]) -> list[dict]:
-    """Attach independent-source verification to primary historical results.
+    """Attach exact-match verification from one or more independent result providers.
 
     Records must already use canonical competition/team names and ISO dates.
-    Ambiguous duplicate secondary keys are deliberately not used for verification.
+    Existing verification is preserved when a later provider has no matching row.
     """
     index: dict[tuple, list[dict]] = {}
     for row in secondary_matches:
@@ -106,24 +106,33 @@ def reconcile_result_records(primary_matches: list[dict], secondary_matches: lis
         row = dict(original)
         key = (row.get("comp"), row.get("date"), row.get("home"), row.get("away"))
         candidates = index.get(key, [])
-        row["_result_sources"] = sorted(set(row.get("_result_sources") or
-                                             [row.get("_result_source") or "unknown"]))
-        row["_result_verification"] = "single_source"
+        sources = set(row.get("_result_sources") or
+                      [row.get("_result_source") or "unknown"])
+        previous = row.get("_result_verification", "single_source")
+
         if len(candidates) == 1:
             other = candidates[0]
-            row["_result_sources"] = sorted(set(row["_result_sources"] + ["OpenLigaDB"]))
+            provider = str(other.get("_result_source") or "independent_source")
+            sources.add(provider)
             try:
                 same_score = (int(row["hg"]), int(row["ag"])) == (
                     int(other["hg"]), int(other["ag"]))
             except (KeyError, TypeError, ValueError):
                 same_score = False
             row["_result_verification"] = (
-                "independently_verified" if same_score else "conflict"
+                "conflict" if not same_score or previous == "conflict"
+                else "independently_verified"
             )
-            if same_score:
-                row["_result_source"] = "football-data.co.uk+OpenLigaDB"
+            if same_score and row["_result_verification"] == "independently_verified":
+                row["_result_source"] = "+".join(sorted(sources))
         elif len(candidates) > 1:
-            row["_result_verification"] = "unresolved_duplicate_secondary"
+            providers = sorted({str(item.get("_result_source") or "independent_source")
+                                for item in candidates})
+            row["_result_ambiguous_sources"] = providers
+            if previous != "independently_verified":
+                row["_result_verification"] = "unresolved_duplicate_secondary"
+
+        row["_result_sources"] = sorted(sources)
         reconciled.append(row)
     return reconciled
 
@@ -147,8 +156,8 @@ def result_provenance_summary(matches: list[dict]) -> dict:
         "status": "single_source" if total and verified == 0 else ("mixed" if verified < total else "independently_verified"),
         "coverage_pct": round(100.0 * verified / total, 2) if total else None,
         "warning": "Only exact competition/date/home/away matches with a matching regulation-time score are independently verified. Unmatched and ambiguous records remain unverified.",
-        "attribution": "Contains information from OpenLigaDB (https://www.openligadb.de/), licensed under the Open Database License (ODbL) v1.0.",
-        "license_url": "https://opendatacommons.org/licenses/odbl/1-0/"
+        "attribution": "Contains information from OpenLigaDB (ODbL v1.0) and, where listed, OpenFootball (public domain).",
+        "licenses": {"OpenLigaDB": "https://opendatacommons.org/licenses/odbl/1-0/", "OpenFootball": "https://github.com/openfootball/football.json"}
     }
 
 
