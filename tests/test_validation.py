@@ -6,7 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from omega.fetch import TeamResolver, _parse_openligadb_season, reconcile_openligadb_history
+from omega.fetch import TeamResolver, _parse_openfootball_result_season, _parse_openligadb_season, reconcile_openligadb_history
 from omega.validation import agreeing_sources, independent_source_count, reconcile_result_records, result_provenance_summary, source_contributed, wilson_interval
 
 
@@ -244,6 +244,33 @@ class HistoricalReconciliationTests(unittest.TestCase):
         }
         row = reconcile_result_records(self.primary, [duplicate, dict(duplicate)])[0]
         self.assertEqual(row["_result_verification"], "unresolved_duplicate_secondary")
+
+    def test_second_provider_preserves_first_provider_verification(self):
+        first = {
+            "comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
+            "away": "RB Leipzig", "hg": 6, "ag": 0,
+            "_result_source": "football-data.co.uk", "_result_sources": ["OpenLigaDB", "football-data.co.uk"],
+            "_result_verification": "independently_verified",
+        }
+        no_match = reconcile_result_records([first], [])[0]
+        self.assertEqual(no_match["_result_verification"], "independently_verified")
+        self.assertEqual(no_match["_result_sources"], ["OpenLigaDB", "football-data.co.uk"])
+
+    def test_second_provider_is_added_without_erasing_first(self):
+        first = {
+            "comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
+            "away": "RB Leipzig", "hg": 6, "ag": 0,
+            "_result_source": "football-data.co.uk+OpenLigaDB",
+            "_result_sources": ["OpenLigaDB", "football-data.co.uk"],
+            "_result_verification": "independently_verified",
+        }
+        second = {
+            "comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
+            "away": "RB Leipzig", "hg": 6, "ag": 0, "_result_source": "OpenFootball",
+        }
+        row = reconcile_result_records([first], [second])[0]
+        self.assertEqual(row["_result_verification"], "independently_verified")
+        self.assertEqual(row["_result_sources"], ["OpenFootball", "OpenLigaDB", "football-data.co.uk"])
 
 class WilsonIntervalTests(unittest.TestCase):
     def test_known_fifty_percent_interval(self):
