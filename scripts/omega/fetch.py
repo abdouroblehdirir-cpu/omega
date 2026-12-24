@@ -338,15 +338,27 @@ def reconcile_openfootball_history(primary_matches: list[dict], force_fresh: boo
     verified = sum(1 for row in reconciled
                    if row.get("_result_verification") == "independently_verified")
     conflicts = sum(1 for row in reconciled if row.get("_result_verification") == "conflict")
+    latest_result_date = max((row["date"] for row in secondary), default=None)
+    freshness_days = None
+    if latest_result_date:
+        freshness_days = (datetime.now(timezone.utc).date()
+                          - datetime.strptime(latest_result_date, "%Y-%m-%d").date()).days
     status = {
         "provider": "OpenFootball", "season": season,
         "competitions_requested": len(C.OPENFOOTBALL), "competitions_fetched": fetched,
-        "secondary_results": len(secondary), "independently_verified_total": verified,
+        "secondary_results": len(secondary), "latest_result_date": latest_result_date,
+        "freshness_days": freshness_days,
+        "current_results_fresh_within_3_days": (
+            freshness_days is not None and 0 <= freshness_days <= 3
+        ),
+        "independently_verified_total": verified,
         "conflicts_total": conflicts, "competition_details": season_details,
         "errors": errors[:8],
         "license": "Public domain; https://github.com/openfootball/football.json",
+        "warning": "Freshness is measured from the latest explicit full-time score, not the repository commit or file fetch time.",
     }
     log(f"[result-check] OpenFootball: {len(secondary)} current-season results; "
+        f"latest score date={latest_result_date}; fresh={status['current_results_fresh_within_3_days']}; "
         f"{verified} total independently verified after reconciliation; errors={len(errors)}")
     return reconciled, status
 
