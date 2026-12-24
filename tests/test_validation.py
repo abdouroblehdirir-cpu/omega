@@ -77,6 +77,29 @@ class OpenLigaDBParserTests(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual((rows[0]["hg"], rows[0]["ag"]), (2, 1))
 
+    def test_multiple_full_time_results_are_rejected_as_ambiguous(self):
+        payload = [{
+            "matchIsFinished": True,
+            "matchDateTime": "2025-08-22T20:30:00",
+            "team1": {"teamName": "FC Bayern München"},
+            "team2": {"teamName": "RB Leipzig"},
+            "matchResults": [
+                {"resultTypeKind": "After90Minutes", "pointsTeam1": 2, "pointsTeam2": 1},
+                {"resultTypeKind": "After90Minutes", "pointsTeam1": 3, "pointsTeam2": 1},
+            ],
+        }]
+        self.assertEqual(_parse_openligadb_season(json.dumps(payload), self.Resolver()), [])
+
+    def test_fractional_scores_are_not_truncated(self):
+        payload = [{
+            "matchIsFinished": True,
+            "matchDateTime": "2025-08-22T20:30:00",
+            "team1": {"teamName": "FC Bayern München"},
+            "team2": {"teamName": "RB Leipzig"},
+            "matchResults": [{"resultTypeKind": "After90Minutes", "pointsTeam1": 2.5, "pointsTeam2": 1}],
+        }]
+        self.assertEqual(_parse_openligadb_season(json.dumps(payload), self.Resolver()), [])
+
     def test_malformed_team_objects_are_ignored(self):
         payload = [{
             "matchIsFinished": True,
