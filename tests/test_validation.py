@@ -272,6 +272,39 @@ class HistoricalReconciliationTests(unittest.TestCase):
         self.assertEqual(row["_result_verification"], "independently_verified")
         self.assertEqual(row["_result_sources"], ["OpenFootball", "OpenLigaDB", "football-data.co.uk"])
 
+class OpenFootballResultParserTests(unittest.TestCase):
+    def setUp(self):
+        self.history = [{
+            "comp": "P1", "date": "2026-12-20", "home": "Sporting Braga",
+            "away": "Academico de Viseu", "hg": 1, "ag": 0,
+        }]
+        self.resolver = TeamResolver(self.history)
+
+    def test_only_explicit_full_time_score_is_parsed(self):
+        payload = json.dumps({"matches": [
+            {"date": "2026-12-20", "team1": "Sporting Braga", "team2": "Academico de Viseu",
+             "score": {"ht": [0, 0], "ft": [2, 1]}},
+            {"date": "2026-12-21", "team1": "Sporting Braga", "team2": "Academico de Viseu",
+             "score": [0, 0]},
+            {"date": "2026-12-22", "team1": "Sporting Braga", "team2": "Academico de Viseu"},
+        ]})
+        rows = _parse_openfootball_result_season(payload, self.resolver, "P1")
+        self.assertEqual(len(rows), 1)
+        self.assertEqual((rows[0]["hg"], rows[0]["ag"]), (2, 1))
+        self.assertEqual(rows[0]["_result_source"], "OpenFootball")
+
+    def test_postponed_and_invalid_scores_are_rejected(self):
+        payload = json.dumps({"matches": [
+            {"date": "2026-12-20", "team1": "Sporting Braga", "team2": "Academico de Viseu",
+             "status": "postponed", "score": {"ft": [1, 0]}},
+            {"date": "2026-12-20", "team1": "Sporting Braga", "team2": "Academico de Viseu",
+             "score": {"ft": [-1, 0]}},
+            {"date": "2026-12-20", "team1": "Unknown FC", "team2": "Academico de Viseu",
+             "score": {"ft": [1, 0]}},
+        ]})
+        self.assertEqual(_parse_openfootball_result_season(payload, self.resolver, "P1"), [])
+
+
 class WilsonIntervalTests(unittest.TestCase):
     def test_known_fifty_percent_interval(self):
         interval = wilson_interval(50, 100)
