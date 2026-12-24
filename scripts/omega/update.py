@@ -248,6 +248,7 @@ def settle_ledger(live: list[dict], results_index: dict, resolver, today_eat: da
             continue
         entry["status"] = "settled"
         hg, ag = outcome["score"]
+        entry["status"] = "settled"
         entry["score"] = [hg, ag]
         entry["settled_utc"] = now.strftime("%Y-%m-%dT%H:%M:%SZ")
         entry["settlement_source"] = outcome["source"]
