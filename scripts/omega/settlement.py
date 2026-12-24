@@ -70,3 +70,77 @@ def resolve_result(entry: dict, index: dict, resolver: TeamResolver,
         "verification": row.get("_result_verification", "unclassified"),
         "candidate_count": len(candidates),
     }
+
+
+def build_settlement_diagnostics(live: list[dict], index: dict, resolver: TeamResolver,
+                                 max_date_days: int = 2) -> dict:
+    """Explain every pending ledger entry against the currently available result index.
+
+    This is diagnostic only: it never changes ledger state or invents a score.
+    """
+    entries = []
+    reason_counts = defaultdict(int)
+    status_counts = defaultdict(int)
+    for entry in live:
+        if entry.get("status") != "pending":
+            continue
+        outcome = resolve_result(entry, index, resolver, max_date_days=max_date_days)
+        status = outcome.get("status", "not_found")
+        reason = outcome.get("reason", "unknown")
+        status_counts[status] += 1
+        if reason:
+            reason_counts[reason] += 1
+
+        comp = str(entry.get("comp", ""))
+        home = resolver.resolve(comp, str(entry.get("home", "")))
+        away = resolver.resolve(comp, str(entry.get("away", "")))
+        try:
+            target = date.fromisoformat(str(entry.get("date_eat", "")))
+        except (TypeError, ValueError):
+            target = None
+
+        candidates = []
+        if home and away and target:
+            for row in index.get(comp, []):
+                if resolver.resolve(comp, str(row.get("home", ""))) != home:
+                    continue
+                if resolver.resolve(comp, str(row.get("away", ""))) != away:
+                    continue
+                try:
+                    result_date = date.fromisoformat(str(row.get("date", "")))
+                    delta = (result_date - target).days
+                except (TypeError, ValueError):
+                    continue
+                if abs(delta) <= max_date_days:
+                    candidates.append({
+                        "date": result_date.isoformat(),
+                        "date_delta_days": delta,
+                        "score": [int(row["hg"]), int(row["ag"])],
+                        "source": row.get("_result_source", "unclassified"),
+                        "verification": row.get("_result_verification", "unclassified"),
+                    })
+
+        entries.append({
+            "id": entry.get("id"),
+            "comp": comp,
+            "date_eat": entry.get("date_eat"),
+            "home": entry.get("home"),
+            "away": entry.get("away"),
+            "status": status,
+            "reason": reason,
+            "candidate_count": len(candidates),
+            "candidates": sorted(candidates, key=lambda x: (x["date"], x["source"], x["score"])),
+        })
+
+    total = len(entries)
+    return {
+        "schema": 1,
+        "matching_window_days": max_date_days,
+        "total_pending_checked": total,
+        "would_settle": status_counts.get("settled", 0),
+        "ambiguous": status_counts.get("ambiguous", 0),
+        "not_found": status_counts.get("not_found", 0),
+        "reason_counts": dict(sorted(reason_counts.items())),
+        "entries": entries,
+        "warning": "Diagnostic only. Scores are candidates from the current historical dataset; no score is asserted unless the settlement resolver uniquely accepts it.",
+    }
