@@ -6,6 +6,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from omega.fetch import TeamResolver
 from omega.settlement import build_result_index, build_settlement_diagnostics, resolve_result
+from omega.update import settle_ledger, live_record
 
 
 class SettlementResolverTests(unittest.TestCase):
@@ -83,6 +84,34 @@ class SettlementResolverTests(unittest.TestCase):
         report = build_settlement_diagnostics([settled], self.index, self.resolver)
         self.assertEqual(report["total_pending_checked"], 0)
         self.assertEqual(report["entries"], [])
+
+
+
+
+class LiveLedgerScoringTests(unittest.TestCase):
+    def test_settlement_writes_logloss_required_by_live_record(self):
+        history = [{
+            "comp": "P1", "date": "2026-12-22", "home": "Sporting Braga",
+            "away": "Academico de Viseu", "hg": 2, "ag": 0,
+            "_result_source": "feed-a", "_result_verification": "single_source",
+        }]
+        resolver = TeamResolver(history)
+        index = build_result_index(history)
+        entry = {
+            "id": "P1-live-score-test", "status": "pending", "comp": "P1",
+            "date_eat": "2026-12-22", "home": "Sporting Braga",
+            "away": "Academico de Viseu", "top_pick": {"pick": "1"},
+            "safest": {"pick": "1X"}, "p1x2": [0.7, 0.2, 0.1],
+        }
+        settled = settle_ledger(
+            [entry], index, resolver, date(2026, 12, 24),
+            datetime(2026, 12, 24, tzinfo=timezone.utc),
+        )
+        self.assertEqual(settled[0]["status"], "settled")
+        self.assertAlmostEqual(settled[0]["logloss"], -math.log(0.7), places=4)
+        record = live_record(settled, date(2026, 12, 24))
+        self.assertEqual(record["settled"], 1)
+        self.assertAlmostEqual(record["logloss"], -math.log(0.7), places=4)
 
 
 if __name__ == "__main__":
