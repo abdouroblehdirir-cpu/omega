@@ -63,7 +63,7 @@ def resolve_result(entry: dict, index: dict, resolver: TeamResolver,
         return {
             "status": "ambiguous", "reason": "result_provenance_conflict",
             "candidate_count": len(candidates),
-            "candidate_scores": sorted({(int(r["hg"]), int(r["ag"])) for r in candidates}),
+            "candidate_scores": sorted([list(x) for x in {(int(r["hg"]), int(r["ag"])) for r in candidates}]),
         }
     signatures = {(str(r["date"]), int(r["hg"]), int(r["ag"])) for r in candidates}
     scores = {(int(r["hg"]), int(r["ag"])) for r in candidates}
