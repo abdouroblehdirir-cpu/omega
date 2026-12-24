@@ -213,28 +213,34 @@ def _parse_openligadb_season(payload: str, resolver: "TeamResolver", comp: str =
         if not isinstance(results, list):
             continue
         results = [r for r in results if isinstance(r, dict)]
-        final = next((r for r in results if
-                      (r.get("resultTypeKind") or r.get("kind")) == "After90Minutes"), None)
-        if final is None:
+        finals = [r for r in results if
+                  (r.get("resultTypeKind") or r.get("kind")) == "After90Minutes"]
+        if not finals:
             # Legacy OpenLigaDB records: accept an explicit full-time label only.
-            final = next((r for r in results if
-                          (r.get("resultName") or "").strip().casefold() in
-                          {"endergebnis", "end result", "full time", "full-time"}), None)
-        if final is None:
+            finals = [r for r in results if
+                      (r.get("resultName") or "").strip().casefold() in
+                      {"endergebnis", "end result", "full time", "full-time"}]
+        # Multiple full-time candidates are ambiguous; never select one arbitrarily.
+        if len(finals) != 1:
             continue
         try:
-            raw_hg, raw_ag = final["pointsTeam1"], final["pointsTeam2"]
-            if isinstance(raw_hg, bool) or isinstance(raw_ag, bool):
+            raw_hg, raw_ag = finals[0]["pointsTeam1"], finals[0]["pointsTeam2"]
+            if (isinstance(raw_hg, bool) or isinstance(raw_ag, bool)
+                    or not isinstance(raw_hg, (int, str))
+                    or not isinstance(raw_ag, (int, str))
+                    or not str(raw_hg).isdigit() or not str(raw_ag).isdigit()):
                 continue
             hg, ag = int(raw_hg), int(raw_ag)
-            if hg < 0 or ag < 0:
-                continue
         except (KeyError, TypeError, ValueError):
             continue
 
         kickoff = match.get("matchDateTime") or ""
+        if not isinstance(kickoff, str):
+            continue
         if not kickoff or kickoff.startswith("0001-"):
             kickoff = match.get("matchDateTimeUTC") or ""
+        if not isinstance(kickoff, str):
+            continue
         match_date = kickoff[:10]
         try:
             datetime.strptime(match_date, "%Y-%m-%d")
