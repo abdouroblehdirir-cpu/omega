@@ -112,7 +112,7 @@ def reconcile_result_records(primary_matches: list[dict], secondary_matches: lis
 
         if len(candidates) == 1:
             other = candidates[0]
-            provider = str(other.get("_result_source") or "independent_source")
+            provider = str(other.get("_result_source") or "OpenLigaDB")
             sources.add(provider)
             try:
                 same_score = (int(row["hg"]), int(row["ag"])) == (
@@ -126,7 +126,7 @@ def reconcile_result_records(primary_matches: list[dict], secondary_matches: lis
             if same_score and row["_result_verification"] == "independently_verified":
                 row["_result_source"] = "+".join(sorted(sources))
         elif len(candidates) > 1:
-            providers = sorted({str(item.get("_result_source") or "independent_source")
+            providers = sorted({str(item.get("_result_source") or "OpenLigaDB")
                                 for item in candidates})
             row["_result_ambiguous_sources"] = providers
             if previous != "independently_verified":
