@@ -1244,3 +1244,35 @@ class PredictionCenterTimeWindowTests(unittest.TestCase):
         self.assertIn('const status = String(f.status || "").trim().toLowerCase();', source)
         self.assertIn('const live = status === "live" || status === "in_progress";', source)
         self.assertNotIn("mins <= 0 && mins >= -115", source)
+
+
+class HistoricalShotConsistencyTests(unittest.TestCase):
+    def test_on_target_shots_cannot_exceed_total_shots(self):
+        payload = (
+            "Date,HomeTeam,AwayTeam,FTHG,FTAG,HS,AS,HST,AST\\n"
+            "01/08/2026,Home FC,Away FC,1,0,8,11,9,4\\n"
+        )
+        rows = _parse_fd_season(payload, "E0")
+        self.assertEqual(len(rows), 1)
+        self.assertEqual((rows[0]["hs"], rows[0]["hst"]), (None, None))
+        self.assertEqual((rows[0]["as"], rows[0]["ast"]), (11, 4))
+        self.assertEqual((rows[0]["hg"], rows[0]["ag"]), (1, 0))
+
+    def test_valid_shot_pairs_are_preserved(self):
+        payload = (
+            "Date,HomeTeam,AwayTeam,FTHG,FTAG,HS,AS,HST,AST\\n"
+            "01/08/2026,Home FC,Away FC,2,1,14,9,6,3\\n"
+        )
+        rows = _parse_fd_season(payload, "E0")
+        self.assertEqual((rows[0]["hs"], rows[0]["hst"]), (14, 6))
+        self.assertEqual((rows[0]["as"], rows[0]["ast"]), (9, 3))
+
+    def test_missing_total_shots_does_not_invalidate_available_on_target_count(self):
+        payload = (
+            "Date,HomeTeam,AwayTeam,FTHG,FTAG,HS,AS,HST,AST\\n"
+            "01/08/2026,Home FC,Away FC,0,0,,7,2,1\\n"
+        )
+        rows = _parse_fd_season(payload, "E0")
+        self.assertIsNone(rows[0]["hs"])
+        self.assertEqual(rows[0]["hst"], 2)
+        self.assertEqual((rows[0]["as"], rows[0]["ast"]), (7, 1))
