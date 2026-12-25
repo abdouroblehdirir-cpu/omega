@@ -175,16 +175,14 @@ def _validate_fd_csv_schema(text: str, required: tuple[str, ...], source: str) -
         raise ValueError(f"{source}: invalid CSV schema; missing columns: {', '.join(missing)}")
 
 def _goal_count(value: object) -> int | None:
-    """Parse a non-negative whole-number score; never truncate malformed decimals."""
-    if isinstance(value, bool) or value in ("", None):
+    """Parse a canonical non-negative integer score without numeric coercion."""
+    if isinstance(value, bool):
         return None
-    try:
-        number = float(value)
-    except (TypeError, ValueError, OverflowError):
-        return None
-    if not math.isfinite(number) or number < 0 or not number.is_integer():
-        return None
-    return int(number)
+    if isinstance(value, int):
+        return value if value >= 0 else None
+    if isinstance(value, str) and re.fullmatch(r"(?:0|[1-9][0-9]*)", value, flags=re.ASCII):
+        return int(value)
+    return None
 
 
 def _parse_fd_season(text: str, code: str) -> list[dict]:
