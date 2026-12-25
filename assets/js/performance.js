@@ -80,6 +80,9 @@
         tlDates.slice(0, 12).map((d) => '<span class="cal-chip"><b>' + esc(O.fmtDateShort(d)) + "</b> " + tlBy[d] + "</span>").join("") + "</div>" +
         '<p class="settle-meta" style="margin-top:8px">' + esc(t("settle_timeline_note")) + (openedTxt ? " " + esc(t("settle_opened", { d: openedTxt })) : "") + "</p></div>"
       : "";
+    const liveSampleNote = (lr.settled || 0) < 30
+      ? '<p class="disclaimer"><b>' + esc(t("live_small_sample", { n: O.int(lr.settled || 0) })) + "</b></p>"
+      : "";
     const settleBox = lr.settled
       ? '<p class="tbl-note">' + esc(t("settle_box_text")) + "</p>"
       : '<div class="settle-box"><h3 class="settle-title">' + esc(t("settle_box_title")) + "</h3><p>" + esc(t("settle_box_text")) + '</p><p class="settle-meta">' + esc(t("settle_waiting", { pending: lr.pending || 0, d: firstPendingTxt })) + "</p>" +
@@ -90,6 +93,7 @@
     const tiles = '<section class="section" id="live" aria-labelledby="live-title">' +
       '<div class="sec-head"><h2 class="sec-title grad-text" id="live-title">' + esc(t("live_record_title")) + '</h2><span class="badge ' + (lr.pending ? "warn" : "ok") + '"><span class="dot"></span>' + (lr.pending || 0) + " " + esc(t("pending")) + "</span></div>" +
       '<p class="sec-sub">' + esc(t("live_record_note")) + "</p>" +
+      liveSampleNote +
       '<div class="card panel-cyan tilt"><div class="kv">' + liveKv + "</div>" +
       (lr.settled ? "" : "") + settleBox + "</div>" +
       '<div class="sec-head" style="margin-top:18px"><h3 class="sec-title" style="font-size:14px">' + esc(t("season_record_title")) + '</h3><span class="badge info"><span class="dot"></span>' + esc(sr.season || meta.current_season) + "</span></div>" +
