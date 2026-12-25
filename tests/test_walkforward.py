@@ -165,7 +165,7 @@ class WalkforwardHistoricalOddsIsolationTests(unittest.TestCase):
 
         matrix = np.full((3, 3), 1 / 9, dtype=float)
         raw = np.array([0.4, 0.3, 0.3, 0.7, 0.45, 0.25, 0.35, 0.8, 0.45, 0.75])
-        mats = [matrix.copy() for _ in range(10)]
+        mats = [matrix.copy() for _ in range(6)]
         with patch("omega.engine.make_prediction",
                    return_value=(matrix, raw, raw, {}, 2.6, mats)):
             records, _, _, _ = run_walkforward(
