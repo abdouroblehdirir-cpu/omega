@@ -221,3 +221,36 @@ class SourceFreshnessAuditTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HistoricalOddsIntegrityTests(unittest.TestCase):
+    def test_odds_triplet_never_mixes_families(self):
+        row = {
+            "AvgH": "1.80", "AvgD": "", "AvgA": "4.20",
+            "BbAvH": "1.91", "BbAvD": "3.40", "BbAvA": "4.10",
+        }
+        self.assertEqual(fetch._odds_triplet(row, (
+            ("AvgH", "AvgD", "AvgA"), ("BbAvH", "BbAvD", "BbAvA"),
+        )), [1.91, 3.4, 4.1])
+
+    def test_odds_triplet_returns_missing_when_no_complete_family(self):
+        row = {"AvgH": "1.8", "AvgD": "3.4", "BbAvA": "4.1"}
+        self.assertEqual(fetch._odds_triplet(row, (
+            ("AvgH", "AvgD", "AvgA"), ("BbAvH", "BbAvD", "BbAvA"),
+        )), [None, None, None])
+
+    def test_non_finite_odds_are_rejected(self):
+        for value in ("nan", "inf", "-inf", "0", "0.99", "bad"):
+            self.assertIsNone(fetch._num({"odd": value}, ("odd",)))
+        self.assertEqual(fetch._num({"odd": "1.50"}, ("odd",)), 1.5)
+
+    def test_historical_parser_keeps_average_and_maximum_families_separate(self):
+        csv_text = (
+            "Date,HomeTeam,AwayTeam,FTHG,FTAG,AvgH,AvgD,AvgA,MaxH,MaxD,MaxA,B365H,B365D,B365A\\n"
+            "01/08/2026,Home,Away,2,1,1.80,,4.20,1.75,3.50,4.50,1.85,3.40,4.30\\n"
+        )
+        with patch.dict(fetch.C.MAIN_LEAGUES, {"E0": ("England", "Angleterre", "England", "Angleterre")}):
+            row = fetch._parse_fd_season(csv_text, "E0")[0]
+        self.assertEqual([row["odd_h"], row["odd_d"], row["odd_a"]], [None, None, None])
+        self.assertEqual([row["max_h"], row["max_d"], row["max_a"]], [1.75, 3.5, 4.5])
+        self.assertEqual([row["b365_h"], row["b365_d"], row["b365_a"]], [1.85, 3.4, 4.3])
