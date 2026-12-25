@@ -159,6 +159,8 @@
     b_single: ["Not independently verified", "Non vérifié indépendamment"],
     b_source_conflict: ["Source conflict", "Conflit de sources"],
     b_source_conflict_note: ["Independent providers disagree on the fixture date or kickoff time. Excluded from safest and value shortlists.", "Les sources indépendantes divergent sur la date ou l’heure du match. Exclu des sélections les plus sûres et de valeur."],
+    b_identity_unresolved: ["Team identity unresolved", "Identité de l’équipe non résolue"],
+    b_identity_note: ["At least one team could not be matched unambiguously to a canonical competition team. This fixture is not verified or eligible for prediction shortlists.", "Au moins une équipe n’a pas pu être associée sans ambiguïté à une équipe officielle de la compétition. Ce match n’est ni vérifié ni admissible aux sélections."],
     b_odds: ["Verified odds available", "Cotes vérifiées disponibles"],
     b_no_odds: ["No verified odds", "Aucune cote vérifiée"],
     odds_unavailable: ["No bookmaker prices: value not assessed.", "Aucune cote bookmaker : valeur non évaluée."],
