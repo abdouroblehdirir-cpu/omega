@@ -188,7 +188,7 @@ class MarketAggregationCountTests(unittest.TestCase):
         self.assertEqual(result["bands_safest"]["0.8"], [1, 2, 1.6])
         self.assertEqual(result["bands_safest_by_market"]["dc"]["0.8"], [1, 1, 0.8])
         self.assertEqual(result["bands_safest_by_market"]["ou15"]["0.8"], [0, 1, 0.8])
-        self.assertAlmostEqual(result["ece_safest_by_market"]["dc"], 0.0)
+        self.assertAlmostEqual(result["ece_safest_by_market"]["dc"], 0.2)
         self.assertAlmostEqual(result["ece_safest_by_market"]["ou15"], 0.8)
         self.assertEqual(result["thresholds_safest_by_market"]["dc"]["0.80"], [1, 1])
         self.assertEqual(result["thresholds_safest_by_market"]["ou15"]["0.80"], [0, 1])
