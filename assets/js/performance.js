@@ -263,6 +263,7 @@
         '<p class="tbl-note" style="margin:0 0 8px">' + esc(t("cov_unrated_note")) + "</p>" +
         '<div class="chips">' + unrated.map((x) => '<span class="chip">' + O.flag(x.country_en) + " " + esc(O.lname(x)) + " (" + x.n + ")</span>").join("") + "</div>" : "") +
       '<h4 class="pixel" style="font-size:10px;color:var(--cyan);margin:18px 0 8px">' + esc(t("cov_sources")) + "</h4>" +
+      '<p class="tbl-note">' + esc(t("cov_source_freshness_note")) + "</p>" +
       tbl([{ label: t("col_source") }, { label: t("col_status") }, { label: t("col_fixtures"), num: true }, { label: "" }], srcRows, 480) +
       '<div class="kv" style="margin-top:12px">' + kv(t("hist_status"), O.int(hist.ok || 0) + "/" + O.int(hist.total || 0) + " CSV", "lime") + "</div>";
 
