@@ -309,6 +309,21 @@ def reconcile_result_records(primary_matches: list[dict], secondary_matches: lis
         reconciled.append(row)
     return reconciled
 
+def eligible_result_records(matches: list[dict]) -> list[dict]:
+    """Return only score records with acceptable provenance for model use or settlement.
+
+    Single-source records remain usable but explicitly unverified; independently
+    corroborated records are also eligible. Conflicted, duplicate-ambiguous,
+    secondary-only, and unclassified records are retained elsewhere for audit,
+    but must not train models or settle live forecasts.
+    """
+    allowed = {"single_source", "independently_verified"}
+    return [
+        row for row in matches
+        if isinstance(row, dict) and row.get("_result_verification") in allowed
+    ]
+
+
 def result_provenance_summary(matches: list[dict]) -> dict:
     """Summarize score provenance without treating a single feed as independent verification."""
     total = len(matches)
@@ -320,6 +335,8 @@ def result_provenance_summary(matches: list[dict]) -> dict:
                   {"single_source", "independently_verified", "conflict", "unresolved_duplicate_secondary"})
     return {
         "total": total,
+        "model_eligible": sum(1 for m in matches if m.get("_result_verification") in {"single_source", "independently_verified"}),
+        "excluded_from_model_use": total - sum(1 for m in matches if m.get("_result_verification") in {"single_source", "independently_verified"}),
         "independently_verified": verified,
         "single_source": sum(1 for m in matches if m.get("_result_verification") == "single_source"),
         "conflicts": conflicts,
