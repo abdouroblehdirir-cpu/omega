@@ -81,6 +81,33 @@ class FixturePayloadProvenanceTests(unittest.TestCase):
             "reversed_home_away_duplicate_review",
         )
 
+    def test_fixture_payload_blocks_selection_when_kickoff_time_is_unknown(self):
+        fixture = {
+            "comp": "E0", "home_key": "home", "away_key": "away",
+            "date_eat": "2026-12-25", "kickoff_utc": None,
+            "kickoff_eat": None, "time_tbc": True,
+            "home": "Home FC", "away": "Away FC",
+            "raw_home": "Home FC", "raw_away": "Away FC",
+            "sources": ["football-data", "openfootball"], "verified": True,
+            "identity_status": "resolved",
+        }
+        payload = fixture_payload(fixture, None, {}, None, {}, 0)
+        self.assertTrue(payload["verified"])
+        self.assertFalse(payload["selection_eligible"])
+
+    def test_fixture_payload_blocks_selection_when_kickoff_timestamp_is_missing(self):
+        fixture = {
+            "comp": "E0", "home_key": "home", "away_key": "away",
+            "date_eat": "2026-12-25", "kickoff_utc": None,
+            "kickoff_eat": None, "time_tbc": False,
+            "home": "Home FC", "away": "Away FC",
+            "raw_home": "Home FC", "raw_away": "Away FC",
+            "sources": ["football-data", "openfootball"], "verified": True,
+            "identity_status": "resolved",
+        }
+        payload = fixture_payload(fixture, None, {}, None, {}, 0)
+        self.assertFalse(payload["selection_eligible"])
+
     def test_fixture_payload_preserves_conflicts_and_blocks_shortlist_eligibility(self):
         fixture = {
             "comp": "E0", "home_key": "home", "away_key": "away",
