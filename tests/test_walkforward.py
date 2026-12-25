@@ -44,6 +44,29 @@ class TeamHistoricalCoverageTests(unittest.TestCase):
         self.assertEqual(engine.team_history_count("Newly Promoted FC"), 0)
         self.assertFalse(engine.has_minimum_team_history("Established FC", "Newly Promoted FC"))
 
+    def test_same_team_name_in_another_competition_does_not_share_history(self):
+        from omega.engine import CompEngine
+
+        league_one = CompEngine("E0", [
+            {"date": "2026-12-01", "home": "Shared FC", "away": "North FC",
+             "hg": 2, "ag": 0},
+            {"date": "2026-12-02", "home": "Shared FC", "away": "North FC",
+             "hg": 1, "ag": 0},
+        ])
+        league_two = CompEngine("D1", [
+            {"date": "2026-12-01", "home": "Shared FC", "away": "South FC",
+             "hg": 0, "ag": 3},
+        ])
+        league_one.advance_until(date(2026, 12, 3).toordinal())
+        league_two.advance_until(date(2026, 12, 2).toordinal())
+
+        self.assertEqual(league_one.team_history_count("Shared FC"), 2)
+        self.assertEqual(league_two.team_history_count("Shared FC"), 1)
+        self.assertNotIn("South FC", league_one.tidx)
+        self.assertNotIn("North FC", league_two.tidx)
+        self.assertIsNot(league_one.base_counts, league_two.base_counts)
+        self.assertNotEqual(league_one.base_probs(), league_two.base_probs())
+
 
 class DailyModelLossUpdateTests(unittest.TestCase):
     def setUp(self):
