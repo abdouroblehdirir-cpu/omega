@@ -387,6 +387,7 @@
     if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(data.meta.generated_at)) return false;
     const stamp = Date.parse(data.meta.generated_at);
     if (!Number.isFinite(stamp) || new Date(stamp).toISOString().replace(".000Z", "Z") !== data.meta.generated_at.replace(".000Z", "Z")) return false;
+    if (stamp > Date.now() + 5 * 60 * 1000) return false;
     for (const key of ["predictions", "performance", "news", "ledger"]) {
       if (!data[key] || data[key].generated_at !== data.meta.generated_at) return false;
     }
