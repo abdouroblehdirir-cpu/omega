@@ -12,6 +12,83 @@ def fixture_identity_key(competition: str, fixture_date: str,
             str(home or ""), str(away or ""))
 
 
+def fixture_association_decision(observation: dict, fixtures: list[dict],
+                                   max_date_days: int = 1,
+                                   max_kickoff_hours: int = 6) -> dict:
+    """Choose only a unique, evidence-compatible existing fixture candidate.
+
+    Provider event IDs are compared only inside their provider namespace. If a
+    provider has already contributed to a candidate but cannot prove that the
+    incoming observation is the same event, the candidate is ambiguous rather
+    than silently reused. This helper never mutates fixture records.
+    """
+    try:
+        incoming_day = date.fromisoformat(str(observation.get("date") or ""))
+    except ValueError:
+        return {"status": "ambiguous", "candidate_indices": [],
+                "reason": "invalid_observation_date"}
+
+    source = str(observation.get("source") or "")
+    provider = provider_key(source)
+    event_id = str(observation.get("provider_event_id") or "").strip()
+    incoming_kickoff = _parse_kickoff(observation.get("kickoff_utc"))
+    candidates = []
+    uncertain = []
+
+    for index, fixture in enumerate(fixtures or []):
+        if (str(fixture.get("comp") or "") != str(observation.get("comp") or "")
+                or str(fixture.get("home") or "") != str(observation.get("home") or "")
+                or str(fixture.get("away") or "") != str(observation.get("away") or "")):
+            continue
+        try:
+            fixture_day = date.fromisoformat(str(fixture.get("date") or ""))
+        except ValueError:
+            continue
+        if abs((fixture_day - incoming_day).days) > max_date_days:
+            continue
+
+        fixture_kickoff = _parse_kickoff(fixture.get("kickoff_utc"))
+        if (incoming_kickoff and fixture_kickoff
+                and abs(incoming_kickoff - fixture_kickoff) > timedelta(hours=max_kickoff_hours)):
+            continue
+
+        same_provider_rows = [
+            row for row in fixture.get("source_observations", [])
+            if provider_key(row.get("source")) == provider
+        ]
+        if same_provider_rows:
+            existing_ids = {
+                str(row.get("provider_event_id") or "").strip()
+                for row in same_provider_rows
+                if str(row.get("provider_event_id") or "").strip()
+            }
+            if event_id and existing_ids == {event_id}:
+                candidates.append(index)
+            elif existing_ids and event_id and event_id not in existing_ids:
+                # Different IDs from the same provider are distinct event evidence.
+                continue
+            else:
+                # Missing IDs cannot establish whether this is a repeated feed
+                # row or a second event. Quarantine rather than guess.
+                uncertain.append(index)
+            continue
+
+        candidates.append(index)
+
+    plausible = sorted(set(candidates + uncertain))
+    if uncertain:
+        return {"status": "ambiguous", "candidate_indices": plausible,
+                "reason": "same_provider_event_identity_unproven"}
+    if len(candidates) > 1:
+        return {"status": "ambiguous", "candidate_indices": sorted(candidates),
+                "reason": "multiple_fixture_candidates"}
+    if len(candidates) == 1:
+        return {"status": "matched", "candidate_indices": candidates,
+                "reason": "unique_fixture_candidate"}
+    return {"status": "new", "candidate_indices": [],
+            "reason": "no_compatible_fixture_candidate"}
+
+
 def source_contributed(status: dict) -> bool:
     """Return True only when a successful feed supplied usable fixture records."""
     count = status.get("resolved", status.get("matched", status.get("fixtures", 0)))
