@@ -325,7 +325,27 @@
     const liveEntries = ((ledger && ledger.live) || [])
       .filter((e) => e.selection_eligible === true && (e.status !== "settled" || validSettledEntry(e)))
       .slice().sort((a, b) => String(b.date_eat).localeCompare(String(a.date_eat)) || String(a.kickoff_eat || "").localeCompare(String(b.kickoff_eat || "")));
-    const wfEntries = (ledger && ledger.walkforward) || [];
+    function validWalkforwardEntry(e) {
+      if (!e || typeof e !== "object" ||
+          typeof e.d !== "string" || !/^\\d{4}-\\d{2}-\\d{2}$/.test(e.d) ||
+          typeof e.c !== "string" || !e.c ||
+          typeof e.h !== "string" || !e.h ||
+          typeof e.a !== "string" || !e.a ||
+          typeof e.score !== "string" || !/^\\d{1,2}-\\d{1,2}$/.test(e.score) ||
+          !Array.isArray(e.p1x2) || e.p1x2.length !== 3 ||
+          !e.p1x2.every((x) => typeof x === "number" && Number.isFinite(x) && x >= 0 && x <= 1) ||
+          Math.abs(e.p1x2.reduce((a, b) => a + b, 0) - 1) > 0.02 ||
+          typeof e.pick !== "string" || !e.pick ||
+          typeof e.p_pick !== "number" || !Number.isFinite(e.p_pick) || e.p_pick < 0 || e.p_pick > 1 ||
+          typeof e.hit !== "boolean" ||
+          typeof e.safest !== "string" || !e.safest ||
+          typeof e.p_safest !== "number" || !Number.isFinite(e.p_safest) || e.p_safest < 0 || e.p_safest > 1 ||
+          (e.safest_hit != null && typeof e.safest_hit !== "boolean") ||
+          typeof e.brier !== "number" || !Number.isFinite(e.brier) || e.brier < 0 || e.brier > 2 ||
+          typeof e.logloss !== "number" || !Number.isFinite(e.logloss) || e.logloss < 0) return false;
+      return true;
+    }
+    const wfEntries = ((ledger && ledger.walkforward) || []).filter(validWalkforwardEntry);
     function stampFor(e) {
       if (e.status === "void") return '<span class="stamp void">' + esc(t("void_stamp")) + "</span>";
       if (e.status !== "settled") return '<span class="stamp wait">' + esc(t("wait")) + "</span>";
