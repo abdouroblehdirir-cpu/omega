@@ -1294,3 +1294,21 @@ class FixtureDecimalOddsBoundaryTests(unittest.TestCase):
 
     def test_invalid_first_candidate_does_not_hide_valid_fallback(self):
         self.assertEqual(_num({"first": "1.00", "second": "2.10"}, ["first", "second"]), 2.1)
+
+
+
+class FixtureIdentityKeyTests(unittest.TestCase):
+    def test_same_teams_in_same_competition_on_different_dates_are_distinct(self):
+        first = fixture_identity_key("E0", "2026-12-26", "Arsenal", "Chelsea")
+        second = fixture_identity_key("E0", "2027-01-02", "Arsenal", "Chelsea")
+        self.assertNotEqual(first, second)
+
+    def test_same_fixture_observations_with_same_date_share_identity(self):
+        first = fixture_identity_key("E0", "2026-12-26", "Arsenal", "Chelsea")
+        second = fixture_identity_key("E0", "2026-12-26", "Arsenal", "Chelsea")
+        self.assertEqual(first, second)
+
+    def test_competition_and_home_away_orientation_are_identity_dimensions(self):
+        baseline = fixture_identity_key("E0", "2026-12-26", "Arsenal", "Chelsea")
+        self.assertNotEqual(baseline, fixture_identity_key("FA_CUP", "2026-12-26", "Arsenal", "Chelsea"))
+        self.assertNotEqual(baseline, fixture_identity_key("E0", "2026-12-26", "Chelsea", "Arsenal"))
