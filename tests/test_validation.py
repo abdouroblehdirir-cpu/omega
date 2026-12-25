@@ -507,6 +507,27 @@ class ProviderObservationConflictTests(unittest.TestCase):
         self.assertEqual({item["reason"] for item in conflicts},
                          {"provider_internal_date_conflict"})
 
+    def test_distinct_event_ids_from_one_provider_are_not_one_fixture_vote(self):
+        rows = [
+            {"source": "thesportsdb_next", "observed": "2026-12-25T15:00:00Z",
+             "provider_event_id": "1001"},
+            {"source": "thesportsdb", "observed": "2026-12-25T15:30:00Z",
+             "provider_event_id": "1002"},
+        ]
+        conflicts = provider_observation_conflicts(rows)
+        self.assertEqual(len(conflicts), 2)
+        self.assertEqual({item["reason"] for item in conflicts},
+                         {"provider_internal_event_id_conflict"})
+
+    def test_repeated_same_event_id_is_not_an_identity_conflict(self):
+        rows = [
+            {"source": "thesportsdb_next", "observed": "2026-12-25T15:00:00Z",
+             "provider_event_id": "1001"},
+            {"source": "thesportsdb", "observed": "2026-12-25T15:30:00Z",
+             "provider_event_id": "1001"},
+        ]
+        self.assertEqual(provider_observation_conflicts(rows), [])
+
 
 
     def test_conflicted_provider_vote_is_removed_using_provider_aliases(self):
