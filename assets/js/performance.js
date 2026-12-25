@@ -239,9 +239,10 @@
       tbl([{ label: t("col_month") }, { label: t("col_matches"), num: true }, { label: t("col_brier"), num: true }, { label: t("col_logloss"), num: true }, { label: t("hit_rate"), num: true }, { label: t("col_safest"), num: true }], monthRows) + (monthMetricsValid ? "" : '<p class="disclaimer">Monthly statistics are unavailable because their dates, sample counts, or metrics are inconsistent.</p>');
 
     // ------------------------------------------------------- calibration
-    function bandTable(rows) {
+    function bandTable(rows, expectedSample) {
+      const valid = validBandRows(rows, expectedSample);
       return tbl([{ label: t("col_band") }, { label: t("col_matches"), num: true }, { label: t("col_avg_pred"), num: true }, { label: t("col_actual"), num: true }, { label: t("col_gap"), num: true }, { label: "" }],
-        rows.map((b) => '<tr><td class="name">' + esc(Math.round(parseFloat(b.band) * 100) + "–" + (Math.round(parseFloat(b.band) * 100) + 10)) + "%</td><td class=\"num\">" + O.int(b.n) + '</td><td class="num cyan">' + O.pct(b.avg_pred) + '</td><td class="num lime">' + O.pct(b.hit_rate) + '</td><td class="num">' + gapCell(b.hit_rate, b.avg_pred) + "</td><td>" + O.pbar(b.hit_rate, "cyan") + "</td></tr>"), 480);
+        (valid ? rows : []).map((b) => '<tr><td class="name">' + esc(Math.round(parseFloat(b.band) * 100) + "–" + (Math.round(parseFloat(b.band) * 100) + 10)) + "%</td><td class=\"num\">" + O.int(b.n) + '</td><td class="num cyan">' + O.pct(b.avg_pred) + '</td><td class="num lime">' + O.pct(b.hit_rate) + '</td><td class="num">' + gapCell(b.hit_rate, b.avg_pred) + "</td><td>" + O.pbar(b.hit_rate, "cyan") + "</td></tr>"), 480);
     }
     const safestMarketSource = Array.isArray(perf.bands_safest_by_market) ? perf.bands_safest_by_market : [];
     const validSafestMarketSource = safestMarketSource.filter((m) =>
@@ -287,7 +288,7 @@
       '<p class="sec-sub">' + esc(t("bands_safest")) + " — by selected market</p>" + safestMarketTables + candidateAuditBody +
       '<h4 class="pixel" style="font-size:10px;color:var(--cyan);margin:16px 0 8px">' + esc(t("thresholds_title") || "Safest pick by confidence threshold") + "</h4>" +
       tbl([{ label: t("col_band"), num: true }, { label: t("col_picks"), num: true }, { label: t("hits"), num: true }, { label: t("hit_rate"), num: true }, { label: "" }],
-        (thresholdsMetricsValid ? perf.thresholds : []).map((x) => '<tr><td class="name num">≥ ' + esc(O.pct(parseFloat(x.threshold), 0)) + '</td><td class="num">' + O.int(x.n) + '</td><td class="num">' + O.int(x.hits) + '</td><td class="num lime">' + O.pct(x.hit_rate) + "</td><td>" + O.pbar(x.hit_rate || 0, "lime") + "</td></tr>"), 420);
+        (thresholdsMetricsValid ? perf.thresholds : []).map((x) => '<tr><td class="name num">≥ ' + esc(O.pct(parseFloat(x.threshold), 0)) + '</td><td class="num">' + O.int(x.n) + '</td><td class="num">' + O.int(x.hits) + '</td><td class="num lime">' + O.pct(x.hit_rate) + "</td><td>" + O.pbar(x.hit_rate || 0, "lime") + "</td></tr>"), 420) + (thresholdsMetricsValid ? "" : '<p class="disclaimer">Confidence-threshold statistics are unavailable because their counts or rates are inconsistent.</p>');
 
     // ----------------------------------------------------------- models
     const modelRows = (perf.models || []).slice().sort((a, b) => b.weight - a.weight).map((m) =>
