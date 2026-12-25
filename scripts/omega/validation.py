@@ -13,7 +13,7 @@ def source_contributed(status: dict) -> bool:
         return False
 
 
-def _provider_key(source_name: str) -> str:
+def provider_key(source_name: str) -> str:
     """Collapse aliases and endpoints belonging to one upstream provider."""
     name = str(source_name or "").strip().lower().replace("-", "_").replace(" ", "_")
     aliases = {
@@ -26,10 +26,21 @@ def _provider_key(source_name: str) -> str:
     return aliases.get(name, name)
 
 
+
+def exclude_conflicted_provider_sources(source_values: dict[str, str],
+                                        conflicts: list[dict]) -> dict[str, str]:
+    """Remove a provider's corroboration vote when its own observations conflict."""
+    conflicted = {str(item.get("provider") or "") for item in conflicts}
+    return {
+        name: observed for name, observed in source_values.items()
+        if provider_key(name) not in conflicted
+    }
+
+
 def independent_source_count(source_statuses: dict[str, dict]) -> int:
     """Count successful fixture providers, not endpoints, in pipeline status."""
     providers = {
-        _provider_key(name)
+        provider_key(name)
         for name, status in source_statuses.items()
         if source_contributed(status)
     }
@@ -65,7 +76,7 @@ def reconcile_fixture_sources(source_values: dict[str, str], max_date_days: int 
         primary_day = date.fromisoformat(primary_date)
     except (TypeError, ValueError):
         result["conflicts"].append({
-            "source": first_name, "provider": _provider_key(first_name),
+            "source": first_name, "provider": provider_key(first_name),
             "reason": "invalid_date", "observed": first_value,
         })
         observations = observations[1:]
@@ -83,7 +94,7 @@ def reconcile_fixture_sources(source_values: dict[str, str], max_date_days: int 
         if anchor is None:
             for name, value in observations:
                 result["conflicts"].append({
-                    "source": name, "provider": _provider_key(name),
+                    "source": name, "provider": provider_key(name),
                     "reason": "invalid_date", "observed": value,
                 })
             return result
@@ -94,18 +105,18 @@ def reconcile_fixture_sources(source_values: dict[str, str], max_date_days: int 
         primary_kickoff = _parse_kickoff(first_value)
         if "T" in first_value and primary_kickoff is None:
             result["conflicts"].append({
-                "source": first_name, "provider": _provider_key(first_name),
+                "source": first_name, "provider": provider_key(first_name),
                 "reason": "invalid_kickoff", "observed": first_value,
             })
             primary_kickoff = None
-            seen_providers = {_provider_key(first_name)}
+            seen_providers = {provider_key(first_name)}
         else:
             result["agreeing"].append(first_name)
-            seen_providers = {_provider_key(first_name)}
+            seen_providers = {provider_key(first_name)}
 
     accepted_kickoffs = [primary_kickoff] if primary_kickoff else []
     for name, value in observations[1:] if observations[0][0] == first_name else observations:
-        provider = _provider_key(name)
+        provider = provider_key(name)
         if not provider or provider in seen_providers:
             continue
         observed = value or ""
@@ -156,7 +167,7 @@ def provider_observation_conflicts(observations: list[dict], max_date_days: int 
     """
     grouped: dict[str, list[dict]] = {}
     for item in observations or []:
-        provider = _provider_key(item.get("source"))
+        provider = provider_key(item.get("source"))
         if provider:
             grouped.setdefault(provider, []).append(item)
 
