@@ -145,6 +145,63 @@ def reconcile_fixture_sources(source_values: dict[str, str], max_date_days: int 
             accepted_kickoffs.append(source_kickoff)
     return result
 
+
+def provider_observation_conflicts(observations: list[dict], max_date_days: int = 1,
+                                   max_kickoff_hours: int = 6) -> list[dict]:
+    """Flag contradictory dates/times published by the same upstream provider.
+
+    Repeated identical observations are harmless. Date-only and timed records
+    on the same date can coexist; two published kickoff times must be compatible.
+    A provider with any internal conflict is excluded from fixture corroboration.
+    """
+    grouped: dict[str, list[dict]] = {}
+    for item in observations or []:
+        provider = _provider_key(item.get("source"))
+        if provider:
+            grouped.setdefault(provider, []).append(item)
+
+    conflicts = []
+    for provider, rows in grouped.items():
+        valid = []
+        for row in rows:
+            observed = str(row.get("observed") or "")
+            try:
+                day = date.fromisoformat(observed[:10])
+            except (TypeError, ValueError):
+                conflicts.append({
+                    "source": row.get("source"), "provider": provider,
+                    "reason": "provider_internal_invalid_date", "observed": observed,
+                })
+                continue
+            kickoff = _parse_kickoff(observed)
+            if "T" in observed and kickoff is None:
+                conflicts.append({
+                    "source": row.get("source"), "provider": provider,
+                    "reason": "provider_internal_invalid_kickoff", "observed": observed,
+                })
+                continue
+            valid.append((row, day, kickoff))
+
+        if len(valid) < 2:
+            continue
+        anchor_day = valid[0][1]
+        kickoffs = [item[2] for item in valid if item[2] is not None]
+        date_conflict = any(abs((day - anchor_day).days) > max_date_days
+                            for _, day, _ in valid[1:])
+        kickoff_conflict = any(
+            abs(left - right) > timedelta(hours=max_kickoff_hours)
+            for index, left in enumerate(kickoffs)
+            for right in kickoffs[index + 1:]
+        )
+        if date_conflict or kickoff_conflict:
+            reason = "provider_internal_date_conflict" if date_conflict else "provider_internal_kickoff_conflict"
+            for row, _, _ in valid:
+                conflicts.append({
+                    "source": row.get("source"), "provider": provider,
+                    "reason": reason, "observed": row.get("observed"),
+                })
+    return conflicts
+
 def _parse_kickoff(value: str | None) -> datetime | None:
     if not value or "T" not in value:
         return None
