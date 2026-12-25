@@ -5,6 +5,13 @@ from datetime import date, datetime, timedelta, timezone
 import re
 
 
+def fixture_identity_key(competition: str, fixture_date: str,
+                        home: str, away: str) -> tuple[str, str, str, str]:
+    """Identify one fixture by competition, calendar date and oriented teams."""
+    return (str(competition or ""), str(fixture_date or ""),
+            str(home or ""), str(away or ""))
+
+
 def source_contributed(status: dict) -> bool:
     """Return True only when a successful feed supplied usable fixture records."""
     count = status.get("resolved", status.get("matched", status.get("fixtures", 0)))
