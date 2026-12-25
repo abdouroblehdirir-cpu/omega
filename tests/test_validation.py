@@ -49,7 +49,8 @@ class FixturePayloadProvenanceTests(unittest.TestCase):
             "identity_issues": [{"side": "home", "reason": "no_exact_identity_match"}],
         }
         payload = fixture_payload(fixture, None, {}, None, {}, 0)
-        self.assertTrue(payload["verified"])
+        self.assertTrue(payload["source_agreement"])
+        self.assertFalse(payload["verified"])
         self.assertEqual(payload["identity_status"], "unresolved")
         self.assertFalse(payload["selection_eligible"])
         self.assertEqual(payload["identity_issues"][0]["side"], "home")
