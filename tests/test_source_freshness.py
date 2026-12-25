@@ -47,6 +47,29 @@ class SourceFreshnessAuditTests(unittest.TestCase):
         self.assertEqual(result, [])
         self.assertEqual(audit, {"attempted": 2, "succeeded": 1, "failed": 1})
 
+    def test_fixturedownload_rejects_malformed_records_as_failed_feed(self):
+        with patch.object(fetch, "FIXTUREDOWNLOAD", {"one": "E0"}), patch.object(fetch, "http_get", return_value='[1, "bad"]'):
+            audit = {}
+            self.assertEqual(fetch.fetch_fixturedownload(audit=audit), [])
+        self.assertEqual(audit, {"attempted": 1, "succeeded": 0, "failed": 1})
+
+    def test_tsdb_next_accepts_empty_events_but_rejects_invalid_events(self):
+        with patch.object(fetch, "TSDB_NEXT_LEAGUES", {"1": "E0"}), patch.object(fetch, "http_get", return_value='{"events": null}'):
+            audit = {}
+            self.assertEqual(fetch.fetch_tsdb_next(audit=audit), [])
+        self.assertEqual(audit, {"attempted": 1, "succeeded": 1, "failed": 0})
+        with patch.object(fetch, "TSDB_NEXT_LEAGUES", {"1": "E0"}), patch.object(fetch, "http_get", return_value='{"events": "invalid"}'):
+            audit = {}
+            self.assertEqual(fetch.fetch_tsdb_next(audit=audit), [])
+        self.assertEqual(audit, {"attempted": 1, "succeeded": 0, "failed": 1})
+
+    def test_tsdb_daily_rejects_invalid_events_shape(self):
+        with patch.object(fetch.C, "TSDB_DAYS_AHEAD", 0), patch.object(fetch, "http_get", return_value='{"events": {}}'):
+            audit = {}
+            result = fetch.fetch_tsdb(datetime(2026, 12, 25), audit=audit)
+        self.assertEqual(result, [])
+        self.assertEqual(audit, {"attempted": 1, "succeeded": 0, "failed": 1})
+
     def test_failed_provider_is_unavailable(self):
         result = source_audit_fields(available=False)
         self.assertEqual(result["freshness"], "unavailable")
