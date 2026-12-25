@@ -221,6 +221,11 @@
     live_record_note: ["Forecasts published on this site, settled automatically when the real result arrives.",
       "Prévisions publiées sur ce site, réglées automatiquement dès l'arrivée du vrai résultat."],
     live_small_sample: ["Small live sample: {n} settled forecasts. Treat the hit rate as descriptive only; it is not yet a reliable estimate of long-run performance.", "Petit échantillon en direct : {n} prévisions réglées. Le taux de réussite est seulement descriptif et ne constitue pas encore une estimation fiable des performances à long terme."],
+    settlement_audit_title: ["Pending settlement audit", "Audit des règlements en attente"],
+    settlement_checked: ["Pending checked", "En attente vérifiées"],
+    settlement_delayed: ["Delayed / overdue", "Retardées / échues"],
+    settlement_review: ["Manual review needed", "Vérification manuelle requise"],
+    settlement_audit_note: ["Diagnostics compare pending forecasts with the currently available result dataset. A delay is not proof that a match was played or that a result is missing.", "Le diagnostic compare les prévisions en attente aux résultats actuellement disponibles. Un retard ne prouve ni que le match a été joué ni qu'un résultat manque."]
     season_record_title: ["Current season walk-forward record", "Bilan de la saison en cours en marche avant"],
     season_record_note: ["Out-of-sample forecasts for {season}. Each match was predicted before it was played.",
       "Prévisions hors échantillon pour {season}. Chaque match a été prédit avant d'être joué."],
