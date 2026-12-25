@@ -140,7 +140,7 @@ def to_utc(date_str: str, time_str: str | None, tz_name: str) -> str | None:
     try:
         local_date = datetime.strptime(date_str.strip(), "%Y-%m-%d").date()
         clock = time_str.strip()
-        if not re.fullmatch(r"(?:[01]?\\d|2[0-3]):[0-5]\\d", clock):
+        if not re.fullmatch(r"(?:[01]?\d|2[0-3]):[0-5]\d", clock):
             return None
         hh, mm = (int(part) for part in clock.split(":"))
         naive = datetime.combine(local_date, datetime.min.time()).replace(hour=hh, minute=mm)
