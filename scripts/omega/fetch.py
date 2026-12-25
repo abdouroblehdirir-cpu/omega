@@ -93,6 +93,7 @@ def cached_get(url: str, cache_name: str, max_age_h: float = 12.0, fresh: bool =
 
 # --------------------------------------------------------------- helpers -----
 def _num(row: dict, keys, minimum: float = 1.0):
+    """Return a finite numeric value strictly above the supplied lower bound."""
     for k in keys:
         v = row.get(k)
         if v is None:
@@ -104,7 +105,7 @@ def _num(row: dict, keys, minimum: float = 1.0):
             x = float(v)
         except (TypeError, ValueError):
             continue
-        if math.isfinite(x) and x >= minimum:
+        if math.isfinite(x) and x > minimum:
             return round(x, 4)
     return None
 
