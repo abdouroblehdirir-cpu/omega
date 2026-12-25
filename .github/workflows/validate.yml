@@ -5,7 +5,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main, fix/reliability-data-loader]
+    branches: [main, fix/reliability-data-loader, fix/reliability-mainline-2026-12-25]
 
 permissions:
   contents: read
