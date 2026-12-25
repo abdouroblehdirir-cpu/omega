@@ -107,7 +107,7 @@
     const seasonMetricsValid = validRateRows(seasonSource, true);
     const leagueMetricsValid = validRateRows(leagueSource, true);
     const monthMetricsValid = validRateRows(monthSource, false) &&
-      monthSource.every((item, index) => /^\\d{4}-(0[1-9]|1[0-2])$/.test(item.month) &&
+      monthSource.every((item, index) => /^\d{4}-(0[1-9]|1[0-2])$/.test(item.month) &&
         (index === 0 || monthSource[index - 1].month < item.month));
     const bandsMetricsValid = validBandRows(perf.bands, metricSample);
     const safestBandsMetricsValid = validBandRows(perf.bands_safest, metricSample);
