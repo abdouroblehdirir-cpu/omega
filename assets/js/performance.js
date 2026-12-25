@@ -83,6 +83,15 @@
     const liveSampleNote = (lr.settled || 0) < 30
       ? '<p class="disclaimer"><b>' + esc(t("live_small_sample", { n: O.int(lr.settled || 0) })) + "</b></p>"
       : "";
+    const settlementAudit = meta.settlement_audit || {};
+    const settlementAuditHTML = settlementAudit.total_pending_checked != null
+      ? '<div class="card" style="margin-top:12px"><h3 class="settle-title">' + esc(t("settlement_audit_title")) + "</h3>" +
+        '<div class="kv">' +
+        kv(t("settlement_checked"), O.int(settlementAudit.total_pending_checked), "cyan") +
+        kv(t("settlement_delayed"), O.int(settlementAudit.delayed_or_overdue || 0), (settlementAudit.delayed_or_overdue || 0) ? "orange" : "lime") +
+        kv(t("settlement_review"), O.int(settlementAudit.needs_review || 0), (settlementAudit.needs_review || 0) ? "orange" : "lime") +
+        "</div><p class=\"tbl-note\">" + esc(t("settlement_audit_note")) + "</p></div>"
+      : "";
     const settleBox = lr.settled
       ? '<p class="tbl-note">' + esc(t("settle_box_text")) + "</p>"
       : '<div class="settle-box"><h3 class="settle-title">' + esc(t("settle_box_title")) + "</h3><p>" + esc(t("settle_box_text")) + '</p><p class="settle-meta">' + esc(t("settle_waiting", { pending: lr.pending || 0, d: firstPendingTxt })) + "</p>" +
@@ -96,6 +105,7 @@
       liveSampleNote +
       '<div class="card panel-cyan tilt"><div class="kv">' + liveKv + "</div>" +
       (lr.settled ? "" : "") + settleBox + "</div>" +
+      settlementAuditHTML +
       '<div class="sec-head" style="margin-top:18px"><h3 class="sec-title" style="font-size:14px">' + esc(t("season_record_title")) + '</h3><span class="badge info"><span class="dot"></span>' + esc(sr.season || meta.current_season) + "</span></div>" +
       '<p class="sec-sub">' + esc(t("season_record_note", { season: sr.season || meta.current_season })) + "</p>" +
       '<div class="card tilt"><div class="kv">' + seasonKv + "</div></div></section>";
