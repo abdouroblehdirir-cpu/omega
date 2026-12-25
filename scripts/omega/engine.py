@@ -93,17 +93,26 @@ def fit_calibration(buffer: list) -> dict:
     ag = np.array([b[2] for b in buffer], dtype=float)
     y = np.where(hg > ag, 0, np.where(hg == ag, 1, 2))
     n = len(y)
+    min_class_samples = 20
     best_T, best_ll = 1.0, 1e18
-    for T in np.arange(0.55, 1.95, 0.025):
-        x = np.clip(raws[:, :3], 1e-9, 1.0) ** (1.0 / T)
-        x = x / x.sum(axis=1, keepdims=True)
-        ll = -float(np.log(np.clip(x[np.arange(n), y], 1e-12, 1)).mean())
-        if ll < best_ll:
-            best_T, best_ll = float(T), ll
+    # Do not tune multiclass calibration unless every outcome is represented
+    # by a minimally useful number of prior out-of-sample examples.
+    if int(np.bincount(y, minlength=3).min()) >= min_class_samples:
+        for T in np.arange(0.55, 1.95, 0.025):
+            x = np.clip(raws[:, :3], 1e-9, 1.0) ** (1.0 / T)
+            x = x / x.sum(axis=1, keepdims=True)
+            ll = -float(np.log(np.clip(x[np.arange(n), y], 1e-12, 1)).mean())
+            if ll < best_ll:
+                best_T, best_ll = float(T), ll
     platt = []
     for j in range(3, 10):
         yj = np.array([1.0 if _BIN_Y[j](int(a), int(b)) else 0.0 for a, b in zip(hg, ag)])
-        platt.append(list(_fit_platt(raws[:, j], yj)))
+        # Sparse positive or negative classes are not enough to estimate a
+        # stable market-specific calibration curve; retain identity scaling.
+        if int(yj.sum()) < min_class_samples or int(n - yj.sum()) < min_class_samples:
+            platt.append([1.0, 0.0])
+        else:
+            platt.append(list(_fit_platt(raws[:, j], yj)))
     return {"T": round(best_T, 4), "platt": [[round(a, 5), round(b, 5)] for a, b in platt]}
 
 
