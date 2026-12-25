@@ -236,6 +236,13 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
         for f in tss:
             k = (f["comp"], "?" + F.norm_team(f["raw_home"]), "?" + F.norm_team(f["raw_away"]))
             e = ensure(k, f["comp"], None, None, f["raw_home"], f["raw_away"])
+            e["identity_status"] = "unresolved"
+            e["identity_issues"] = [
+                {"side": "home", "status": "unresolved", "reason": "no_competition_scoped_resolution",
+                 "raw_name": f["raw_home"]},
+                {"side": "away", "status": "unresolved", "reason": "no_competition_scoped_resolution",
+                 "raw_name": f["raw_away"]},
+            ]
             add_source(e, "thesportsdb", f["date"], f["kickoff_utc"])
             e["ts_league"] = f.get("league")
         sources["thesportsdb"] = {"ok": feed_stats.get("succeeded", 0) > 0, "fixtures": len(tss), **feed_audit_fields(feed_stats), **source_audit_fields()}
