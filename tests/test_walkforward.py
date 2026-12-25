@@ -193,6 +193,13 @@ class MarketAggregationCountTests(unittest.TestCase):
         self.assertEqual(result["thresholds_safest_by_market"]["dc"]["0.80"], [1, 1])
         self.assertEqual(result["thresholds_safest_by_market"]["ou15"]["0.80"], [0, 1])
 
+    def test_empty_walkforward_has_empty_market_calibration(self):
+        from omega.engine import aggregate
+        result = aggregate([], {})
+        self.assertEqual(result["bands_safest_by_market"], {})
+        self.assertEqual(result["thresholds_safest_by_market"], {})
+        self.assertEqual(result["ece_safest_by_market"], {})
+
     def test_each_market_counts_one_forecast_per_match(self):
         from omega.engine import aggregate, MARKET_ORDER, MODEL_NAMES
 
