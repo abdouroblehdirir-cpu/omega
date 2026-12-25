@@ -657,6 +657,30 @@ def norm_team(s: str) -> str:
     return "".join(toks)
 
 
+def _valid_fixture_fields(date_value: str, home: str, away: str) -> bool:
+    """Reject invalid calendar dates, blank teams, and self-fixtures at ingestion."""
+    if not all(isinstance(v, str) and v.strip() for v in (date_value, home, away)):
+        return False
+    try:
+        parsed = datetime.strptime(date_value.strip(), "%Y-%m-%d")
+    except ValueError:
+        return False
+    if parsed.strftime("%Y-%m-%d") != date_value.strip():
+        return False
+    return norm_team(home) != norm_team(away)
+
+
+def _valid_utc_timestamp(value: str) -> bool:
+    """Accept only an explicit, parseable UTC timestamp in the pipeline's canonical format."""
+    if not isinstance(value, str) or len(value) != 20 or not value.endswith("Z"):
+        return False
+    try:
+        datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ")
+        return True
+    except ValueError:
+        return False
+
+
 class TeamResolver:
     """Maps free-text team names from other sources to canonical football-data names."""
 
@@ -769,13 +793,15 @@ def fetch_openfootball(audit: dict | None = None) -> list[dict]:
             if isinstance(sc, dict) and sc.get("ft"):
                 continue
             date = (m.get("date") or "").strip()
-            if not date:
+            home = (m.get("team1") or "").strip()
+            away = (m.get("team2") or "").strip()
+            if not _valid_fixture_fields(date, home, away):
                 continue
             t = (m.get("time") or "").strip()
             kick = to_utc(date, t, tz) if re.match(r"^\d{1,2}:\d{2}$", t) else None
             out.append({
                 "comp": comp, "date": date, "kickoff_utc": kick,
-                "raw_home": (m.get("team1") or "").strip(), "raw_away": (m.get("team2") or "").strip(),
+                "raw_home": home, "raw_away": away,
                 "source": "openfootball", "time_tbc": kick is None, "bookmakers": {}, "ou25": {}, "ah": {},
             })
     if audit is not None:
@@ -809,13 +835,18 @@ def fetch_fixturedownload(year: int = 2026, audit: dict | None = None) -> list[d
             if m.get("HomeTeamScore") not in (None, "") or m.get("Winner"):
                 continue
             utc = (m.get("DateUtc") or "").strip()
-            if len(utc) < 19:
+            home = (m.get("HomeTeam") or "").strip()
+            away = (m.get("AwayTeam") or "").strip()
+            if len(utc) < 19 or not _valid_fixture_fields(utc[:10], home, away):
                 continue
             clock = utc[11:19]
             tbc = clock == "00:00:00"
+            kickoff = None if tbc else f"{utc[:10]}T{clock}Z"
+            if kickoff is not None and not _valid_utc_timestamp(kickoff):
+                continue
             out.append({
-                "comp": comp, "date": utc[:10], "kickoff_utc": None if tbc else f"{utc[:10]}T{clock}Z",
-                "raw_home": (m.get("HomeTeam") or "").strip(), "raw_away": (m.get("AwayTeam") or "").strip(),
+                "comp": comp, "date": utc[:10], "kickoff_utc": kickoff,
+                "raw_home": home, "raw_away": away,
                 "source": "fixturedownload", "time_tbc": tbc, "bookmakers": {}, "ou25": {}, "ah": {},
             })
     if audit is not None:
@@ -843,10 +874,11 @@ def fetch_tsdb_next(audit: dict | None = None) -> list[dict]:
         for e in events or []:
             home, away = (e.get("strHomeTeam") or "").strip(), (e.get("strAwayTeam") or "").strip()
             ts = (e.get("strTimestamp") or "").strip()
-            if not home or not away or len(ts) < 19:
+            kickoff = f"{ts[:10]}T{ts[11:19]}Z" if len(ts) >= 19 else ""
+            if not _valid_fixture_fields(ts[:10], home, away) or not _valid_utc_timestamp(kickoff):
                 continue
             out.append({
-                "comp": comp, "date": ts[:10], "kickoff_utc": ts[:10] + "T" + ts[11:19] + "Z",
+                "comp": comp, "date": ts[:10], "kickoff_utc": kickoff,
                 "raw_home": home, "raw_away": away, "source": "thesportsdb", "time_tbc": False,
                 "bookmakers": {}, "ou25": {}, "ah": {},
             })
@@ -878,7 +910,7 @@ def fetch_tsdb(today_eat: datetime, audit: dict | None = None) -> list[dict]:
             league = (e.get("strLeague") or "").strip()
             home, away = (e.get("strHomeTeam") or "").strip(), (e.get("strAwayTeam") or "").strip()
             ts = (e.get("strTimestamp") or "").strip()
-            if not league or not home or not away or not ts:
+            if not league or not _valid_fixture_fields(ts[:10], home, away):
                 continue
             kick = None
             try:
