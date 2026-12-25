@@ -225,7 +225,7 @@
     settlement_checked: ["Pending checked", "En attente vérifiées"],
     settlement_delayed: ["Delayed / overdue", "Retardées / échues"],
     settlement_review: ["Manual review needed", "Vérification manuelle requise"],
-    settlement_audit_note: ["Diagnostics compare pending forecasts with the currently available result dataset. A delay is not proof that a match was played or that a result is missing.", "Le diagnostic compare les prévisions en attente aux résultats actuellement disponibles. Un retard ne prouve ni que le match a été joué ni qu'un résultat manque."]
+    settlement_audit_note: ["Diagnostics compare pending forecasts with the currently available result dataset. A delay is not proof that a match was played or that a result is missing.", "Le diagnostic compare les prévisions en attente aux résultats actuellement disponibles. Un retard ne prouve ni que le match a été joué ni qu'un résultat manque."],
     season_record_title: ["Current season walk-forward record", "Bilan de la saison en cours en marche avant"],
     season_record_note: ["Out-of-sample forecasts for {season}. Each match was predicted before it was played.",
       "Prévisions hors échantillon pour {season}. Chaque match a été prédit avant d'être joué."],
