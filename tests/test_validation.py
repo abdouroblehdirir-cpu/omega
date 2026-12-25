@@ -1281,8 +1281,8 @@ class HistoricalShotConsistencyTests(unittest.TestCase):
 class FixtureDecimalOddsBoundaryTests(unittest.TestCase):
     def test_decimal_odds_at_or_below_one_are_unavailable(self):
         payload = (
-            "Div,Date,HomeTeam,AwayTeam,B365H,B365D,B365A,AvgH,AvgD,AvgA\\n"
-            "E0,01/08/2026,Home FC,Away FC,1.00,2.20,3.10,1.01,3.20,4.50\\n"
+            "Div,Date,HomeTeam,AwayTeam,B365H,B365D,B365A,AvgH,AvgD,AvgA\n"
+            "E0,01/08/2026,Home FC,Away FC,1.00,2.20,3.10,1.01,3.20,4.50\n"
         )
         rows = parse_fd_fixtures(payload)
         self.assertEqual(len(rows), 1)
@@ -1291,16 +1291,16 @@ class FixtureDecimalOddsBoundaryTests(unittest.TestCase):
 
     def test_non_finite_or_malformed_prices_are_unavailable(self):
         payload = (
-            "Div,Date,HomeTeam,AwayTeam,B365H,B365D,B365A\\n"
-            "E0,01/08/2026,Home FC,Away FC,nan,inf,not-a-price\\n"
+            "Div,Date,HomeTeam,AwayTeam,B365H,B365D,B365A\n"
+            "E0,01/08/2026,Home FC,Away FC,nan,inf,not-a-price\n"
         )
         rows = parse_fd_fixtures(payload)
         self.assertEqual(rows[0]["bookmakers"]["b365"], [None, None, None])
 
     def test_complete_triplet_is_preserved_when_all_prices_exceed_one(self):
         payload = (
-            "Div,Date,HomeTeam,AwayTeam,B365H,B365D,B365A\\n"
-            "E0,01/08/2026,Home FC,Away FC,1.01,3.40,8.00\\n"
+            "Div,Date,HomeTeam,AwayTeam,B365H,B365D,B365A\n"
+            "E0,01/08/2026,Home FC,Away FC,1.01,3.40,8.00\n"
         )
         rows = parse_fd_fixtures(payload)
         self.assertEqual(rows[0]["bookmakers"]["b365"], [1.01, 3.4, 8.0])
