@@ -178,7 +178,7 @@
     if (rated) {
       const p = f.probs, s = f.safest, tp = f.top_pick;
       const vals = (f.value || []).map((v) => '<span class="chip"><b>' + esc(O.pickLabel(v.pick)) + "</b> @ " + O.num(v.odds) + " · EV +" + O.pct(v.ev) + "</span>").join("");
-      const xgRow = '<div class="xg-line"><span>xG <b>' + O.num(f.xg.home) + " – " + O.num(f.xg.away) + '</b></span><span>Total <b>' + O.num(f.xg.total) + '</b></span><span>Elo Δ <b>' + (f.ratings.elo_diff > 0 ? "+" : "") + O.num(f.ratings.elo_diff, 0) + "</b></span><span>" + O.stars(f.stars) + "</span></div>";
+      const xgRow = '<div class="xg-line"><span>xG <b>' + O.num(f.xg.home) + " – " + O.num(f.xg.away) + '</b></span><span>Total <b>' + O.num(f.xg.total) + '</b></span><span>Elo Δ <b>' + (f.ratings.elo_diff > 0 ? "+" : "") + O.num(f.ratings.elo_diff, 0) + "</b></span></div>";
       const chipsRow = '<div class="chips">' + f.top_scores.slice(0, 3).map((x) => '<span class="chip">' + esc(x[0]) + " <b>" + O.pct(x[1]) + "</b></span>").join("") + "</div>";
       body = '' +
         probRow(O.pickLabel("1"), p["1x2"][0], "cyan") + probRow(O.pickLabel("X"), p["1x2"][1], "violet") + probRow(O.pickLabel("2"), p["1x2"][2], "magenta") +
