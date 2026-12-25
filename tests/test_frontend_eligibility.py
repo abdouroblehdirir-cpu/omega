@@ -72,3 +72,15 @@ def test_walkforward_history_rows_require_complete_out_of_sample_metrics():
     assert "typeof e.brier !== \"number\"" in source
     assert "typeof e.logloss !== \"number\"" in source
     assert "filter(validWalkforwardEntry)" in source
+
+
+def test_market_metrics_hide_when_denominators_exceed_oos_sample():
+    source = (Path(__file__).parents[1] / "assets/js/performance.js").read_text(
+        encoding="utf-8"
+    )
+    assert "const marketSample = Number(o.matches);" in source
+    assert "m.picks > marketSample" in source
+    assert "m.hits > m.picks" in source
+    assert "Math.abs(m.hit_rate - m.hits / m.picks) <= 0.001" in source
+    assert "Market statistics are hidden because their denominators do not match the evaluation sample size." in source
+    assert "marketMetricsValid ? marketSource.find" in source
