@@ -1,0 +1,372 @@
+"""Pure validation helpers shared by the OMEGA update pipeline and tests."""
+from __future__ import annotations
+
+from datetime import date, datetime, timedelta, timezone
+
+
+def source_contributed(status: dict) -> bool:
+    """Return True only when a successful feed supplied usable fixture records."""
+    count = status.get("resolved", status.get("matched", status.get("fixtures", 0)))
+    try:
+        return bool(status.get("ok")) and int(count or 0) > 0
+    except (TypeError, ValueError):
+        return False
+
+
+def provider_key(source_name: str) -> str:
+    """Collapse aliases and endpoints belonging to one upstream provider."""
+    name = str(source_name or "").strip().lower().replace("-", "_").replace(" ", "_")
+    aliases = {
+        "thesportsdb_next": "thesportsdb",
+        "the_sports_db": "thesportsdb",
+        "the_sports_db_next": "thesportsdb",
+        "openligadb_verification": "openligadb",
+        "fixturedownload_com": "fixturedownload",
+    }
+    return aliases.get(name, name)
+
+
+
+def exclude_conflicted_provider_sources(source_values: dict[str, str],
+                                        conflicts: list[dict]) -> dict[str, str]:
+    """Remove a provider's corroboration vote when its own observations conflict."""
+    conflicted = {str(item.get("provider") or "") for item in conflicts}
+    return {
+        name: observed for name, observed in source_values.items()
+        if provider_key(name) not in conflicted
+    }
+
+
+def independent_source_count(source_statuses: dict[str, dict]) -> int:
+    """Count successful fixture providers, not endpoints, in pipeline status."""
+    providers = {
+        provider_key(name)
+        for name, status in source_statuses.items()
+        if source_contributed(status)
+    }
+    return len(providers)
+
+
+def agreeing_sources(source_values: dict[str, str], max_date_days: int = 1,
+                     max_kickoff_hours: int = 6) -> list[str]:
+    """Compatibility wrapper returning only agreeing independent providers."""
+    return reconcile_fixture_sources(
+        source_values, max_date_days=max_date_days,
+        max_kickoff_hours=max_kickoff_hours
+    )["agreeing"]
+
+
+def reconcile_fixture_sources(source_values: dict[str, str], max_date_days: int = 1,
+                               max_kickoff_hours: int = 6) -> dict:
+    """Return independent corroboration and explicit invalid/conflicting observations.
+
+    Each provider contributes at most once. Date-only observations can corroborate
+    a date but cannot establish a kickoff time. Malformed timestamps are never
+    silently downgraded to date-only evidence.
+    """
+    result = {"agreeing": [], "conflicts": []}
+    if not source_values:
+        return result
+
+    observations = list(source_values.items())
+    first_name, first_value = observations[0]
+    first_value = first_value or ""
+    primary_date = first_value[:10]
+    try:
+        primary_day = date.fromisoformat(primary_date)
+    except (TypeError, ValueError):
+        result["conflicts"].append({
+            "source": first_name, "provider": provider_key(first_name),
+            "reason": "invalid_date", "observed": first_value,
+        })
+        observations = observations[1:]
+        if not observations:
+            return result
+        # Use the first valid date as the comparison anchor, but do not count
+        # the malformed primary observation as corroborating evidence.
+        anchor = None
+        for name, value in observations:
+            try:
+                anchor = date.fromisoformat((value or "")[:10])
+                break
+            except (TypeError, ValueError):
+                continue
+        if anchor is None:
+            for name, value in observations:
+                result["conflicts"].append({
+                    "source": name, "provider": provider_key(name),
+                    "reason": "invalid_date", "observed": value,
+                })
+            return result
+        primary_day = anchor
+        primary_kickoff = None
+        seen_providers = set()
+    else:
+        primary_kickoff = _parse_kickoff(first_value)
+        if "T" in first_value and primary_kickoff is None:
+            result["conflicts"].append({
+                "source": first_name, "provider": provider_key(first_name),
+                "reason": "invalid_kickoff", "observed": first_value,
+            })
+            primary_kickoff = None
+            seen_providers = {provider_key(first_name)}
+        else:
+            result["agreeing"].append(first_name)
+            seen_providers = {provider_key(first_name)}
+
+    accepted_kickoffs = [primary_kickoff] if primary_kickoff else []
+    for name, value in observations[1:] if observations[0][0] == first_name else observations:
+        provider = provider_key(name)
+        if not provider or provider in seen_providers:
+            continue
+        observed = value or ""
+        try:
+            source_day = date.fromisoformat(observed[:10])
+        except (TypeError, ValueError):
+            result["conflicts"].append({
+                "source": name, "provider": provider,
+                "reason": "invalid_date", "observed": value,
+            })
+            continue
+        if abs((source_day - primary_day).days) > max_date_days:
+            result["conflicts"].append({
+                "source": name, "provider": provider,
+                "reason": "date_mismatch", "observed": value,
+            })
+            continue
+        source_kickoff = _parse_kickoff(observed)
+        if "T" in observed and source_kickoff is None:
+            result["conflicts"].append({
+                "source": name, "provider": provider,
+                "reason": "invalid_kickoff", "observed": value,
+            })
+            continue
+        if source_kickoff and any(
+            abs(source_kickoff - accepted) > timedelta(hours=max_kickoff_hours)
+            for accepted in accepted_kickoffs
+        ):
+            result["conflicts"].append({
+                "source": name, "provider": provider,
+                "reason": "kickoff_mismatch", "observed": value,
+            })
+            continue
+        result["agreeing"].append(name)
+        seen_providers.add(provider)
+        if source_kickoff:
+            accepted_kickoffs.append(source_kickoff)
+    return result
+
+
+def provider_observation_conflicts(observations: list[dict], max_date_days: int = 1,
+                                   max_kickoff_hours: int = 6) -> list[dict]:
+    """Flag contradictory dates/times published by the same upstream provider.
+
+    Repeated identical observations are harmless. Date-only and timed records
+    on the same date can coexist; two published kickoff times must be compatible.
+    A provider with any internal conflict is excluded from fixture corroboration.
+    """
+    grouped: dict[str, list[dict]] = {}
+    for item in observations or []:
+        provider = provider_key(item.get("source"))
+        if provider:
+            grouped.setdefault(provider, []).append(item)
+
+    conflicts = []
+    for provider, rows in grouped.items():
+        valid = []
+        for row in rows:
+            observed = str(row.get("observed") or "")
+            try:
+                day = date.fromisoformat(observed[:10])
+            except (TypeError, ValueError):
+                conflicts.append({
+                    "source": row.get("source"), "provider": provider,
+                    "reason": "provider_internal_invalid_date", "observed": observed,
+                })
+                continue
+            kickoff = _parse_kickoff(observed)
+            if "T" in observed and kickoff is None:
+                conflicts.append({
+                    "source": row.get("source"), "provider": provider,
+                    "reason": "provider_internal_invalid_kickoff", "observed": observed,
+                })
+                continue
+            valid.append((row, day, kickoff))
+
+        if len(valid) < 2:
+            continue
+        anchor_day = valid[0][1]
+        kickoffs = [item[2] for item in valid if item[2] is not None]
+        date_conflict = any(abs((day - anchor_day).days) > max_date_days
+                            for _, day, _ in valid[1:])
+        kickoff_conflict = any(
+            abs(left - right) > timedelta(hours=max_kickoff_hours)
+            for index, left in enumerate(kickoffs)
+            for right in kickoffs[index + 1:]
+        )
+        if date_conflict or kickoff_conflict:
+            reason = "provider_internal_date_conflict" if date_conflict else "provider_internal_kickoff_conflict"
+            for row, _, _ in valid:
+                conflicts.append({
+                    "source": row.get("source"), "provider": provider,
+                    "reason": reason, "observed": row.get("observed"),
+                })
+    return conflicts
+
+
+def reversed_fixture_duplicate_candidates(fixtures: list[dict],
+                                          max_kickoff_hours: int = 6) -> list[dict]:
+    """Find same-competition/date fixtures with the same teams reversed.
+
+    This is a review signal, not an instruction to merge: a genuine double-header
+    or inconsistent competition metadata must remain distinguishable.
+    """
+    groups: dict[tuple, list[tuple[int, dict]]] = {}
+    for index, fixture in enumerate(fixtures or []):
+        comp = fixture.get("comp")
+        day = fixture.get("date_eat") or fixture.get("date")
+        home, away = fixture.get("home"), fixture.get("away")
+        if not all(isinstance(value, str) and value.strip()
+                   for value in (comp, day, home, away)):
+            continue
+        if home == away:
+            continue
+        pair = tuple(sorted((home, away)))
+        groups.setdefault((comp, day, pair), []).append((index, fixture))
+
+    candidates = []
+    for (comp, day, _), rows in groups.items():
+        for position, (left_index, left) in enumerate(rows):
+            for right_index, right in rows[position + 1:]:
+                if left.get("home") != right.get("away") or left.get("away") != right.get("home"):
+                    continue
+                left_kickoff = _parse_kickoff(left.get("kickoff_utc"))
+                right_kickoff = _parse_kickoff(right.get("kickoff_utc"))
+                if (left_kickoff and right_kickoff
+                        and abs(left_kickoff - right_kickoff) > timedelta(hours=max_kickoff_hours)):
+                    continue
+                candidates.append({
+                    "left_index": left_index, "right_index": right_index,
+                    "competition": comp, "date": day,
+                    "reason": "reversed_home_away_duplicate_review",
+                })
+    return candidates
+
+def _parse_kickoff(value: str | None) -> datetime | None:
+    if not value or "T" not in value:
+        return None
+    try:
+        return datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+
+
+
+def reconcile_result_records(primary_matches: list[dict], secondary_matches: list[dict]) -> list[dict]:
+    """Attach exact-match verification from one or more independent result providers.
+
+    Records must already use canonical competition/team names and ISO dates.
+    Existing verification is preserved when a later provider has no matching row.
+    """
+    index: dict[tuple, list[dict]] = {}
+    for row in secondary_matches:
+        key = (row.get("comp"), row.get("date"), row.get("home"), row.get("away"))
+        if all(key):
+            index.setdefault(key, []).append(row)
+
+    reconciled = []
+    for original in primary_matches:
+        row = dict(original)
+        key = (row.get("comp"), row.get("date"), row.get("home"), row.get("away"))
+        candidates = index.get(key, [])
+        sources = set(row.get("_result_sources") or
+                      [row.get("_result_source") or "unknown"])
+        previous = row.get("_result_verification", "single_source")
+
+        if len(candidates) == 1:
+            other = candidates[0]
+            provider = str(other.get("_result_source") or "OpenLigaDB")
+            sources.add(provider)
+            try:
+                same_score = (int(row["hg"]), int(row["ag"])) == (
+                    int(other["hg"]), int(other["ag"]))
+            except (KeyError, TypeError, ValueError):
+                same_score = False
+            row["_result_verification"] = (
+                "conflict" if not same_score or previous == "conflict"
+                else "independently_verified"
+            )
+            if same_score and row["_result_verification"] == "independently_verified":
+                row["_result_source"] = "+".join(sorted(sources))
+        elif len(candidates) > 1:
+            providers = sorted({str(item.get("_result_source") or "OpenLigaDB")
+                                for item in candidates})
+            row["_result_ambiguous_sources"] = providers
+            if previous != "independently_verified":
+                row["_result_verification"] = "unresolved_duplicate_secondary"
+
+        row["_result_sources"] = sorted(sources)
+        reconciled.append(row)
+    return reconciled
+
+def eligible_result_records(matches: list[dict]) -> list[dict]:
+    """Return only score records with acceptable provenance for model use or settlement.
+
+    Single-source records remain usable but explicitly unverified; independently
+    corroborated records are also eligible. Conflicted, duplicate-ambiguous,
+    secondary-only, and unclassified records are retained elsewhere for audit,
+    but must not train models or settle live forecasts.
+    """
+    allowed = {"single_source", "independently_verified"}
+    return [
+        row for row in matches
+        if isinstance(row, dict) and row.get("_result_verification") in allowed
+    ]
+
+
+def result_provenance_summary(matches: list[dict]) -> dict:
+    """Summarize score provenance without treating a single feed as independent verification."""
+    total = len(matches)
+    providers = sorted({source for m in matches for source in (m.get("_result_sources") or [m.get("_result_source") or "unknown"])})
+    verified = sum(1 for m in matches if m.get("_result_verification") == "independently_verified")
+    conflicts = sum(1 for m in matches if m.get("_result_verification") == "conflict")
+    duplicate = sum(1 for m in matches if m.get("_result_verification") == "unresolved_duplicate_secondary")
+    unknown = sum(1 for m in matches if m.get("_result_verification") not in
+                  {"single_source", "independently_verified", "conflict", "unresolved_duplicate_secondary"})
+    return {
+        "total": total,
+        "model_eligible": sum(1 for m in matches if m.get("_result_verification") in {"single_source", "independently_verified"}),
+        "excluded_from_model_use": total - sum(1 for m in matches if m.get("_result_verification") in {"single_source", "independently_verified"}),
+        "independently_verified": verified,
+        "single_source": sum(1 for m in matches if m.get("_result_verification") == "single_source"),
+        "conflicts": conflicts,
+        "unresolved_duplicate_secondary": duplicate,
+        "unclassified": unknown,
+        "providers": providers,
+        "status": "unavailable" if total == 0 else ("single_source" if verified == 0 else ("mixed" if verified < total else "independently_verified")),
+        "coverage_pct": round(100.0 * verified / total, 2) if total else None,
+        "warning": "Only exact competition/date/home/away matches with a matching regulation-time score are independently verified. Unmatched and ambiguous records remain unverified.",
+        "attribution": "Contains information from OpenLigaDB (ODbL v1.0) and, where listed, OpenFootball (public domain).",
+        "licenses": {"OpenLigaDB": "https://opendatacommons.org/licenses/odbl/1-0/", "OpenFootball": "https://github.com/openfootball/football.json"}
+    }
+
+
+def wilson_interval(successes: int, total: int, z: float = 1.959963984540054):
+    """Return a two-sided Wilson score interval for a binomial proportion.
+
+    Returns None when the sample is empty or counts are invalid.
+    """
+    try:
+        successes, total, z = int(successes), int(total), float(z)
+    except (TypeError, ValueError):
+        return None
+    if total <= 0 or successes < 0 or successes > total or z <= 0:
+        return None
+    p = successes / total
+    z2 = z * z
+    denom = 1.0 + z2 / total
+    center = (p + z2 / (2.0 * total)) / denom
+    margin = z * ((p * (1.0 - p) / total + z2 / (4.0 * total * total)) ** 0.5) / denom
+    lower, upper = center - margin, center + margin
+    return [0.0 if lower <= 1e-12 else max(0.0, lower),
+            1.0 if upper >= 1.0 - 1e-12 else min(1.0, upper)]

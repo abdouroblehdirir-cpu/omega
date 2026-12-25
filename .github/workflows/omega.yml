@@ -104,6 +104,7 @@ jobs:
           gh issue create --title "$TITLE" --label "omega-alert" --body "$BODY" || true
 
   deploy:
+    if: github.ref == 'refs/heads/main'
     needs: update
     runs-on: ubuntu-latest
     permissions:

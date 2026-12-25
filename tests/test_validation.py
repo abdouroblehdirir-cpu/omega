@@ -1,0 +1,604 @@
+import json
+import sys
+import unittest
+from unittest.mock import patch
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+
+from omega.fetch import TeamResolver, _parse_openfootball_result_season, _parse_openligadb_season, reconcile_openligadb_history
+from omega.validation import agreeing_sources, exclude_conflicted_provider_sources, independent_source_count, provider_observation_conflicts, reconcile_fixture_sources, reconcile_result_records, result_provenance_summary, reversed_fixture_duplicate_candidates, source_contributed, wilson_interval
+from omega.engine import fixture_payload
+
+
+class SourceContributionTests(unittest.TestCase):
+    def test_successful_nonempty_fixture_feed_counts(self):
+        self.assertTrue(source_contributed({"ok": True, "fixtures": 12}))
+
+    def test_empty_successful_feed_does_not_count(self):
+        self.assertFalse(source_contributed({"ok": True, "fixtures": 0}))
+
+    def test_resolved_count_takes_precedence(self):
+        self.assertFalse(source_contributed({"ok": True, "fixtures": 30, "resolved": 0}))
+
+    def test_failed_feed_does_not_count(self):
+        self.assertFalse(source_contributed({"ok": False, "fixtures": 10}))
+
+    def test_malformed_count_does_not_raise(self):
+        self.assertFalse(source_contributed({"ok": True, "fixtures": "unknown"}))
+
+    def test_duplicate_provider_endpoints_count_once_in_gate(self):
+        statuses = {
+            "thesportsdb_next": {"ok": True, "resolved": 4},
+            "thesportsdb": {"ok": True, "fixtures": 9},
+            "openfootball": {"ok": True, "resolved": 6},
+            "failed_feed": {"ok": False, "fixtures": 10},
+        }
+        self.assertEqual(independent_source_count(statuses), 2)
+
+
+class FixturePayloadProvenanceTests(unittest.TestCase):
+    def test_fixture_payload_blocks_unresolved_identity_even_when_two_sources_agree(self):
+        fixture = {
+            "comp": "E0", "home_key": "unknown", "away_key": "away",
+            "date_eat": "2026-12-25", "kickoff_utc": "2026-12-25T15:00:00Z",
+            "kickoff_eat": "2026-12-25 18:00", "time_tbc": False,
+            "home": None, "away": None, "raw_home": "Unknown FC", "raw_away": "Away FC",
+            "sources": ["football-data", "openfootball"], "verified": True,
+            "identity_status": "unresolved",
+            "identity_issues": [{"side": "home", "reason": "no_exact_identity_match"}],
+        }
+        payload = fixture_payload(fixture, None, {}, None, {}, 0)
+        self.assertTrue(payload["source_agreement"])
+        self.assertFalse(payload["verified"])
+        self.assertEqual(payload["identity_status"], "unresolved")
+        self.assertFalse(payload["selection_eligible"])
+        self.assertEqual(payload["identity_issues"][0]["side"], "home")
+
+    def test_fixture_payload_preserves_conflicts_and_blocks_shortlist_eligibility(self):
+        fixture = {
+            "comp": "E0", "home_key": "home", "away_key": "away",
+            "date_eat": "2026-12-25", "kickoff_utc": "2026-12-25T15:00:00Z",
+            "kickoff_eat": "2026-12-25 18:00", "time_tbc": False,
+            "home": "Home FC", "away": "Away FC", "raw_home": "Home FC", "raw_away": "Away FC",
+            "sources": ["football-data"], "verified": False,
+            "source_evidence": [{"source": "football-data", "observed": "2026-12-25T15:00:00Z"}],
+            "source_conflicts": [{"source": "openfootball", "reason": "kickoff_mismatch"}],
+        }
+        payload = fixture_payload(fixture, None, {}, None, {}, 0)
+        self.assertFalse(payload["verified"])
+        self.assertFalse(payload["selection_eligible"])
+        self.assertEqual(payload["source_conflicts"][0]["reason"], "kickoff_mismatch")
+        self.assertEqual(payload["source_evidence"][0]["source"], "football-data")
+
+
+class FixtureSourceReconciliationTests(unittest.TestCase):
+    def test_conflicting_kickoff_is_retained_as_explicit_conflict(self):
+        result = reconcile_fixture_sources({
+            "football-data": "2026-12-25T15:00:00Z",
+            "openfootball": "2026-12-25T22:30:00Z",
+        })
+        self.assertEqual(result["agreeing"], ["football-data"])
+        self.assertEqual(result["conflicts"][0]["reason"], "kickoff_mismatch")
+        self.assertEqual(result["conflicts"][0]["observed"], "2026-12-25T22:30:00Z")
+
+    def test_conflicting_date_is_retained_as_explicit_conflict(self):
+        result = reconcile_fixture_sources({
+            "football-data": "2026-12-25T15:00:00Z",
+            "openfootball": "2026-12-27T15:00:00Z",
+        })
+        self.assertEqual(result["agreeing"], ["football-data"])
+        self.assertEqual(result["conflicts"][0]["reason"], "date_mismatch")
+
+    def test_date_only_source_can_corroborate_without_claiming_time(self):
+        result = reconcile_fixture_sources({
+            "football-data": "2026-12-25T15:00:00Z",
+            "openfootball": "2026-12-25",
+        })
+        self.assertEqual(result, {"agreeing": ["football-data", "openfootball"], "conflicts": []})
+
+    def test_duplicate_provider_endpoint_is_not_independent_evidence(self):
+        result = reconcile_fixture_sources({
+            "thesportsdb_next": "2026-12-25T15:00:00Z",
+            "thesportsdb": "2026-12-25T22:00:00Z",
+        })
+        self.assertEqual(result, {"agreeing": ["thesportsdb_next"], "conflicts": []})
+    def test_malformed_primary_date_is_reported_and_not_verified(self):
+        result = reconcile_fixture_sources({
+            "football-data": "not-a-date",
+            "openfootball": "2026-12-25T15:00:00Z",
+        })
+        self.assertEqual(result["agreeing"], ["openfootball"])
+        self.assertEqual(result["conflicts"][0]["reason"], "invalid_date")
+
+    def test_malformed_timestamp_is_not_downgraded_to_date_only(self):
+        result = reconcile_fixture_sources({
+            "football-data": "2026-12-25Tnot-a-timeZ",
+            "openfootball": "2026-12-25T15:00:00Z",
+        })
+        self.assertEqual(result["agreeing"], ["openfootball"])
+        self.assertEqual(result["conflicts"][0]["reason"], "invalid_kickoff")
+
+    def test_provider_aliases_are_normalized_before_counting(self):
+        statuses = {
+            "TheSportsDB_next": {"ok": True, "resolved": 2},
+            "the-sports-db": {"ok": True, "resolved": 3},
+            "OpenFootball": {"ok": True, "resolved": 1},
+        }
+        self.assertEqual(independent_source_count(statuses), 2)
+
+
+
+
+class ProviderObservationConflictTests(unittest.TestCase):
+    def test_identical_duplicate_observations_are_not_conflicts(self):
+        rows = [
+            {"source": "football-data", "observed": "2026-12-25T15:00:00Z"},
+            {"source": "football-data", "observed": "2026-12-25T15:00:00Z"},
+        ]
+        self.assertEqual(provider_observation_conflicts(rows), [])
+
+    def test_date_only_and_timed_observation_can_coexist(self):
+        rows = [
+            {"source": "openfootball", "observed": "2026-12-25"},
+            {"source": "openfootball", "observed": "2026-12-25T15:00:00Z"},
+        ]
+        self.assertEqual(provider_observation_conflicts(rows), [])
+
+    def test_same_provider_conflicting_kickoffs_are_flagged(self):
+        rows = [
+            {"source": "football-data", "observed": "2026-12-25T15:00:00Z"},
+            {"source": "football-data", "observed": "2026-12-25T22:30:00Z"},
+        ]
+        conflicts = provider_observation_conflicts(rows)
+        self.assertEqual(len(conflicts), 2)
+        self.assertEqual({item["reason"] for item in conflicts},
+                         {"provider_internal_kickoff_conflict"})
+
+    def test_provider_endpoints_are_grouped_as_one_provider(self):
+        rows = [
+            {"source": "thesportsdb_next", "observed": "2026-12-25T15:00:00Z"},
+            {"source": "thesportsdb", "observed": "2026-12-27T15:00:00Z"},
+        ]
+        conflicts = provider_observation_conflicts(rows)
+        self.assertEqual(len(conflicts), 2)
+        self.assertEqual({item["provider"] for item in conflicts}, {"thesportsdb"})
+        self.assertEqual({item["reason"] for item in conflicts},
+                         {"provider_internal_date_conflict"})
+
+
+
+    def test_conflicted_provider_vote_is_removed_using_provider_aliases(self):
+        sources = {
+            "football-data": "2026-12-25T15:00:00Z",
+            "thesportsdb": "2026-12-25T15:00:00Z",
+            "openfootball": "2026-12-25",
+        }
+        conflicts = [
+            {"provider": "thesportsdb", "source": "thesportsdb_next",
+             "reason": "provider_internal_kickoff_conflict"}
+        ]
+        self.assertEqual(
+            exclude_conflicted_provider_sources(sources, conflicts),
+            {"football-data": "2026-12-25T15:00:00Z",
+             "openfootball": "2026-12-25"}
+        )
+
+
+
+class ReversedFixtureDuplicateTests(unittest.TestCase):
+    def fixture(self, **overrides):
+        row = {
+            "comp": "E0", "date_eat": "2026-12-26",
+            "home": "Arsenal", "away": "Chelsea",
+            "kickoff_utc": "2026-12-26T15:00:00Z",
+        }
+        row.update(overrides)
+        return row
+
+    def test_reversed_orientation_on_same_date_is_flagged_for_review(self):
+        rows = [
+            self.fixture(),
+            self.fixture(home="Chelsea", away="Arsenal",
+                         kickoff_utc="2026-12-26T15:30:00Z"),
+        ]
+        self.assertEqual(
+            reversed_fixture_duplicate_candidates(rows),
+            [{
+                "left_index": 0, "right_index": 1, "competition": "E0",
+                "date": "2026-12-26",
+                "reason": "reversed_home_away_duplicate_review",
+            }],
+        )
+
+    def test_different_competitions_are_not_cross_flagged(self):
+        rows = [self.fixture(), self.fixture(comp="FA_CUP", home="Chelsea", away="Arsenal")]
+        self.assertEqual(reversed_fixture_duplicate_candidates(rows), [])
+
+    def test_distinct_kickoff_times_over_six_hours_are_not_flagged(self):
+        rows = [
+            self.fixture(),
+            self.fixture(home="Chelsea", away="Arsenal",
+                         kickoff_utc="2026-12-26T22:30:00Z"),
+        ]
+        self.assertEqual(reversed_fixture_duplicate_candidates(rows), [])
+
+    def test_same_orientation_is_not_a_reversed_duplicate(self):
+        self.assertEqual(
+            reversed_fixture_duplicate_candidates([self.fixture(), self.fixture()]), []
+        )
+
+    def test_missing_team_identity_is_not_guessed(self):
+        rows = [self.fixture(), self.fixture(home=None, away="Arsenal")]
+        self.assertEqual(reversed_fixture_duplicate_candidates(rows), [])
+
+class ResultProvenanceTests(unittest.TestCase):
+    def test_single_provider_results_are_not_claimed_as_verified(self):
+        rows = [
+            {"_result_source": "football-data.co.uk", "_result_verification": "single_source"},
+            {"_result_source": "football-data.co.uk", "_result_verification": "single_source"},
+        ]
+        summary = result_provenance_summary(rows)
+        self.assertEqual(summary["total"], 2)
+        self.assertEqual(summary["independently_verified"], 0)
+        self.assertEqual(summary["single_source"], 2)
+        self.assertEqual(summary["status"], "single_source")
+        self.assertEqual(summary["providers"], ["football-data.co.uk"])
+
+    def test_empty_result_provenance_is_unavailable(self):
+        summary = result_provenance_summary([])
+        self.assertEqual(summary["total"], 0)
+        self.assertEqual(summary["model_eligible"], 0)
+        self.assertEqual(summary["excluded_from_model_use"], 0)
+        self.assertIsNone(summary["coverage_pct"])
+        self.assertEqual(summary["status"], "unavailable")
+
+    def test_unknown_provenance_is_reported_not_assumed_verified(self):
+        summary = result_provenance_summary([{"hg": 2, "ag": 1}])
+        self.assertEqual(summary["unclassified"], 1)
+        self.assertEqual(summary["independently_verified"], 0)
+
+
+
+
+class OpenLigaDBParserTests(unittest.TestCase):
+    class Resolver:
+        def resolve(self, comp, name):
+            return {"FC Bayern München": "Bayern Munich", "RB Leipzig": "RB Leipzig"}.get(name)
+
+    def test_selects_regulation_time_not_penalties(self):
+        payload = [{
+            "matchIsFinished": True,
+            "matchDateTime": "2025-08-22T20:30:00",
+            "team1": {"teamName": "FC Bayern München"},
+            "team2": {"teamName": "RB Leipzig"},
+            "matchResults": [
+                {"resultTypeKind": "After90Minutes", "pointsTeam1": 2, "pointsTeam2": 1},
+                {"resultTypeKind": "AfterPenalties", "pointsTeam1": 5, "pointsTeam2": 4},
+            ],
+        }]
+        rows = _parse_openligadb_season(json.dumps(payload), self.Resolver())
+        self.assertEqual(len(rows), 1)
+        self.assertEqual((rows[0]["hg"], rows[0]["ag"]), (2, 1))
+
+    def test_multiple_full_time_results_are_rejected_as_ambiguous(self):
+        payload = [{
+            "matchIsFinished": True,
+            "matchDateTime": "2025-08-22T20:30:00",
+            "team1": {"teamName": "FC Bayern München"},
+            "team2": {"teamName": "RB Leipzig"},
+            "matchResults": [
+                {"resultTypeKind": "After90Minutes", "pointsTeam1": 2, "pointsTeam2": 1},
+                {"resultTypeKind": "After90Minutes", "pointsTeam1": 3, "pointsTeam2": 1},
+            ],
+        }]
+        self.assertEqual(_parse_openligadb_season(json.dumps(payload), self.Resolver()), [])
+
+    def test_fractional_scores_are_not_truncated(self):
+        payload = [{
+            "matchIsFinished": True,
+            "matchDateTime": "2025-08-22T20:30:00",
+            "team1": {"teamName": "FC Bayern München"},
+            "team2": {"teamName": "RB Leipzig"},
+            "matchResults": [{"resultTypeKind": "After90Minutes", "pointsTeam1": 2.5, "pointsTeam2": 1}],
+        }]
+        self.assertEqual(_parse_openligadb_season(json.dumps(payload), self.Resolver()), [])
+
+    def test_malformed_team_objects_are_ignored(self):
+        payload = [{
+            "matchIsFinished": True,
+            "matchDateTime": "2025-08-22T20:30:00",
+            "team1": "Bayern",
+            "team2": {"teamName": "RB Leipzig"},
+            "matchResults": [{"resultTypeKind": "After90Minutes", "pointsTeam1": 2, "pointsTeam2": 1}],
+        }]
+        self.assertEqual(_parse_openligadb_season(json.dumps(payload), self.Resolver()), [])
+
+    def test_negative_or_boolean_scores_are_rejected(self):
+        base = {
+            "matchIsFinished": True,
+            "matchDateTime": "2025-08-22T20:30:00",
+            "team1": {"teamName": "FC Bayern München"},
+            "team2": {"teamName": "RB Leipzig"},
+        }
+        for home_score, away_score in [(-1, 0), (True, 1)]:
+            payload = [dict(base, matchResults=[{
+                "resultTypeKind": "After90Minutes",
+                "pointsTeam1": home_score, "pointsTeam2": away_score,
+            }])]
+            self.assertEqual(_parse_openligadb_season(json.dumps(payload), self.Resolver()), [])
+
+    def test_impossible_calendar_date_is_rejected(self):
+        payload = [{
+            "matchIsFinished": True,
+            "matchDateTime": "2025-19-42T20:30:00",
+            "team1": {"teamName": "FC Bayern München"},
+            "team2": {"teamName": "RB Leipzig"},
+            "matchResults": [{"resultTypeKind": "After90Minutes", "pointsTeam1": 2, "pointsTeam2": 1}],
+        }]
+        self.assertEqual(_parse_openligadb_season(json.dumps(payload), self.Resolver()), [])
+
+    def test_malformed_match_results_are_ignored(self):
+        payload = [{
+            "matchIsFinished": True,
+            "matchDateTime": "2025-08-22T20:30:00",
+            "team1": {"teamName": "FC Bayern München"},
+            "team2": {"teamName": "RB Leipzig"},
+            "matchResults": {"resultTypeKind": "After90Minutes", "pointsTeam1": 2, "pointsTeam2": 1},
+        }]
+        self.assertEqual(_parse_openligadb_season(json.dumps(payload), self.Resolver()), [])
+
+    def test_ignores_unfinished_or_ambiguous_score_rows(self):
+        payload = [{
+            "matchIsFinished": True,
+            "matchDateTime": "2025-08-22T20:30:00",
+            "team1": {"teamName": "FC Bayern München"},
+            "team2": {"teamName": "RB Leipzig"},
+            "matchResults": [{"resultTypeKind": "AfterPenalties", "pointsTeam1": 5, "pointsTeam2": 4}],
+        }, {
+            "matchIsFinished": False,
+            "matchDateTime": "2025-08-23T15:30:00",
+            "team1": {"teamName": "FC Bayern München"},
+            "team2": {"teamName": "RB Leipzig"},
+            "matchResults": [],
+        }]
+        self.assertEqual(_parse_openligadb_season(json.dumps(payload), self.Resolver()), [])
+
+class StrictTeamResolutionTests(unittest.TestCase):
+    def test_resolution_details_distinguish_resolved_ambiguous_and_unresolved(self):
+        resolver = TeamResolver([
+            {"comp": "D1", "home": "FC Köln", "away": "Koln"},
+            {"comp": "E0", "home": "Arsenal", "away": "Chelsea"},
+        ])
+        self.assertEqual(resolver.resolve_detail("E0", "Arsenal"), {
+            "status": "resolved", "team": "Arsenal", "reason": "exact",
+        })
+        self.assertEqual(resolver.resolve_detail("D1", "Köln")["status"], "ambiguous")
+        self.assertEqual(resolver.resolve_detail("E0", "Unknown FC")["status"], "unresolved")
+        self.assertEqual(resolver.resolve_detail("X0", "Arsenal")["reason"], "competition_unmapped")
+
+    def test_exact_normalized_and_explicit_aliases_resolve(self):
+        resolver = TeamResolver([
+            {"comp": "D1", "home": "Bayern Munich", "away": "Leverkusen"},
+        ])
+        self.assertEqual(resolver.resolve("D1", "Bayern München"), "Bayern Munich")
+        self.assertEqual(resolver.resolve("D1", "Bayer 04 Leverkusen"), "Leverkusen")
+
+    def test_normalization_collision_is_ambiguous(self):
+        resolver = TeamResolver([
+            {"comp": "D1", "home": "FC Köln", "away": "Koln"},
+        ])
+        self.assertIsNone(resolver.resolve("D1", "Köln"))
+
+    def test_fuzzy_or_prefix_near_match_is_not_accepted(self):
+        resolver = TeamResolver([
+            {"comp": "D1", "home": "Bayern Munich", "away": "Bayer Leverkusen"},
+        ])
+        self.assertIsNone(resolver.resolve("D1", "Bayern Munich II"))
+        self.assertIsNone(resolver.resolve("D1", "Bayer Leverkusenn"))
+
+
+class OpenLigaDBIngestionStatusTests(unittest.TestCase):
+    def test_empty_success_response_is_not_counted_as_fetched(self):
+        with patch("omega.fetch.C.SEASONS", ["2526"]), patch(
+            "omega.fetch.cached_get", return_value="[]"
+        ):
+            _, status = reconcile_openligadb_history([], log=lambda *_: None)
+        self.assertEqual(status["seasons_fetched"], 0)
+        self.assertEqual(status["seasons_with_results"], 0)
+        self.assertEqual(status["season_details"][0]["status"], "error")
+        self.assertIn("non-empty", status["errors"][0])
+
+    def test_malformed_response_is_not_counted_as_fetched(self):
+        with patch("omega.fetch.C.SEASONS", ["2526"]), patch(
+            "omega.fetch.cached_get", return_value='{"events":[]}'
+        ):
+            _, status = reconcile_openligadb_history([], log=lambda *_: None)
+        self.assertEqual(status["seasons_fetched"], 0)
+        self.assertEqual(status["season_details"][0]["status"], "error")
+
+
+class HistoricalReconciliationTests(unittest.TestCase):
+    def setUp(self):
+        self.primary = [{
+            "comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
+            "away": "RB Leipzig", "hg": 6, "ag": 0,
+            "_result_source": "football-data.co.uk",
+            "_result_verification": "single_source",
+        }]
+
+    def test_matching_independent_score_is_verified(self):
+        secondary = [{
+            "comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
+            "away": "RB Leipzig", "hg": 6, "ag": 0,
+        }]
+        row = reconcile_result_records(self.primary, secondary)[0]
+        self.assertEqual(row["_result_verification"], "independently_verified")
+        self.assertEqual(row["_result_sources"], ["OpenLigaDB", "football-data.co.uk"])
+
+    def test_conflicting_score_is_flagged_not_overwritten(self):
+        secondary = [{
+            "comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
+            "away": "RB Leipzig", "hg": 5, "ag": 0,
+        }]
+        row = reconcile_result_records(self.primary, secondary)[0]
+        self.assertEqual(row["_result_verification"], "conflict")
+        self.assertEqual((row["hg"], row["ag"]), (6, 0))
+
+    def test_date_or_team_mismatch_stays_single_source(self):
+        secondary = [{
+            "comp": "D1", "date": "2025-08-23", "home": "Bayern Munich",
+            "away": "RB Leipzig", "hg": 6, "ag": 0,
+        }]
+        row = reconcile_result_records(self.primary, secondary)[0]
+        self.assertEqual(row["_result_verification"], "single_source")
+
+    def test_duplicate_secondary_records_are_not_used(self):
+        duplicate = {
+            "comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
+            "away": "RB Leipzig", "hg": 6, "ag": 0,
+        }
+        row = reconcile_result_records(self.primary, [duplicate, dict(duplicate)])[0]
+        self.assertEqual(row["_result_verification"], "unresolved_duplicate_secondary")
+
+    def test_second_provider_preserves_first_provider_verification(self):
+        first = {
+            "comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
+            "away": "RB Leipzig", "hg": 6, "ag": 0,
+            "_result_source": "football-data.co.uk", "_result_sources": ["OpenLigaDB", "football-data.co.uk"],
+            "_result_verification": "independently_verified",
+        }
+        no_match = reconcile_result_records([first], [])[0]
+        self.assertEqual(no_match["_result_verification"], "independently_verified")
+        self.assertEqual(no_match["_result_sources"], ["OpenLigaDB", "football-data.co.uk"])
+
+    def test_second_provider_is_added_without_erasing_first(self):
+        first = {
+            "comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
+            "away": "RB Leipzig", "hg": 6, "ag": 0,
+            "_result_source": "football-data.co.uk+OpenLigaDB",
+            "_result_sources": ["OpenLigaDB", "football-data.co.uk"],
+            "_result_verification": "independently_verified",
+        }
+        second = {
+            "comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
+            "away": "RB Leipzig", "hg": 6, "ag": 0, "_result_source": "OpenFootball",
+        }
+        row = reconcile_result_records([first], [second])[0]
+        self.assertEqual(row["_result_verification"], "independently_verified")
+        self.assertEqual(row["_result_sources"], ["OpenFootball", "OpenLigaDB", "football-data.co.uk"])
+
+class OpenFootballResultParserTests(unittest.TestCase):
+    def setUp(self):
+        self.history = [{
+            "comp": "P1", "date": "2026-12-20", "home": "Sporting Braga",
+            "away": "Academico de Viseu", "hg": 1, "ag": 0,
+        }]
+        self.resolver = TeamResolver(self.history)
+
+    def test_only_explicit_full_time_score_is_parsed(self):
+        payload = json.dumps({"matches": [
+            {"date": "2026-12-20", "team1": "Sporting Braga", "team2": "Academico de Viseu",
+             "score": {"ht": [0, 0], "ft": [2, 1]}},
+            {"date": "2026-12-21", "team1": "Sporting Braga", "team2": "Academico de Viseu",
+             "score": [0, 0]},
+            {"date": "2026-12-22", "team1": "Sporting Braga", "team2": "Academico de Viseu"},
+        ]})
+        rows = _parse_openfootball_result_season(payload, self.resolver, "P1")
+        self.assertEqual(len(rows), 1)
+        self.assertEqual((rows[0]["hg"], rows[0]["ag"]), (2, 1))
+        self.assertEqual(rows[0]["_result_source"], "OpenFootball")
+
+    def test_postponed_and_invalid_scores_are_rejected(self):
+        payload = json.dumps({"matches": [
+            {"date": "2026-12-20", "team1": "Sporting Braga", "team2": "Academico de Viseu",
+             "status": "postponed", "score": {"ft": [1, 0]}},
+            {"date": "2026-12-20", "team1": "Sporting Braga", "team2": "Academico de Viseu",
+             "score": {"ft": [-1, 0]}},
+            {"date": "2026-12-20", "team1": "Unknown FC", "team2": "Academico de Viseu",
+             "score": {"ft": [1, 0]}},
+        ]})
+        self.assertEqual(_parse_openfootball_result_season(payload, self.resolver, "P1"), [])
+
+
+class WilsonIntervalTests(unittest.TestCase):
+    def test_known_fifty_percent_interval(self):
+        interval = wilson_interval(50, 100)
+        self.assertAlmostEqual(interval[0], 0.4038, places=3)
+        self.assertAlmostEqual(interval[1], 0.5962, places=3)
+
+    def test_all_successes_and_no_successes_stay_bounded(self):
+        self.assertEqual(wilson_interval(10, 10)[1], 1.0)
+        self.assertEqual(wilson_interval(0, 10)[0], 0.0)
+
+    def test_empty_or_invalid_counts_return_none(self):
+        self.assertIsNone(wilson_interval(0, 0))
+        self.assertIsNone(wilson_interval(11, 10))
+        self.assertIsNone(wilson_interval(-1, 10))
+
+
+class FixtureAgreementTests(unittest.TestCase):
+    def test_matching_kickoff_times_agree(self):
+        sources = {
+            "primary": "2026-12-24T15:00:00Z",
+            "secondary": "2026-12-24T16:30:00Z",
+        }
+        self.assertEqual(agreeing_sources(sources), ["primary", "secondary"])
+
+    def test_kickoff_difference_over_six_hours_is_rejected(self):
+        sources = {
+            "primary": "2026-12-24T08:00:00Z",
+            "secondary": "2026-12-24T16:30:00Z",
+        }
+        self.assertEqual(agreeing_sources(sources), ["primary"])
+
+    def test_date_difference_over_one_day_is_rejected(self):
+        sources = {
+            "primary": "2026-12-24T15:00:00Z",
+            "secondary": "2026-12-26T15:00:00Z",
+        }
+        self.assertEqual(agreeing_sources(sources), ["primary"])
+
+    def test_date_only_source_can_confirm_date(self):
+        sources = {
+            "primary": "2026-12-24T15:00:00Z",
+            "date_only": "2026-12-24",
+        }
+        self.assertEqual(agreeing_sources(sources), ["primary", "date_only"])
+
+    def test_secondary_kickoff_times_are_compared_pairwise(self):
+        sources = {
+            "date_only_primary": "2026-12-24",
+            "source_a": "2026-12-24T08:00:00Z",
+            "source_b": "2026-12-24T19:00:00Z",
+        }
+        self.assertEqual(
+            agreeing_sources(sources),
+            ["date_only_primary", "source_a"],
+        )
+
+    def test_two_endpoints_from_one_provider_count_once(self):
+        sources = {
+            "football-data": "2026-12-24T15:00:00Z",
+            "thesportsdb_next": "2026-12-24T15:30:00Z",
+            "thesportsdb": "2026-12-24T15:30:00Z",
+        }
+        self.assertEqual(
+            agreeing_sources(sources),
+            ["football-data", "thesportsdb_next"],
+        )
+
+    def test_same_provider_does_not_create_two_source_verification(self):
+        sources = {
+            "thesportsdb_next": "2026-12-24T15:00:00Z",
+            "thesportsdb": "2026-12-24T15:00:00Z",
+        }
+        self.assertEqual(agreeing_sources(sources), ["thesportsdb_next"])
+
+    def test_empty_or_invalid_sources_are_rejected(self):
+        self.assertEqual(agreeing_sources({}), [])
+        self.assertEqual(agreeing_sources({"bad": "not-a-date"}), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -6,6 +6,7 @@
   const state = {
     data: { meta: null, predictions: null, performance: null, news: null, ledger: null, health: null },
     offline: false,
+    partial: false,
     lastLoad: 0,
     lastAttempt: 0,
     loading: false,
@@ -84,9 +85,14 @@
   }
   function freshness() {
     const m = state.data.meta;
-    if (state.offline && !m) return { cls: "bad", key: "data_offline" };
-    if (!m) return { cls: "warn", key: "data_aging" };
-    const ageMin = (Date.now() - new Date(m.generated_at).getTime()) / 60000;
+    if (state.offline) return state.partial
+      ? { cls: "warn", key: "data_partial" }
+      : { cls: "bad", key: "data_offline" };
+    if (!m || !m.generated_at) return { cls: "warn", key: "data_aging" };
+    const generated = Date.parse(m.generated_at);
+    if (!Number.isFinite(generated)) return { cls: "warn", key: "data_aging" };
+    const ageMin = (Date.now() - generated) / 60000;
+    if (ageMin < -5) return { cls: "warn", key: "data_aging" };
     if (ageMin < 45) return { cls: "ok", key: "data_fresh" };
     if (ageMin < 100) return { cls: "warn", key: "data_aging" };
     return { cls: "bad", key: "data_stale" };
@@ -286,7 +292,9 @@
     b.className = "badge " + f.cls;
     const txt = $("#fresh-text"); if (txt) txt.textContent = t(f.key);
     const m = state.data.meta;
-    b.title = state.offline ? t("offline_note") : (m ? t("updated", { t: m.generated_at_eat }) : "");
+    b.title = state.offline
+      ? t(state.partial ? "partial_note" : "offline_note")
+      : (m ? t("updated", { t: m.generated_at_eat }) : "");
   }
   function updateCountdown() {
     const el = $("#countdown");
@@ -315,7 +323,7 @@
     f.innerHTML = '' +
       '<div class="ticker" aria-hidden="true"><div class="ticker-track" id="ticker-track">' + tickerText() + "</div></div>" +
       '<div class="footer-in">' +
-      '<div class="footer-col"><span class="footer-brand">Ω OMEGA</span><p>' + esc(t("footer_note")) + "</p><p class=\"small dim\">" + esc(t("footer_built")) + "</p></div>" +
+      '<div class="footer-col"><span class="footer-brand">Ω OMEGA</span><p>' + esc(t("footer_note")) + "</p><p class=\"small dim\">" + esc(t("footer_built")) + "</p><p class=\"small dim\">Bundesliga data: <a href=\"https://www.openligadb.de/\" rel=\"noopener\">OpenLigaDB</a> · <a href=\"https://openleaguedb.net/en/license\" rel=\"noopener\">ODbL 1.0</a></p></div>" +
       '<div class="footer-col"><h4>' + esc(t("sec_ledger")) + '</h4><ul><li><a href="data/predictions.json">' + esc(t("raw_predictions")) + '</a></li><li><a href="data/performance.json">' + esc(t("raw_performance")) + '</a></li><li><a href="data/ledger.json">' + esc(t("raw_ledger")) + '</a></li><li><a href="data/meta.json">' + esc(t("raw_meta")) + "</a></li></ul></div>" +
       '<div class="footer-col"><h4>OMEGA</h4><ul><li><a href="index.html">' + esc(t("nav_home")) + '</a></li><li><a href="prediction-center.html">' + esc(t("nav_pred")) + '</a></li><li><a href="performance.html">' + esc(t("nav_perf")) + '</a></li><li><a href="' + "https://github.com/" + ((m && m.repo) || "abdouroblehdirir-cpu/omega") + '" rel="noopener">GitHub ↗</a></li></ul></div>' +
       "</div>" +
@@ -371,6 +379,16 @@
 
   // ------------------------------------------------------------- data
   const KEYS = ["meta", "predictions", "performance", "news", "ledger", "health"];
+  function coherentSnapshot(data) {
+    if (!data || !data.meta || !data.meta.generated_at) return false;
+    const stamp = Date.parse(data.meta.generated_at);
+    if (!Number.isFinite(stamp)) return false;
+    for (const key of ["predictions", "performance", "news", "ledger"]) {
+      if (!data[key] || data[key].generated_at !== data.meta.generated_at) return false;
+    }
+    return !!data.health && data.health.status === "ok" &&
+      data.health.last_run_utc === data.meta.generated_at;
+  }
   function cacheSave() { try { localStorage.setItem("omega_cache_v1", JSON.stringify({ at: Date.now(), data: state.data })); } catch (e) { /* ignore */ } }
   function cacheLoad() { try { const raw = localStorage.getItem("omega_cache_v1"); if (raw) return JSON.parse(raw).data; } catch (e) { /* ignore */ } return null; }
   async function loadData(manual) {
@@ -378,21 +396,33 @@
     state.loading = true;
     state.lastAttempt = Date.now();
     const rb = $("#refresh-btn"); if (rb) rb.classList.add("spin");
-    try {
-      const q = "?t=" + Date.now();
-      const res = await Promise.all(KEYS.map((k) => fetch("data/" + k + ".json" + q, { cache: "no-store" }).then((r) => { if (!r.ok) throw new Error(k + " " + r.status); return r.json(); })));
-      const next = {};
-      KEYS.forEach((k, i) => { next[k] = res[i]; });
-      state.data = next;
-      state.offline = false;
+    const candidate = {};
+    const failures = [];
+    let successes = 0;
+    const q = "?t=" + Date.now();
+    await Promise.all(KEYS.map(async (k) => {
+      try {
+        const r = await fetch("data/" + k + ".json" + q, { cache: "no-store" });
+        if (!r.ok) throw new Error(k + " " + r.status);
+        candidate[k] = await r.json();
+        successes += 1;
+      } catch (err) {
+        failures.push(k + ": " + (err && err.message ? err.message : "request failed"));
+      }
+    }));
+    if (failures.length === 0 && coherentSnapshot(candidate)) {
+      state.data = candidate;
       cacheSave();
-    } catch (err) {
-      state.offline = true;
-      if (!state.data.meta) {
-        const c = cacheLoad();
-        if (c && c.meta) { state.data = c; state.offline = true; }
+    } else {
+      if (failures.length === 0) failures.push("snapshot: generation timestamps or health status do not match");
+      if (!coherentSnapshot(state.data)) {
+        const cached = cacheLoad();
+        if (coherentSnapshot(cached)) state.data = cached;
       }
     }
+    state.offline = failures.length > 0;
+    state.partial = failures.length > 0 && (successes > 0 || coherentSnapshot(state.data));
+    state.dataErrors = failures;
     KEYS.forEach((k) => { state[k] = state.data[k]; });
     state.loading = false;
     if (rb) rb.classList.remove("spin");
@@ -400,7 +430,13 @@
     state.lastLoad = Date.now();
     state.refreshMinutes = (state.data.meta && state.data.meta.refresh_minutes) || 30;
     state.nextRefresh = Date.now() + state.refreshMinutes * 60000;
-    if (manual) toast(state.offline ? t("offline_note") : t("data_fresh") + " · " + (state.data.meta ? state.data.meta.generated_at_eat : ""));
+    if (manual) {
+      const stamp = state.data.meta ? " · " + state.data.meta.generated_at_eat : "";
+      if (failures.length) {
+        const details = failures.slice(0, 3).join(", ");
+        toast(t(successes ? "refresh_partial" : "refresh_failed", { details: details }));
+      } else toast(t("data_fresh") + stamp);
+    }
     updateFreshness();
     updateCountdown();
     rerender();

@@ -14,17 +14,20 @@ from __future__ import annotations
 import csv
 import io
 import json
+import math
+import os
 import re
+import tempfile
 import threading
 import time
 import unicodedata
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
-from difflib import SequenceMatcher
 from zoneinfo import ZoneInfo
 
 from . import config as C
+from .validation import reconcile_result_records
 
 EAT = ZoneInfo(C.EAT)
 UK = ZoneInfo(C.UK_TZ)
@@ -53,14 +56,38 @@ def http_get(url: str, timeout: int = 30, retries: int = 2) -> str:
 
 
 def cached_get(url: str, cache_name: str, max_age_h: float = 12.0, fresh: bool = False) -> str:
+    """Read only a readable, non-future cache entry; refresh atomically otherwise."""
     path = C.CACHE_DIR / cache_name
-    if path.exists() and not fresh:
-        age_h = (time.time() - path.stat().st_mtime) / 3600.0
-        if age_h <= max_age_h:
-            return path.read_text(encoding="utf-8")
+    if not fresh:
+        try:
+            age_h = (time.time() - path.stat().st_mtime) / 3600.0
+            if 0 <= age_h <= max_age_h:
+                return path.read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            # Missing, unreadable, or concurrently replaced cache: fetch a new copy.
+            pass
+
+    # A failed request raises; stale cache is deliberately never used as a fallback.
     txt = http_get(url)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(txt, encoding="utf-8")
+    temp_path = None
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=path.parent,
+            prefix=f".{path.name}.", suffix=".tmp", delete=False,
+        ) as cache_file:
+            temp_path = cache_file.name
+            cache_file.write(txt)
+            cache_file.flush()
+            os.fsync(cache_file.fileno())
+        os.replace(temp_path, path)
+    except OSError:
+        # Cache persistence is best-effort; the successfully fetched payload remains usable.
+        if temp_path:
+            try:
+                os.unlink(temp_path)
+            except OSError:
+                pass
     return txt
 
 
@@ -75,11 +102,20 @@ def _num(row: dict, keys, minimum: float = 1.0):
             continue
         try:
             x = float(v)
-        except ValueError:
+        except (TypeError, ValueError):
             continue
-        if x >= minimum:
+        if math.isfinite(x) and x >= minimum:
             return round(x, 4)
     return None
+
+
+def _odds_triplet(row: dict, families: tuple[tuple[str, str, str], ...]) -> list[float | None]:
+    """Select one complete 1X2 odds family; never mix columns or bookmakers."""
+    for family in families:
+        values = [_num(row, (column,)) for column in family]
+        if all(value is not None for value in values):
+            return values
+    return [None, None, None]
 
 
 def _ddmmyyyy(s: str) -> str | None:
@@ -111,6 +147,18 @@ def to_utc(date_str: str, time_str: str | None, tz_name: str) -> str | None:
 
 
 # --------------------------------------------------------------- history -----
+def _validate_fd_csv_schema(text: str, required: tuple[str, ...], source: str) -> None:
+    """Reject HTTP-success payloads that are not the expected football-data CSV schema."""
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError(f"{source}: empty CSV response")
+    reader = csv.DictReader(io.StringIO(text.lstrip(chr(0xFEFF))))
+    headers = [str(name).strip() for name in (reader.fieldnames or []) if name is not None]
+    if not headers:
+        raise ValueError(f"{source}: missing CSV header")
+    missing = [name for name in required if name not in headers]
+    if missing:
+        raise ValueError(f"{source}: invalid CSV schema; missing columns: {', '.join(missing)}")
+
 def _parse_fd_season(text: str, code: str) -> list[dict]:
     name_en, name_fr, c_en, c_fr = C.MAIN_LEAGUES[code]
     out = []
@@ -130,19 +178,20 @@ def _parse_fd_season(text: str, code: str) -> list[dict]:
         ast = row.get("AST", "")
         out.append({
             "comp": code, "date": d, "home": home, "away": away, "hg": hg_i, "ag": ag_i,
+            "_result_source": "football-data.co.uk", "_result_verification": "single_source",
             "hs": int(float(hs)) if hs not in ("", None) else None,
             "as": int(float(as_)) if as_ not in ("", None) else None,
             "hst": int(float(hst)) if hst not in ("", None) else None,
             "ast": int(float(ast)) if ast not in ("", None) else None,
-            "odd_h": _num(row, ["AvgH", "BbAvH", "AvgCH"]),
-            "odd_d": _num(row, ["AvgD", "BbAvD", "AvgCD"]),
-            "odd_a": _num(row, ["AvgA", "BbAvA", "AvgCA"]),
-            "max_h": _num(row, ["MaxH", "BbMxH", "MaxCH"]),
-            "max_d": _num(row, ["MaxD", "BbMxD", "MaxCD"]),
-            "max_a": _num(row, ["MaxA", "BbMxA", "MaxCA"]),
-            "b365_h": _num(row, ["B365H", "B365CH"]),
-            "b365_d": _num(row, ["B365D", "B365CD"]),
-            "b365_a": _num(row, ["B365A", "B365CA"]),
+            "odd_h": _odds_triplet(row, (("AvgH", "AvgD", "AvgA"), ("BbAvH", "BbAvD", "BbAvA"), ("AvgCH", "AvgCD", "AvgCA")))[0],
+            "odd_d": _odds_triplet(row, (("AvgH", "AvgD", "AvgA"), ("BbAvH", "BbAvD", "BbAvA"), ("AvgCH", "AvgCD", "AvgCA")))[1],
+            "odd_a": _odds_triplet(row, (("AvgH", "AvgD", "AvgA"), ("BbAvH", "BbAvD", "BbAvA"), ("AvgCH", "AvgCD", "AvgCA")))[2],
+            "max_h": _odds_triplet(row, (("MaxH", "MaxD", "MaxA"), ("BbMxH", "BbMxD", "BbMxA"), ("MaxCH", "MaxCD", "MaxCA")))[0],
+            "max_d": _odds_triplet(row, (("MaxH", "MaxD", "MaxA"), ("BbMxH", "BbMxD", "BbMxA"), ("MaxCH", "MaxCD", "MaxCA")))[1],
+            "max_a": _odds_triplet(row, (("MaxH", "MaxD", "MaxA"), ("BbMxH", "BbMxD", "BbMxA"), ("MaxCH", "MaxCD", "MaxCA")))[2],
+            "b365_h": _odds_triplet(row, (("B365H", "B365D", "B365A"), ("B365CH", "B365CD", "B365CA")))[0],
+            "b365_d": _odds_triplet(row, (("B365H", "B365D", "B365A"), ("B365CH", "B365CD", "B365CA")))[1],
+            "b365_a": _odds_triplet(row, (("B365H", "B365D", "B365A"), ("B365CH", "B365CD", "B365CA")))[2],
             "odd_over": _num(row, ["Avg>2.5", "BbAv>2.5", "AvgC>2.5", "B365>2.5", "B365C>2.5"]),
             "odd_under": _num(row, ["Avg<2.5", "BbAv<2.5", "AvgC<2.5", "B365<2.5", "B365C<2.5"]),
         })
@@ -166,20 +215,271 @@ def _parse_fd_extra(text: str, code: str) -> list[dict]:
         key = f"X-{code}-{slug(league)}"
         out.append({
             "comp": key, "date": d, "home": home, "away": away, "hg": hg_i, "ag": ag_i,
+            "_result_source": "football-data.co.uk", "_result_verification": "single_source",
             "hs": None, "as": None, "hst": None, "ast": None,
-            "odd_h": _num(row, ["AvgCH", "AvgH", "B365CH", "MaxCH"]),
-            "odd_d": _num(row, ["AvgCD", "AvgD", "B365CD", "MaxCD"]),
-            "odd_a": _num(row, ["AvgCA", "AvgA", "B365CA", "MaxCA"]),
-            "max_h": _num(row, ["MaxCH", "MaxH"]),
-            "max_d": _num(row, ["MaxCD", "MaxD"]),
-            "max_a": _num(row, ["MaxCA", "MaxA"]),
-            "b365_h": _num(row, ["B365CH", "B365H"]),
-            "b365_d": _num(row, ["B365CD", "B365D"]),
-            "b365_a": _num(row, ["B365CA", "B365A"]),
+            "odd_h": _odds_triplet(row, (("AvgCH", "AvgCD", "AvgCA"), ("AvgH", "AvgD", "AvgA"), ("B365CH", "B365CD", "B365CA")))[0],
+            "odd_d": _odds_triplet(row, (("AvgCH", "AvgCD", "AvgCA"), ("AvgH", "AvgD", "AvgA"), ("B365CH", "B365CD", "B365CA")))[1],
+            "odd_a": _odds_triplet(row, (("AvgCH", "AvgCD", "AvgCA"), ("AvgH", "AvgD", "AvgA"), ("B365CH", "B365CD", "B365CA")))[2],
+            "max_h": _odds_triplet(row, (("MaxCH", "MaxCD", "MaxCA"), ("MaxH", "MaxD", "MaxA")))[0],
+            "max_d": _odds_triplet(row, (("MaxCH", "MaxCD", "MaxCA"), ("MaxH", "MaxD", "MaxA")))[1],
+            "max_a": _odds_triplet(row, (("MaxCH", "MaxCD", "MaxCA"), ("MaxH", "MaxD", "MaxA")))[2],
+            "b365_h": _odds_triplet(row, (("B365CH", "B365CD", "B365CA"), ("B365H", "B365D", "B365A")))[0],
+            "b365_d": _odds_triplet(row, (("B365CH", "B365CD", "B365CA"), ("B365H", "B365D", "B365A")))[1],
+            "b365_a": _odds_triplet(row, (("B365CH", "B365CD", "B365CA"), ("B365H", "B365D", "B365A")))[2],
             "odd_over": None, "odd_under": None,
             "_league": league, "_country_en": c_en, "_country_fr": c_fr,
         })
     return out
+
+
+
+def _parse_openligadb_season(payload: str, resolver: "TeamResolver", comp: str = "D1") -> list[dict]:
+    """Parse only completed Bundesliga matches with an explicit regulation-time result."""
+    try:
+        matches = json.loads(payload)
+    except (TypeError, json.JSONDecodeError):
+        return []
+    if not isinstance(matches, list):
+        return []
+
+    out = []
+    for match in matches:
+        if not isinstance(match, dict) or match.get("matchIsFinished") is not True:
+            continue
+        team1_obj, team2_obj = match.get("team1"), match.get("team2")
+        if not isinstance(team1_obj, dict) or not isinstance(team2_obj, dict):
+            continue
+        team1 = team1_obj.get("teamName") or ""
+        team2 = team2_obj.get("teamName") or ""
+        if not isinstance(team1, str) or not isinstance(team2, str) or not team1.strip() or not team2.strip():
+            continue
+        home, away = resolver.resolve(comp, team1), resolver.resolve(comp, team2)
+        if not home or not away:
+            continue
+
+        results = match.get("matchResults")
+        if not isinstance(results, list):
+            continue
+        results = [r for r in results if isinstance(r, dict)]
+        finals = [r for r in results if
+                  (r.get("resultTypeKind") or r.get("kind")) == "After90Minutes"]
+        if not finals:
+            # Legacy OpenLigaDB records: accept an explicit full-time label only.
+            finals = [r for r in results if
+                      (r.get("resultName") or "").strip().casefold() in
+                      {"endergebnis", "end result", "full time", "full-time"}]
+        # Multiple full-time candidates are ambiguous; never select one arbitrarily.
+        if len(finals) != 1:
+            continue
+        try:
+            raw_hg, raw_ag = finals[0]["pointsTeam1"], finals[0]["pointsTeam2"]
+            if (isinstance(raw_hg, bool) or isinstance(raw_ag, bool)
+                    or not isinstance(raw_hg, (int, str))
+                    or not isinstance(raw_ag, (int, str))
+                    or not str(raw_hg).isdigit() or not str(raw_ag).isdigit()):
+                continue
+            hg, ag = int(raw_hg), int(raw_ag)
+        except (KeyError, TypeError, ValueError):
+            continue
+
+        kickoff = match.get("matchDateTime") or ""
+        if not isinstance(kickoff, str):
+            continue
+        if not kickoff or kickoff.startswith("0001-"):
+            kickoff = match.get("matchDateTimeUTC") or ""
+        if not isinstance(kickoff, str):
+            continue
+        match_date = kickoff[:10]
+        try:
+            datetime.strptime(match_date, "%Y-%m-%d")
+        except (TypeError, ValueError):
+            continue
+        out.append({
+            "comp": comp, "date": match_date, "home": home, "away": away,
+            "hg": hg, "ag": ag, "_result_source": "OpenLigaDB",
+            "_result_verification": "secondary_candidate",
+        })
+    return out
+
+
+def _parse_openfootball_result_season(payload: str, resolver: "TeamResolver",
+                                         comp: str) -> list[dict]:
+    """Parse only explicit full-time scores from OpenFootball's public-domain JSON."""
+    try:
+        decoded = json.loads(payload)
+    except (TypeError, json.JSONDecodeError):
+        return []
+    if isinstance(decoded, list):
+        decoded = decoded[0] if decoded else {}
+    if not isinstance(decoded, dict) or not isinstance(decoded.get("matches"), list):
+        return []
+
+    out = []
+    for match in decoded["matches"]:
+        if not isinstance(match, dict):
+            continue
+        if str(match.get("status", "")).strip().casefold() in {
+            "postponed", "cancelled", "canceled", "abandoned", "suspended"
+        }:
+            continue
+        score = match.get("score")
+        if not isinstance(score, dict):
+            continue
+        ft = score.get("ft")
+        if not isinstance(ft, list) or len(ft) != 2:
+            continue
+        if any(isinstance(value, bool) or not isinstance(value, int) or value < 0
+               for value in ft):
+            continue
+        raw_home = str(match.get("team1") or "").strip()
+        raw_away = str(match.get("team2") or "").strip()
+        if not raw_home or not raw_away:
+            continue
+        home = resolver.resolve(comp, raw_home)
+        away = resolver.resolve(comp, raw_away)
+        if not home or not away or home == away:
+            continue
+        match_date = str(match.get("date") or "").strip()
+        try:
+            datetime.strptime(match_date, "%Y-%m-%d")
+        except ValueError:
+            continue
+        out.append({
+            "comp": comp, "date": match_date, "home": home, "away": away,
+            "hg": ft[0], "ag": ft[1], "_result_source": "OpenFootball",
+            "_result_verification": "secondary_candidate",
+        })
+    return out
+
+
+def reconcile_openfootball_history(primary_matches: list[dict], force_fresh: bool = False,
+                                   log=print) -> tuple[list[dict], dict]:
+    """Cross-check supported current-season results against OpenFootball's public-domain data."""
+    resolver = TeamResolver(primary_matches)
+    secondary, errors, fetched, season_details = [], [], 0, []
+    season = C.OPENFOOTBALL_SEASON
+
+    for filename, (comp, _tz) in C.OPENFOOTBALL.items():
+        url = (f"https://raw.githubusercontent.com/openfootball/football.json/master/"
+               f"{season}/{filename}.json")
+        try:
+            payload = cached_get(url, f"openfootball_results_{season}_{filename}.json",
+                                 max_age_h=12, fresh=force_fresh)
+            decoded = json.loads(payload)
+            if not isinstance(decoded, dict) or not isinstance(decoded.get("matches"), list):
+                raise ValueError("response is not a valid season match document")
+            rows = _parse_openfootball_result_season(payload, resolver, comp)
+            secondary.extend(rows)
+            fetched += 1
+            season_details.append({
+                "competition": comp, "file": filename, "status": "ok",
+                "records_received": len(decoded["matches"]), "parsed_results": len(rows),
+            })
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f"{filename}: {exc}")
+            season_details.append({
+                "competition": comp, "file": filename, "status": "error",
+                "records_received": 0, "parsed_results": 0, "error": str(exc)[:200],
+            })
+
+    reconciled = reconcile_result_records(primary_matches, secondary)
+    verified = sum(1 for row in reconciled
+                   if row.get("_result_verification") == "independently_verified")
+    conflicts = sum(1 for row in reconciled if row.get("_result_verification") == "conflict")
+    latest_result_date = max((row["date"] for row in secondary), default=None)
+    freshness_days = None
+    if latest_result_date:
+        freshness_days = (datetime.now(timezone.utc).date()
+                          - datetime.strptime(latest_result_date, "%Y-%m-%d").date()).days
+    status = {
+        "provider": "OpenFootball", "season": season,
+        "competitions_requested": len(C.OPENFOOTBALL), "competitions_fetched": fetched,
+        "secondary_results": len(secondary), "latest_result_date": latest_result_date,
+        "freshness_days": freshness_days,
+        "current_results_fresh_within_3_days": (
+            freshness_days is not None and 0 <= freshness_days <= 3
+        ),
+        "independently_verified_total": verified,
+        "conflicts_total": conflicts, "competition_details": season_details,
+        "errors": errors[:8],
+        "license": "Public domain; https://github.com/openfootball/football.json",
+        "warning": "Freshness is measured from the latest explicit full-time score, not the repository commit or file fetch time.",
+    }
+    log(f"[result-check] OpenFootball: {len(secondary)} current-season results; "
+        f"latest score date={latest_result_date}; fresh={status['current_results_fresh_within_3_days']}; "
+        f"{verified} total independently verified after reconciliation; errors={len(errors)}")
+    return reconciled, status
+
+
+def reconcile_openligadb_history(primary_matches: list[dict], force_fresh: bool = False,
+                                  log=print) -> tuple[list[dict], dict]:
+    """Reconcile Bundesliga historical scores against OpenLigaDB, preserving unmatched rows."""
+    resolver = TeamResolver(primary_matches)
+    seasons = sorted({int("20" + code[:2]) for code in C.SEASONS})
+    secondary, errors, fetched, seasons_with_results = [], [], 0, 0
+    season_details = []
+
+    for season in seasons:
+        url = f"https://api.openligadb.de/getmatchdata/bl1/{season}"
+        # Completed historical seasons are effectively immutable; refresh the current season daily.
+        age_hours = 24 if season == datetime.now(timezone.utc).year else 24 * 365
+        try:
+            payload = cached_get(url, f"openligadb_bl1_{season}.json",
+                                 max_age_h=age_hours, fresh=force_fresh)
+            decoded = json.loads(payload)
+            if not isinstance(decoded, list) or not decoded:
+                raise ValueError("response is not a non-empty JSON match list")
+            structured = [
+                match for match in decoded
+                if isinstance(match, dict)
+                and isinstance(match.get("team1"), dict)
+                and isinstance(match.get("team2"), dict)
+                and isinstance(match.get("matchResults"), list)
+            ]
+            if not structured:
+                raise ValueError("response contains no structurally usable match records")
+            rows = _parse_openligadb_season(payload, resolver)
+            secondary.extend(rows)
+            fetched += 1
+            if rows:
+                seasons_with_results += 1
+            finished_count = sum(1 for match in structured if match.get("matchIsFinished") is True)
+            season_details.append({
+                "season": season, "status": "ok" if rows else "fetched_no_usable_results",
+                "records_received": len(decoded), "structured_records": len(structured),
+                "finished_records": finished_count,
+                "unfinished_records": len(structured) - finished_count,
+                "parsed_results": len(rows),
+                "rejected_or_unresolved_finished": max(0, finished_count - len(rows)),
+            })
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f"{season}: {exc}")
+            season_details.append({
+                "season": season, "status": "error", "records_received": 0,
+                "structured_records": 0, "finished_records": 0,
+                "parsed_results": 0, "unfinished_records": 0, "rejected_or_unresolved_finished": 0,
+                "error": str(exc)[:240],
+            })
+
+    reconciled = reconcile_result_records(primary_matches, secondary)
+    bundesliga_rows = [row for row in reconciled if row.get("comp") == "D1"]
+    verified = sum(1 for row in bundesliga_rows if row.get("_result_verification") == "independently_verified")
+    conflicts = sum(1 for row in bundesliga_rows if row.get("_result_verification") == "conflict")
+    duplicate = sum(1 for row in bundesliga_rows if row.get("_result_verification") == "unresolved_duplicate_secondary")
+    matched = verified + conflicts
+    status = {
+        "provider": "OpenLigaDB", "league": "bl1", "seasons_requested": len(seasons),
+        "seasons_fetched": fetched, "seasons_with_results": seasons_with_results,
+        "season_details": season_details, "secondary_results": len(secondary),
+        "primary_bundesliga_records": len(bundesliga_rows),
+        "independently_verified": verified, "conflicts": conflicts,
+        "unresolved_duplicates": duplicate, "unmatched_or_unresolved": len(bundesliga_rows) - matched,
+        "verification_pct": round(100.0 * verified / len(bundesliga_rows), 2) if bundesliga_rows else None,
+        "reconciled_or_conflicting": matched, "errors": errors[:5],
+    }
+    log(f"[result-check] OpenLigaDB: {len(secondary)} regulation-time results; "
+        f"{matched} Bundesliga records reconciled/conflicting; errors={len(errors)}")
+    return reconciled, status
 
 
 def fetch_history(force_fresh: bool = False, log=print):
@@ -196,9 +496,11 @@ def fetch_history(force_fresh: bool = False, log=print):
         if kind == "main":
             url = f"https://football-data.co.uk/mmz4281/{season}/{code}.csv"
             txt = cached_get(url, f"hist_{season}_{code}.csv", max_age_h=10, fresh=force_fresh)
+            _validate_fd_csv_schema(txt, ("Date", "HomeTeam", "AwayTeam", "FTHG", "FTAG"), f"football-data.co.uk {season}/{code}")
             return _parse_fd_season(txt, code)
         url = f"https://football-data.co.uk/new/{code}.csv"
         txt = cached_get(url, f"extra_{code}.csv", max_age_h=10, fresh=force_fresh)
+        _validate_fd_csv_schema(txt, ("Date", "Home", "Away", "HG", "AG", "League"), f"football-data.co.uk extra/{code}")
         return _parse_fd_extra(txt, code)
 
     matches, errors, comps_seen = [], [], {}
@@ -224,8 +526,14 @@ def fetch_history(force_fresh: bool = False, log=print):
         seen.add(k)
         uniq.append(m)
 
+    uniq, result_reconciliation = reconcile_openligadb_history(uniq, force_fresh=force_fresh, log=log)
+    uniq, openfootball_reconciliation = reconcile_openfootball_history(
+        uniq, force_fresh=force_fresh, log=log
+    )
     competitions = build_competitions(uniq)
-    status = {"ok": len(jobs) - len(errors), "total": len(jobs), "errors": errors[:6]}
+    status = {"ok": len(jobs) - len(errors), "total": len(jobs), "errors": errors[:6],
+              "result_reconciliation": result_reconciliation,
+              "openfootball_reconciliation": openfootball_reconciliation}
     log(f"[history] {len(uniq)} matches, {len(competitions)} competitions, errors={len(errors)}")
     return uniq, competitions, status
 
@@ -399,6 +707,30 @@ def norm_team(s: str) -> str:
     return "".join(toks)
 
 
+def _valid_fixture_fields(date_value: str, home: str, away: str) -> bool:
+    """Reject invalid calendar dates, blank teams, and self-fixtures at ingestion."""
+    if not all(isinstance(v, str) and v.strip() for v in (date_value, home, away)):
+        return False
+    try:
+        parsed = datetime.strptime(date_value.strip(), "%Y-%m-%d")
+    except ValueError:
+        return False
+    if parsed.strftime("%Y-%m-%d") != date_value.strip():
+        return False
+    return norm_team(home) != norm_team(away)
+
+
+def _valid_utc_timestamp(value: str) -> bool:
+    """Accept only an explicit, parseable UTC timestamp in the pipeline's canonical format."""
+    if not isinstance(value, str) or len(value) != 20 or not value.endswith("Z"):
+        return False
+    try:
+        datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ")
+        return True
+    except ValueError:
+        return False
+
+
 class TeamResolver:
     """Maps free-text team names from other sources to canonical football-data names."""
 
@@ -412,48 +744,35 @@ class TeamResolver:
         for comp, ts in self.teams.items():
             idx = {}
             for t in ts:
-                idx.setdefault(norm_team(t), t)
+                idx.setdefault(norm_team(t), []).append(t)
             self._norm_index[comp] = idx
         self._cache = {}
 
-    def resolve(self, comp: str, raw: str) -> str | None:
-        key = (comp, raw)
-        if key in self._cache:
-            return self._cache[key]
-        res = self._resolve(comp, raw)
-        self._cache[key] = res
-        return res
-
-    def _resolve(self, comp: str, raw: str) -> str | None:
+    def resolve_detail(self, comp: str, raw: str) -> dict:
+        """Resolve a team without hiding whether a miss is ambiguous or unknown."""
         canon = self.teams.get(comp)
+        if not isinstance(raw, str) or not raw.strip():
+            return {"status": "unresolved", "team": None, "reason": "empty_name"}
         if not canon:
-            return None
+            return {"status": "unresolved", "team": None, "reason": "competition_unmapped"}
         if raw in canon:
-            return raw
-        idx = self._norm_index[comp]
+            return {"status": "resolved", "team": raw, "reason": "exact"}
         n = norm_team(raw)
         if not n:
-            return None
-        if n in idx:
-            return idx[n]
-        if n in ALIASES and ALIASES[n] in canon:
-            return ALIASES[n]
-        # prefix / containment match (prefer longest canonical name)
-        best = []
-        for t in canon:
-            nt = norm_team(t)
-            if len(nt) < 4:
-                continue
-            if n.startswith(nt) or nt.startswith(n) or (len(nt) >= 5 and nt in n):
-                best.append((len(nt), t))
-        if best:
-            best.sort(reverse=True)
-            return best[0][1]
-        # fuzzy fallback
-        scored = sorted(((SequenceMatcher(None, n, norm_team(t)).ratio(), t) for t in canon), reverse=True)
-        if scored and scored[0][0] >= 0.86:
-            return scored[0][1]
-        return None
+            return {"status": "unresolved", "team": None, "reason": "empty_normalized_name"}
+        matches = self._norm_index[comp].get(n, [])
+        if len(matches) > 1:
+            return {"status": "ambiguous", "team": None, "reason": "normalized_name_collision"}
+        if len(matches) == 1:
+            return {"status": "resolved", "team": matches[0], "reason": "normalized"}
+        alias = ALIASES.get(n)
+        if alias in canon:
+            return {"status": "resolved", "team": alias, "reason": "explicit_alias"}
+        return {"status": "unresolved", "team": None, "reason": "no_exact_identity_match"}
+
+    def resolve(self, comp: str, raw: str) -> str | None:
+        """Compatibility wrapper: return a canonical name only for resolved identities."""
+        return self.resolve_detail(comp, raw)["team"]
 
 
 # --------------------------------------------------------------- fixtures ----
@@ -498,30 +817,44 @@ def fetch_fd_fixtures() -> list[dict]:
     return parse_fd_fixtures(txt)
 
 
-def fetch_openfootball() -> list[dict]:
+def fetch_openfootball(audit: dict | None = None) -> list[dict]:
     out = []
+    stats = {"attempted": 0, "succeeded": 0, "failed": 0, "records_seen": 0, "fixtures_emitted": 0}
     for fname, (comp, tz) in C.OPENFOOTBALL.items():
         url = f"https://raw.githubusercontent.com/openfootball/football.json/master/{C.OPENFOOTBALL_SEASON}/{fname}.json"
+        stats["attempted"] += 1
         try:
             d = json.loads(http_get(url))
+            if isinstance(d, list):
+                d = d[0] if d else {}
+            if not isinstance(d, dict) or not isinstance(d.get("matches"), list):
+                raise ValueError("feed must contain a matches list")
+            if not all(isinstance(m, dict) for m in d["matches"]):
+                raise ValueError("matches list contains an invalid record")
+            stats["succeeded"] += 1
         except Exception:  # noqa: BLE001
+            stats["failed"] += 1
             continue
-        if isinstance(d, list):
-            d = d[0] if d else {}
-        for m in d.get("matches", []):
+        for m in d["matches"]:
+            stats["records_seen"] += 1
             sc = m.get("score")
             if isinstance(sc, dict) and sc.get("ft"):
                 continue
             date = (m.get("date") or "").strip()
-            if not date:
+            home = (m.get("team1") or "").strip()
+            away = (m.get("team2") or "").strip()
+            if not _valid_fixture_fields(date, home, away):
                 continue
             t = (m.get("time") or "").strip()
             kick = to_utc(date, t, tz) if re.match(r"^\d{1,2}:\d{2}$", t) else None
             out.append({
                 "comp": comp, "date": date, "kickoff_utc": kick,
-                "raw_home": (m.get("team1") or "").strip(), "raw_away": (m.get("team2") or "").strip(),
+                "raw_home": home, "raw_away": away,
                 "source": "openfootball", "time_tbc": kick is None, "bookmakers": {}, "ou25": {}, "ah": {},
             })
+            stats["fixtures_emitted"] += 1
+    if audit is not None:
+        audit.update(stats)
     return out
 
 
@@ -533,68 +866,105 @@ FIXTUREDOWNLOAD = {
 TSDB_NEXT_LEAGUES = {"4328": "E0", "4329": "E1", "4335": "SP1", "4332": "I1", "4331": "D1", "4334": "F1", "4337": "N1", "4344": "P1"}
 
 
-def fetch_fixturedownload(year: int = 2026) -> list[dict]:
+def fetch_fixturedownload(year: int = 2026, audit: dict | None = None) -> list[dict]:
     """fixturedownload.com public JSON feeds (free, no key)."""
     out = []
+    stats = {"attempted": 0, "succeeded": 0, "failed": 0, "records_seen": 0, "fixtures_emitted": 0}
     for slug_, comp in FIXTUREDOWNLOAD.items():
+        stats["attempted"] += 1
         try:
             d = json.loads(http_get(f"https://fixturedownload.com/feed/json/{slug_}-{year}"))
+            if not isinstance(d, list) or not all(isinstance(m, dict) for m in d):
+                raise ValueError("feed must be a list of match objects")
+            stats["succeeded"] += 1
         except Exception:  # noqa: BLE001
-            continue
-        if not isinstance(d, list):
+            stats["failed"] += 1
             continue
         for m in d:
+            stats["records_seen"] += 1
             if m.get("HomeTeamScore") not in (None, "") or m.get("Winner"):
                 continue
             utc = (m.get("DateUtc") or "").strip()
-            if len(utc) < 19:
+            home = (m.get("HomeTeam") or "").strip()
+            away = (m.get("AwayTeam") or "").strip()
+            if len(utc) < 19 or not _valid_fixture_fields(utc[:10], home, away):
                 continue
             clock = utc[11:19]
             tbc = clock == "00:00:00"
+            kickoff = None if tbc else f"{utc[:10]}T{clock}Z"
+            if kickoff is not None and not _valid_utc_timestamp(kickoff):
+                continue
             out.append({
-                "comp": comp, "date": utc[:10], "kickoff_utc": None if tbc else f"{utc[:10]}T{clock}Z",
-                "raw_home": (m.get("HomeTeam") or "").strip(), "raw_away": (m.get("AwayTeam") or "").strip(),
+                "comp": comp, "date": utc[:10], "kickoff_utc": kickoff,
+                "raw_home": home, "raw_away": away,
                 "source": "fixturedownload", "time_tbc": tbc, "bookmakers": {}, "ou25": {}, "ah": {},
             })
+            stats["fixtures_emitted"] += 1
+    if audit is not None:
+        audit.update(stats)
     return out
 
 
-def fetch_tsdb_next() -> list[dict]:
+def fetch_tsdb_next(audit: dict | None = None) -> list[dict]:
     """TheSportsDB free tier: next listed event for 8 tracked leagues (verification)."""
     out = []
+    stats = {"attempted": 0, "succeeded": 0, "failed": 0, "records_seen": 0, "fixtures_emitted": 0}
     for lid, comp in TSDB_NEXT_LEAGUES.items():
+        stats["attempted"] += 1
         try:
             d = json.loads(http_get(f"https://www.thesportsdb.com/api/v1/json/{C.TSDB_KEY}/eventsnextleague.php?id={lid}"))
+            if not isinstance(d, dict):
+                raise ValueError("feed is not a JSON object")
+            events = d.get("events")
+            if events is not None and (not isinstance(events, list) or not all(isinstance(e, dict) for e in events)):
+                raise ValueError("events must be a list of event objects or null")
+            stats["succeeded"] += 1
         except Exception:  # noqa: BLE001
+            stats["failed"] += 1
             continue
-        for e in d.get("events") or []:
+        for e in events or []:
+            stats["records_seen"] += 1
             home, away = (e.get("strHomeTeam") or "").strip(), (e.get("strAwayTeam") or "").strip()
             ts = (e.get("strTimestamp") or "").strip()
-            if not home or not away or len(ts) < 19:
+            kickoff = f"{ts[:10]}T{ts[11:19]}Z" if len(ts) >= 19 else ""
+            if not _valid_fixture_fields(ts[:10], home, away) or not _valid_utc_timestamp(kickoff):
                 continue
             out.append({
-                "comp": comp, "date": ts[:10], "kickoff_utc": ts[:10] + "T" + ts[11:19] + "Z",
+                "comp": comp, "date": ts[:10], "kickoff_utc": kickoff,
                 "raw_home": home, "raw_away": away, "source": "thesportsdb", "time_tbc": False,
                 "bookmakers": {}, "ou25": {}, "ah": {},
             })
+            stats["fixtures_emitted"] += 1
+    if audit is not None:
+        audit.update(stats)
     return out
 
 
-def fetch_tsdb(today_eat: datetime) -> list[dict]:
+def fetch_tsdb(today_eat: datetime, audit: dict | None = None) -> list[dict]:
     """TheSportsDB free tier: daily soccer events for other competitions (unrated)."""
     out = []
+    stats = {"attempted": 0, "succeeded": 0, "failed": 0, "records_seen": 0, "fixtures_emitted": 0}
     for i in range(0, C.TSDB_DAYS_AHEAD + 1):
         day = (today_eat + timedelta(days=i)).strftime("%Y-%m-%d")
         url = f"https://www.thesportsdb.com/api/v1/json/{C.TSDB_KEY}/eventsday.php?d={day}&s=Soccer"
+        stats["attempted"] += 1
         try:
             d = json.loads(http_get(url))
+            if not isinstance(d, dict):
+                raise ValueError("feed is not a JSON object")
+            events = d.get("events")
+            if events is not None and (not isinstance(events, list) or not all(isinstance(e, dict) for e in events)):
+                raise ValueError("events must be a list of event objects or null")
+            stats["succeeded"] += 1
         except Exception:  # noqa: BLE001
+            stats["failed"] += 1
             continue
-        for e in d.get("events") or []:
+        for e in events or []:
+            stats["records_seen"] += 1
             league = (e.get("strLeague") or "").strip()
             home, away = (e.get("strHomeTeam") or "").strip(), (e.get("strAwayTeam") or "").strip()
             ts = (e.get("strTimestamp") or "").strip()
-            if not league or not home or not away or not ts:
+            if not league or not _valid_fixture_fields(ts[:10], home, away):
                 continue
             kick = None
             try:
@@ -606,14 +976,22 @@ def fetch_tsdb(today_eat: datetime) -> list[dict]:
                 "raw_home": home, "raw_away": away, "source": "thesportsdb",
                 "league": league, "time_tbc": kick is None, "bookmakers": {}, "ou25": {}, "ah": {},
             })
+            stats["fixtures_emitted"] += 1
+    if audit is not None:
+        audit.update(stats)
     return out
 
 
 def fetch_openligadb() -> list[dict]:
-    """Bundesliga fixtures with UTC timestamps, used only for independent verification."""
+    """Bundesliga fixtures with UTC timestamps, cached to respect OpenLigaDB fair use."""
     out = []
     try:
-        cur = json.loads(http_get("https://api.openligadb.de/getmatchdata/bl1"))
+        cur_payload = cached_get(
+            "https://api.openligadb.de/getmatchdata/bl1",
+            "openligadb_current_bl1.json",
+            max_age_h=12,
+        )
+        cur = json.loads(cur_payload)
     except Exception:  # noqa: BLE001
         return out
     orders = sorted({int((m.get("group") or {}).get("groupOrderID") or 0) for m in cur})
@@ -621,7 +999,13 @@ def fetch_openligadb() -> list[dict]:
     start = (orders[-1] + 1) if orders and orders[-1] > 0 else 1
     for wk in range(start, start + 3):
         try:
-            d = json.loads(http_get(f"https://api.openligadb.de/getmatchdata/bl1/{year}/{wk}"))
+            url = f"https://api.openligadb.de/getmatchdata/bl1/{year}/{wk}"
+            payload = cached_get(
+                url,
+                f"openligadb_fixtures_bl1_{year}_{wk}.json",
+                max_age_h=12,
+            )
+            d = json.loads(payload)
         except Exception:  # noqa: BLE001
             continue
         for m in d:

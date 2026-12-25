@@ -93,17 +93,26 @@ def fit_calibration(buffer: list) -> dict:
     ag = np.array([b[2] for b in buffer], dtype=float)
     y = np.where(hg > ag, 0, np.where(hg == ag, 1, 2))
     n = len(y)
+    min_class_samples = 20
     best_T, best_ll = 1.0, 1e18
-    for T in np.arange(0.55, 1.95, 0.025):
-        x = np.clip(raws[:, :3], 1e-9, 1.0) ** (1.0 / T)
-        x = x / x.sum(axis=1, keepdims=True)
-        ll = -float(np.log(np.clip(x[np.arange(n), y], 1e-12, 1)).mean())
-        if ll < best_ll:
-            best_T, best_ll = float(T), ll
+    # Do not tune multiclass calibration unless every outcome is represented
+    # by a minimally useful number of prior out-of-sample examples.
+    if int(np.bincount(y, minlength=3).min()) >= min_class_samples:
+        for T in np.arange(0.55, 1.95, 0.025):
+            x = np.clip(raws[:, :3], 1e-9, 1.0) ** (1.0 / T)
+            x = x / x.sum(axis=1, keepdims=True)
+            ll = -float(np.log(np.clip(x[np.arange(n), y], 1e-12, 1)).mean())
+            if ll < best_ll:
+                best_T, best_ll = float(T), ll
     platt = []
     for j in range(3, 10):
         yj = np.array([1.0 if _BIN_Y[j](int(a), int(b)) else 0.0 for a, b in zip(hg, ag)])
-        platt.append(list(_fit_platt(raws[:, j], yj)))
+        # Sparse positive or negative classes are not enough to estimate a
+        # stable market-specific calibration curve; retain identity scaling.
+        if int(yj.sum()) < min_class_samples or int(n - yj.sum()) < min_class_samples:
+            platt.append([1.0, 0.0])
+        else:
+            platt.append(list(_fit_platt(raws[:, j], yj)))
     return {"T": round(best_T, 4), "platt": [[round(a, 5), round(b, 5)] for a, b in platt]}
 
 
@@ -292,6 +301,23 @@ def make_prediction(eng: CompEngine, home: str, away: str, ordinal: int, weights
 
 
 # ------------------------------------------------------------ backtest ------
+def _update_daily_model_losses(dloss: np.ndarray, day_records: list[dict]) -> np.ndarray:
+    """Update online model losses once per day, independent of row ordering."""
+    if not day_records:
+        return np.array(dloss, dtype=float, copy=True)
+    daily_losses = []
+    for rec in day_records:
+        hg, ag = int(rec["hg"]), int(rec["ag"])
+        outcome = 0 if hg > ag else (1 if hg == ag else 2)
+        daily_losses.append([
+            -math.log(max(float(model_probs[outcome]), 1e-9))
+            for model_probs in rec["mp"]
+        ])
+    mean_daily_loss = np.mean(np.asarray(daily_losses, dtype=float), axis=0)
+    decay = 0.997 ** len(day_records)
+    return decay * np.asarray(dloss, dtype=float) + (1.0 - decay) * mean_daily_loss
+
+
 def run_walkforward(engines: dict[str, CompEngine], starts: dict[str, int], log=print):
     from .models import implied_1x2 as i12
 
@@ -342,20 +368,18 @@ def run_walkforward(engines: dict[str, CompEngine], starts: dict[str, int], log=
                     "d": r["date"], "c": comp, "h": r["home"], "a": r["away"], "hg": int(r["hg"]), "ag": int(r["ag"]),
                     "p": [round(float(x), 6) for x in p], "raw": [round(float(x), 6) for x in raw],
                     "mp": mp, "base": base, "cs": cs,
-                    "odds": [r.get("odd_h"), r.get("odd_d"), r.get("odd_a"), r.get("odd_over"), r.get("odd_under")],
-                    "odds_max": [r.get("max_h") or r.get("odd_h"), r.get("max_d") or r.get("odd_d"), r.get("max_a") or r.get("odd_a")],
+                    # Historical odds have no per-selection capture timestamp or
+                    # verified pre-kickoff availability. Keep them out of ROI backtests.
+                    "odds": [None, None, None, None, None],
+                    "odds_max": [None, None, None],
                 }
                 records.append(rec); day_recs.append(rec)
         # settle the day: learn results, update buffers and online weights
         for comp in sorted(cal[day]):
             engines[comp].advance_until(day + 1)
         for rec in day_recs:
-            hg, ag = rec["hg"], rec["ag"]
-            y = 0 if hg > ag else (1 if hg == ag else 2)
-            buffer.append((np.array(rec["raw"]), hg, ag))
-            for i in range(len(MODEL_NAMES)):
-                pr = max(rec["mp"][i][y], 1e-9)
-                dloss[i] = 0.997 * dloss[i] + 0.003 * (-math.log(pr))
+            buffer.append((np.array(rec["raw"]), rec["hg"], rec["ag"]))
+        dloss = _update_daily_model_losses(dloss, day_recs)
         z = -C.HEDGE_ETA * (dloss - dloss.min())
         w = np.exp(np.clip(z, -30, 0))
         weights = w / w.sum()
@@ -431,10 +455,10 @@ def aggregate(records: list[dict], comps_meta: dict) -> dict:
             if h is None:
                 continue
             pred_hit = 1 if h else 0
-            m_ = agg["markets"][key]
-            if mk != "safest":
-                m_[0] += pred_hit; m_[1] += 1
-            agg["markets"][mk][0] += pred_hit; agg["markets"][mk][1] += 1
+            # Count each market forecast exactly once. The selected market
+            # for "safest" is recorded under the separate safest key below.
+            agg["markets"][mk][0] += pred_hit
+            agg["markets"][mk][1] += 1
         # confidence band for 1X2 top pick, safest pick
         cp, ch = picks["1x2"][1], 1 if hit12 else 0
         b = min(int(cp * 10), 9)
@@ -521,7 +545,18 @@ def fixture_payload(fx: dict, eng: CompEngine | None, meta: dict, weights: np.nd
         "date_eat": fx.get("date_eat"), "time_tbc": fx.get("time_tbc", False),
         "home": fx.get("home") or fx.get("raw_home"), "away": fx.get("away") or fx.get("raw_away"),
         "raw_home": fx.get("raw_home"), "raw_away": fx.get("raw_away"),
-        "sources": sorted(fx.get("sources", [])), "verified": len(fx.get("sources", [])) >= 2,
+        "sources": sorted(fx.get("sources", [])),
+        "source_evidence": fx.get("source_evidence", []),
+        "source_conflicts": fx.get("source_conflicts", []),
+        "identity_status": fx.get("identity_status", "resolved" if fx.get("home") and fx.get("away") else "unresolved"),
+        "identity_issues": fx.get("identity_issues", []),
+        "source_agreement": bool(fx.get("verified", len(fx.get("sources", [])) >= 2)),
+        "verified": bool(fx.get("verified", len(fx.get("sources", [])) >= 2))
+                    and fx.get("identity_status", "resolved" if fx.get("home") and fx.get("away") else "unresolved") == "resolved"
+                    and not fx.get("source_conflicts"),
+        "selection_eligible": bool(fx.get("verified", len(fx.get("sources", [])) >= 2))
+                              and not fx.get("source_conflicts")
+                              and fx.get("identity_status", "resolved" if fx.get("home") and fx.get("away") else "unresolved") == "resolved",
         "rated": False,
     }
     bks = fx.get("bookmakers") or {}
