@@ -37,19 +37,20 @@ class SourceFreshnessAuditTests(unittest.TestCase):
             )
 
     def test_fetch_history_counts_html_success_response_as_failed_job(self):
-        with patch.object(fetch.C, "MAIN_LEAGUES", {"E0": ("England", "Angleterre", "England", "Angleterre")}), \\
-             patch.object(fetch.C, "SEASONS", ["2627"]), \\
-             patch.object(fetch.C, "EXTRA_COUNTRIES", {}), \\
-             patch.object(fetch, "cached_get", return_value="<html>temporarily unavailable</html>"), \\
-             patch.object(fetch, "reconcile_openligadb_history", side_effect=lambda rows, **kwargs: (rows, {})), \\
-             patch.object(fetch, "reconcile_openfootball_history", side_effect=lambda rows, **kwargs: (rows, {})):
+        with (
+            patch.object(fetch.C, "MAIN_LEAGUES", {"E0": ("England", "Angleterre", "England", "Angleterre")}),
+            patch.object(fetch.C, "SEASONS", ["2627"]),
+            patch.object(fetch.C, "EXTRA_COUNTRIES", {}),
+            patch.object(fetch, "cached_get", return_value="<html>temporarily unavailable</html>"),
+            patch.object(fetch, "reconcile_openligadb_history", side_effect=lambda rows, **kwargs: (rows, {})),
+            patch.object(fetch, "reconcile_openfootball_history", side_effect=lambda rows, **kwargs: (rows, {})),
+        ):
             matches, competitions, status = fetch.fetch_history(log=lambda *_: None)
         self.assertEqual(matches, [])
         self.assertEqual(competitions, {})
         self.assertEqual(status["ok"], 0)
         self.assertEqual(status["total"], 1)
         self.assertIn("invalid CSV schema", status["errors"][0])
-
     def test_historical_csv_schema_accepts_utf8_bom(self):
         fetch._validate_fd_csv_schema(
             chr(0xFEFF) + "Date,HomeTeam,AwayTeam,FTHG,FTAG\n",
