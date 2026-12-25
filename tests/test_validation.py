@@ -8,6 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from omega.fetch import TeamResolver, _parse_openfootball_result_season, _parse_openligadb_season, reconcile_openligadb_history
 from omega.validation import agreeing_sources, independent_source_count, reconcile_fixture_sources, reconcile_result_records, result_provenance_summary, source_contributed, wilson_interval
+from omega.engine import fixture_payload
 
 
 class SourceContributionTests(unittest.TestCase):
@@ -34,6 +35,24 @@ class SourceContributionTests(unittest.TestCase):
             "failed_feed": {"ok": False, "fixtures": 10},
         }
         self.assertEqual(independent_source_count(statuses), 2)
+
+
+class FixturePayloadProvenanceTests(unittest.TestCase):
+    def test_fixture_payload_preserves_conflicts_and_blocks_shortlist_eligibility(self):
+        fixture = {
+            "comp": "E0", "home_key": "home", "away_key": "away",
+            "date_eat": "2026-12-25", "kickoff_utc": "2026-12-25T15:00:00Z",
+            "kickoff_eat": "2026-12-25 18:00", "time_tbc": False,
+            "home": "Home FC", "away": "Away FC", "raw_home": "Home FC", "raw_away": "Away FC",
+            "sources": ["football-data"], "verified": False,
+            "source_evidence": [{"source": "football-data", "observed": "2026-12-25T15:00:00Z"}],
+            "source_conflicts": [{"source": "openfootball", "reason": "kickoff_mismatch"}],
+        }
+        payload = fixture_payload(fixture, None, {}, None, {}, 0)
+        self.assertFalse(payload["verified"])
+        self.assertFalse(payload["selection_eligible"])
+        self.assertEqual(payload["source_conflicts"][0]["reason"], "kickoff_mismatch")
+        self.assertEqual(payload["source_evidence"][0]["source"], "football-data")
 
 
 class FixtureSourceReconciliationTests(unittest.TestCase):
