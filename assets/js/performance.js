@@ -250,7 +250,7 @@
     );
     const safestMarketTables = validSafestMarketSource.length
       ? validSafestMarketSource.map((m) => '<h4 class="pixel" style="font-size:10px;color:var(--gold);margin:16px 0 6px">' +
-          esc(m.market.toUpperCase()) + ' · ECE ' + esc(O.pct(m.ece)) + "</h4>" + bandTable(m.bands)).join("")
+          esc(m.market.toUpperCase()) + ' · ECE ' + esc(O.pct(m.ece)) + "</h4>" + bandTable(m.bands, m.bands.reduce((n, item) => n + item.n, 0))).join("")
       : '<p class="disclaimer">' + esc(lang === "fr"
           ? "Calibration par marché indisponible dans cet instantané historique."
           : "By-market calibration is unavailable in this historical snapshot.") + "</p>";
@@ -283,8 +283,8 @@
             ? "Audit comparatif des marchés indisponible dans cet instantané historique ; aucun échantillon vérifié n’est fourni."
             : "Candidate-market comparison is unavailable in this historical snapshot; no verified sample is supplied.") + "</p>");
     const bandsBody = '<p class="sec-sub">' + esc(t("bands_note")) + "</p>" +
-      '<h4 class="pixel" style="font-size:10px;color:var(--cyan);margin:4px 0 8px">' + esc(t("bands_teams")) + "</h4>" + bandTable(perf.bands || []) +
-      '<h4 class="pixel" style="font-size:10px;color:var(--cyan);margin:16px 0 8px">' + esc(t("bands_safest")) + "</h4>" + bandTable(perf.bands_safest || []) +
+      '<h4 class="pixel" style="font-size:10px;color:var(--cyan);margin:4px 0 8px">' + esc(t("bands_teams")) + "</h4>" + bandTable(perf.bands || [], metricSample) +
+      '<h4 class="pixel" style="font-size:10px;color:var(--cyan);margin:16px 0 8px">' + esc(t("bands_safest")) + "</h4>" + bandTable(perf.bands_safest || [], metricSample) +
       '<p class="sec-sub">' + esc(t("bands_safest")) + " — by selected market</p>" + safestMarketTables + candidateAuditBody +
       '<h4 class="pixel" style="font-size:10px;color:var(--cyan);margin:16px 0 8px">' + esc(t("thresholds_title") || "Safest pick by confidence threshold") + "</h4>" +
       tbl([{ label: t("col_band"), num: true }, { label: t("col_picks"), num: true }, { label: t("hits"), num: true }, { label: t("hit_rate"), num: true }, { label: "" }],
