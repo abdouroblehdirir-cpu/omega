@@ -421,6 +421,7 @@ def aggregate(records: list[dict], comps_meta: dict) -> dict:
         "markets": {k: [0, 0] for k in MARKET_ORDER},
         "league": {}, "season": {}, "month": {}, "bands": {}, "bands_safest": {},
         "bands_safest_by_market": {}, "thresholds_safest_by_market": {},
+        "ece_safest_by_market": {},
         "value": {"n": 0, "wins": 0, "profit": 0.0, "staked": 0.0, "ev_sum": 0.0, "picks": [], "by_market": {},
                   "by_ev": {k: [0, 0, 0.0] for k in ("0.05", "0.08", "0.12", "0.20")},
                   "by_conf": {k: [0, 0, 0.0] for k in ("lt35", "35to50", "ge50")}},
