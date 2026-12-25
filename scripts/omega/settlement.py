@@ -84,7 +84,7 @@ def resolve_result(entry: dict, index: dict, resolver: TeamResolver,
 
 
 def build_settlement_diagnostics(live: list[dict], index: dict, resolver: TeamResolver,
-                                 max_date_days: int = 2) -> dict:
+                                 max_date_days: int = 2, today_eat: date | None = None) -> dict:
     """Explain every pending ledger entry against the currently available result index.
 
     This is diagnostic only: it never changes ledger state or invents a score.
@@ -92,6 +92,7 @@ def build_settlement_diagnostics(live: list[dict], index: dict, resolver: TeamRe
     entries = []
     reason_counts = defaultdict(int)
     status_counts = defaultdict(int)
+    lifecycle_counts = defaultdict(int)
     for entry in live:
         if entry.get("status") != "pending":
             continue
@@ -109,6 +110,22 @@ def build_settlement_diagnostics(live: list[dict], index: dict, resolver: TeamRe
             target = date.fromisoformat(str(entry.get("date_eat", "")))
         except (TypeError, ValueError):
             target = None
+        age_days = (today_eat - target).days if today_eat and target else None
+        if target is None:
+            lifecycle = "invalid_date"
+        elif age_days < 0:
+            lifecycle = "upcoming"
+        elif age_days == 0:
+            lifecycle = "scheduled_today"
+        elif age_days <= max_date_days:
+            lifecycle = "awaiting_result"
+        elif age_days <= 7:
+            lifecycle = "delayed"
+        else:
+            lifecycle = "overdue"
+        if status == "ambiguous":
+            lifecycle = "ambiguous_review"
+        lifecycle_counts[lifecycle] += 1
 
         candidates = []
         if home and away and target:
@@ -139,6 +156,8 @@ def build_settlement_diagnostics(live: list[dict], index: dict, resolver: TeamRe
             "away": entry.get("away"),
             "status": status,
             "reason": reason,
+            "age_days": age_days,
+            "lifecycle": lifecycle,
             "candidate_count": len(candidates),
             "candidates": sorted(candidates, key=lambda x: (x["date"], x["source"], x["score"])),
         })
@@ -151,6 +170,9 @@ def build_settlement_diagnostics(live: list[dict], index: dict, resolver: TeamRe
         "would_settle": status_counts.get("settled", 0),
         "ambiguous": status_counts.get("ambiguous", 0),
         "not_found": status_counts.get("not_found", 0),
+        "lifecycle_counts": dict(sorted(lifecycle_counts.items())),
+        "delayed_or_overdue": lifecycle_counts.get("delayed", 0) + lifecycle_counts.get("overdue", 0),
+        "needs_review": lifecycle_counts.get("ambiguous_review", 0) + lifecycle_counts.get("invalid_date", 0),
         "reason_counts": dict(sorted(reason_counts.items())),
         "entries": entries,
         "warning": "Diagnostic only. Scores are candidates from the current historical dataset; no score is asserted unless the settlement resolver uniquely accepts it.",
