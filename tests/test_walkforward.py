@@ -157,7 +157,7 @@ class CalibrationClassBalanceTests(unittest.TestCase):
         buffer = [(probs, hg, ag) for hg, ag in scores for _ in range(50)]
         fitted = fit_calibration(buffer)
         self.assertTrue(np.isfinite(fitted["T"]))
-        self.assertEqual(len(fitted["platt"]), 7)
+        self.assertEqual(len(fitted["platt"]), 4)
         self.assertTrue(all(np.isfinite(value) for pair in fitted["platt"] for value in pair))
 
 
