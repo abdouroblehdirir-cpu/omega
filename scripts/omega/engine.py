@@ -453,7 +453,8 @@ def candidate_market_audit(records: list[dict]) -> dict:
             deltas = paired_deltas[market]
             dn = len(deltas)
             mean_delta = float(np.mean(deltas)) if dn else None
-            if dn >= 2:
+            if dn >= 30:
+                # Suppress a fragile normal-approximation interval for small samples.
                 se = float(np.std(deltas, ddof=1) / math.sqrt(dn))
                 interval = [round(mean_delta - 1.96 * se, 6), round(mean_delta + 1.96 * se, 6)]
             else:
