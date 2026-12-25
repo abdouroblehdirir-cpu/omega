@@ -754,15 +754,17 @@ def fetch_openfootball(audit: dict | None = None) -> list[dict]:
         stats["attempted"] += 1
         try:
             d = json.loads(http_get(url))
-            if not isinstance(d, (dict, list)):
-                raise ValueError("invalid feed document")
+            if isinstance(d, list):
+                d = d[0] if d else {}
+            if not isinstance(d, dict) or not isinstance(d.get("matches"), list):
+                raise ValueError("feed must contain a matches list")
+            if not all(isinstance(m, dict) for m in d["matches"]):
+                raise ValueError("matches list contains an invalid record")
             stats["succeeded"] += 1
         except Exception:  # noqa: BLE001
             stats["failed"] += 1
             continue
-        if isinstance(d, list):
-            d = d[0] if d else {}
-        for m in d.get("matches", []):
+        for m in d["matches"]:
             sc = m.get("score")
             if isinstance(sc, dict) and sc.get("ft"):
                 continue
@@ -797,8 +799,8 @@ def fetch_fixturedownload(year: int = 2026, audit: dict | None = None) -> list[d
         stats["attempted"] += 1
         try:
             d = json.loads(http_get(f"https://fixturedownload.com/feed/json/{slug_}-{year}"))
-            if not isinstance(d, list):
-                raise ValueError("feed is not a JSON list")
+            if not isinstance(d, list) or not all(isinstance(m, dict) for m in d):
+                raise ValueError("feed must be a list of match objects")
             stats["succeeded"] += 1
         except Exception:  # noqa: BLE001
             stats["failed"] += 1
@@ -831,11 +833,14 @@ def fetch_tsdb_next(audit: dict | None = None) -> list[dict]:
             d = json.loads(http_get(f"https://www.thesportsdb.com/api/v1/json/{C.TSDB_KEY}/eventsnextleague.php?id={lid}"))
             if not isinstance(d, dict):
                 raise ValueError("feed is not a JSON object")
+            events = d.get("events")
+            if events is not None and (not isinstance(events, list) or not all(isinstance(e, dict) for e in events)):
+                raise ValueError("events must be a list of event objects or null")
             stats["succeeded"] += 1
         except Exception:  # noqa: BLE001
             stats["failed"] += 1
             continue
-        for e in d.get("events") or []:
+        for e in events or []:
             home, away = (e.get("strHomeTeam") or "").strip(), (e.get("strAwayTeam") or "").strip()
             ts = (e.get("strTimestamp") or "").strip()
             if not home or not away or len(ts) < 19:
