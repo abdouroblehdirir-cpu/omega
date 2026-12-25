@@ -226,9 +226,11 @@
       (marginRows.length ? tbl([{ label: t("col_margin_name") }, { label: t("col_matches"), num: true }, { label: t("col_avg_margin"), num: true }], marginRows, 420) : "") +
       '<p class="tbl-note">' + esc(t("margins_note")) + "</p>" +
       (vRecent.length ? '<h4 class="pixel" style="font-size:10px;color:var(--cyan);margin:16px 0 8px">' + esc(t("recent_value")) + '</h4><div class="tbl-wrap" style="max-height:330px;overflow:auto"><table class="tbl"><thead><tr><th>' + esc(t("col_date")) + "</th><th>" + esc(t("col_match")) + "</th><th>" + esc(t("col_pick")) + '</th><th class="num">' + esc(t("col_odds")) + '</th><th class="num">' + esc(t("col_prob")) + '</th><th class="num">' + esc(t("ev_label")) + '</th><th class="num">' + esc(t("col_result")) + "</th><th>" + esc(t("col_status_r")) + "</th></tr></thead><tbody>" + vRecent.join("") + "</tbody></table></div>" : "");
-    const valueBody = v.status === "unavailable"
-      ? '<p class="disclaimer">' + esc(t("value_note")) + "</p>"
-      : valueBodyDetails;
+    // Fail closed: show betting-return analytics only when the data pipeline
+    // explicitly certifies that the historical prices were verified pre-kickoff.
+    const valueBody = v.status === "verified"
+      ? valueBodyDetails
+      : '<p class="disclaimer">' + esc(t("value_note")) + "</p>";
 
     // ---------------------------------------------------------- coverage
     const c = perf.counts || meta.counts || {};
