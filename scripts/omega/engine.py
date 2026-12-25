@@ -419,8 +419,11 @@ def candidate_market_audit(records: list[dict]) -> dict:
     markets = ("1x2", "dc", "ou15", "ou25", "ou35", "btts")
     totals = {market: {"n": 0, "hits": 0, "probability_sum": 0.0, "brier_sum": 0.0}
               for market in markets}
+    paired_deltas = {market: [] for market in markets if market != "1x2"}
     for record in records:
         picks = pick_set(np.array(record["p"], dtype=float), record["cs"])
+        outcomes = {}
+        losses = {}
         for market in markets:
             pick, probability = picks[market]
             outcome = pick_hits(pick, int(record["hg"]), int(record["ag"]))
@@ -428,13 +431,35 @@ def candidate_market_audit(records: list[dict]) -> dict:
                 continue
             item = totals[market]
             hit = bool(outcome)
+            prob = float(probability)
+            loss = (prob - float(hit)) ** 2
+            outcomes[market] = hit
+            losses[market] = loss
             item["n"] += 1
             item["hits"] += int(hit)
-            item["probability_sum"] += float(probability)
-            item["brier_sum"] += (float(probability) - float(hit)) ** 2
+            item["probability_sum"] += prob
+            item["brier_sum"] += loss
+        # Same-match paired loss differences reduce between-match noise.
+        if "1x2" in losses:
+            for market in paired_deltas:
+                if market in losses:
+                    paired_deltas[market].append(losses[market] - losses["1x2"])
     result = {}
     for market, item in totals.items():
         n = item["n"]
+        if market == "1x2":
+            paired = None
+        else:
+            deltas = paired_deltas[market]
+            dn = len(deltas)
+            mean_delta = float(np.mean(deltas)) if dn else None
+            if dn >= 2:
+                se = float(np.std(deltas, ddof=1) / math.sqrt(dn))
+                interval = [round(mean_delta - 1.96 * se, 6), round(mean_delta + 1.96 * se, 6)]
+            else:
+                interval = None
+            paired = {"n": dn, "mean_delta": round(mean_delta, 6) if mean_delta is not None else None,
+                      "ci95": interval}
         result[market] = {
             "n": n,
             "hits": item["hits"],
@@ -444,6 +469,7 @@ def candidate_market_audit(records: list[dict]) -> dict:
             "mean_predicted_probability": round(item["probability_sum"] / n, 6) if n else None,
             "brier": round(item["brier_sum"] / n, 6) if n else None,
             "calibration_gap": round(abs(item["hits"] / n - item["probability_sum"] / n), 6) if n else None,
+            "paired_brier_vs_1x2": paired,
         }
     return result
 
