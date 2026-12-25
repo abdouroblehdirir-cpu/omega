@@ -100,6 +100,7 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
                 "home_key": F.slug(home or raw_home), "away_key": F.slug(away or raw_away),
                 "date": None, "kickoff_utc": None, "sources": {}, "bookmakers": {}, "ou25": {}, "ah": {},
                 "time_tbc": False, "source_conflicts": [], "source_evidence": [],
+                "identity_status": "resolved", "identity_issues": [],
             }
         return merged[key]
 
@@ -166,8 +167,19 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
                     e["time_tbc"] = True
                 n_ok += 1
             else:
+                home_detail = resolver.resolve_detail(f["comp"], f["raw_home"])
+                away_detail = resolver.resolve_detail(f["comp"], f["raw_away"])
                 k = (f["comp"], "?" + F.norm_team(f["raw_home"]), "?" + F.norm_team(f["raw_away"]))
                 e = ensure(k, f["comp"], None, None, f["raw_home"], f["raw_away"])
+                details = (("home", home_detail), ("away", away_detail))
+                e["identity_status"] = (
+                    "ambiguous" if any(item["status"] == "ambiguous" for _, item in details)
+                    else "unresolved"
+                )
+                e["identity_issues"] = [
+                    {"side": side, "status": item["status"], "reason": item["reason"], "raw_name": f["raw_" + side]}
+                    for side, item in details if item["status"] != "resolved"
+                ]
                 add_source(e, "openfootball", f["date"], f["kickoff_utc"])
                 e["time_tbc"] = e["kickoff_utc"] is None
         sources["openfootball"] = {"ok": feed_stats.get("succeeded", 0) > 0, "fixtures": len(ofs), "resolved": n_ok, **feed_audit_fields(feed_stats), **source_audit_fields()}
