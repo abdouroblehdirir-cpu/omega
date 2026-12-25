@@ -181,7 +181,7 @@ class LiveLedgerScoringTests(unittest.TestCase):
         resolver = TeamResolver(history)
         index = build_result_index(history)
         entry = {
-            "id": "P1-live-score-test", "status": "pending", "comp": "P1",
+            "id": "P1-live-score-test", "status": "pending", "selection_eligible": True, "comp": "P1",
             "date_eat": "2026-12-22", "home": "Sporting Braga",
             "away": "Academico de Viseu", "top_pick": {"pick": "1"},
             "safest": {"pick": "1X"}, "p1x2": [0.7, 0.2, 0.1],
