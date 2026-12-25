@@ -327,11 +327,11 @@
       .slice().sort((a, b) => String(b.date_eat).localeCompare(String(a.date_eat)) || String(a.kickoff_eat || "").localeCompare(String(b.kickoff_eat || "")));
     function validWalkforwardEntry(e) {
       if (!e || typeof e !== "object" ||
-          typeof e.d !== "string" || !/^\\d{4}-\\d{2}-\\d{2}$/.test(e.d) ||
+          typeof e.d !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(e.d) ||
           typeof e.c !== "string" || !e.c ||
           typeof e.h !== "string" || !e.h ||
           typeof e.a !== "string" || !e.a ||
-          typeof e.score !== "string" || !/^\\d{1,2}-\\d{1,2}$/.test(e.score) ||
+          typeof e.score !== "string" || !/^\d{1,2}-\d{1,2}$/.test(e.score) ||
           !Array.isArray(e.p1x2) || e.p1x2.length !== 3 ||
           !e.p1x2.every((x) => typeof x === "number" && Number.isFinite(x) && x >= 0 && x <= 1) ||
           Math.abs(e.p1x2.reduce((a, b) => a + b, 0) - 1) > 0.02 ||
