@@ -157,6 +157,8 @@
     cat_specials: ["Specials", "Spéciaux"],
     b_verified: ["2+ sources", "2+ sources"],
     b_single: ["Not independently verified", "Non vérifié indépendamment"],
+    b_source_conflict: ["Source conflict", "Conflit de sources"],
+    b_source_conflict_note: ["Independent providers disagree on the fixture date or kickoff time. Excluded from safest and value shortlists.", "Les sources indépendantes divergent sur la date ou l’heure du match. Exclu des sélections les plus sûres et de valeur."],
     b_odds: ["Verified odds available", "Cotes vérifiées disponibles"],
     b_no_odds: ["No verified odds", "Aucune cote vérifiée"],
     odds_unavailable: ["No bookmaker prices: value not assessed.", "Aucune cote bookmaker : valeur non évaluée."],
