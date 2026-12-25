@@ -237,6 +237,18 @@ class OpenLigaDBParserTests(unittest.TestCase):
         self.assertEqual(_parse_openligadb_season(json.dumps(payload), self.Resolver()), [])
 
 class StrictTeamResolutionTests(unittest.TestCase):
+    def test_resolution_details_distinguish_resolved_ambiguous_and_unresolved(self):
+        resolver = TeamResolver([
+            {"comp": "D1", "home": "FC Köln", "away": "Koln"},
+            {"comp": "E0", "home": "Arsenal", "away": "Chelsea"},
+        ])
+        self.assertEqual(resolver.resolve_detail("E0", "Arsenal"), {
+            "status": "resolved", "team": "Arsenal", "reason": "exact",
+        })
+        self.assertEqual(resolver.resolve_detail("D1", "Köln")["status"], "ambiguous")
+        self.assertEqual(resolver.resolve_detail("E0", "Unknown FC")["status"], "unresolved")
+        self.assertEqual(resolver.resolve_detail("X0", "Arsenal")["reason"], "competition_unmapped")
+
     def test_exact_normalized_and_explicit_aliases_resolve(self):
         resolver = TeamResolver([
             {"comp": "D1", "home": "Bayern Munich", "away": "Leverkusen"},
