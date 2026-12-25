@@ -873,10 +873,36 @@ class LiveLedgerEligibilityTests(unittest.TestCase):
         )
         self.assertEqual(news, [])
 
+    def test_safest_news_requires_configured_confidence_qualification(self):
+        fixture = {
+            "rated": True, "selection_eligible": True, "date_eat": "2026-12-25",
+            "comp": "E0", "books": [],
+            "safest": {"market": "dc", "pick": "1X", "p": 0.69, "qualified": False},
+            "league_en": "Premier League", "league_fr": "Premier League",
+            "home": "Home FC", "away": "Away FC",
+            "top_pick": {"pick": "1", "p": 0.55},
+            "xg": {"home": 1.2, "away": 0.9},
+            "probs": {"1x2": [0.45, 0.30, 0.25]}, "value": [],
+        }
+        news = build_news(
+            [fixture], {}, {"today_eat": "2026-12-25",
+                            "counts": {"fixtures_verified": 1, "fixtures_total": 1}},
+            {},
+        )
+        self.assertFalse(any(item["kind"] == "safest" for item in news))
+        fixture["safest"]["qualified"] = True
+        news = build_news(
+            [fixture], {}, {"today_eat": "2026-12-25",
+                            "counts": {"fixtures_verified": 1, "fixtures_total": 1}},
+            {},
+        )
+        self.assertTrue(any(item["kind"] == "safest" for item in news))
+
+
     def test_public_news_uses_only_explicitly_eligible_fixtures(self):
         eligible = {
             "rated": True, "selection_eligible": True, "date_eat": "2026-12-25",
-            "comp": "E0", "books": [], "safest": {"pick": "1X", "p": 0.81},
+            "comp": "E0", "books": [], "safest": {"pick": "1X", "p": 0.81, "qualified": True},
             "league_en": "Premier League", "league_fr": "Premier League",
             "home": "Eligible FC", "away": "Verified United",
             "top_pick": {"pick": "1", "p": 0.7},
