@@ -291,12 +291,9 @@ def _parse_openligadb_season(payload: str, resolver: "TeamResolver", comp: str =
             continue
         try:
             raw_hg, raw_ag = finals[0]["pointsTeam1"], finals[0]["pointsTeam2"]
-            if (isinstance(raw_hg, bool) or isinstance(raw_ag, bool)
-                    or not isinstance(raw_hg, (int, str))
-                    or not isinstance(raw_ag, (int, str))
-                    or not str(raw_hg).isdigit() or not str(raw_ag).isdigit()):
+            hg, ag = _goal_count(raw_hg), _goal_count(raw_ag)
+            if hg is None or ag is None:
                 continue
-            hg, ag = int(raw_hg), int(raw_ag)
         except (KeyError, TypeError, ValueError):
             continue
 
