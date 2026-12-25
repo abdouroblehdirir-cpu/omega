@@ -220,6 +220,23 @@ class CompEngine:
             self._learn(self.idx)
             self.idx += 1
 
+    def team_history_count(self, team: str) -> int:
+        """Count this team's completed league matches available before the forecast."""
+        team_idx = self.tidx.get(team)
+        if team_idx is None or self.idx <= 0:
+            return 0
+        return int(
+            np.count_nonzero(self.arr_hi[:self.idx] == team_idx)
+            + np.count_nonzero(self.arr_ai[:self.idx] == team_idx)
+        )
+
+    def has_minimum_team_history(self, home: str, away: str) -> bool:
+        minimum = C.MIN_TEAM_HISTORY_MATCHES
+        return (
+            self.team_history_count(home) >= minimum
+            and self.team_history_count(away) >= minimum
+        )
+
     def base_probs(self) -> list[float]:
         s = float(self.base_counts.sum())
         return [round(float(x / s), 6) for x in self.base_counts]
@@ -585,6 +602,9 @@ def fixture_payload(fx: dict, eng: CompEngine | None, meta: dict, weights: np.nd
         return out
     if not eng.fit_for(today_ord, force=False):
         out["reason"] = "insufficient_history"
+        return out
+    if not eng.has_minimum_team_history(fx["home"], fx["away"]):
+        out["reason"] = "insufficient_team_history"
         return out
     T = eng.total_goals(today_ord)
     S, raw, p, lams, T, mats = make_prediction(eng, fx["home"], fx["away"], today_ord, weights, calib, T)
