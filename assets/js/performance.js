@@ -110,7 +110,7 @@
         '<p class="settle-meta">' + esc(t("settle_wf_lead")) + "</p></div>";
 
     const tiles = '<section class="section" id="live" aria-labelledby="live-title">' +
-      '<div class="sec-head"><h2 class="sec-title grad-text" id="live-title">' + esc(t("live_record_title")) + '</h2><span class="badge ' + (lr.pending ? "warn" : "ok") + '"><span class="dot"></span>' + (lr.pending || 0) + " " + esc(t("pending")) + "</span></div>" +
+      '<div class="sec-head"><h2 class="sec-title grad-text" id="live-title">' + esc(t("live_record_title")) + '</h2><span class="badge ' + (livePending ? "warn" : "ok") + '"><span class="dot"></span>' + livePending + " " + esc(t("pending")) + "</span></div>" +
       '<p class="sec-sub">' + esc(t("live_record_note")) + "</p>" +
       liveIntegrityNote +
       liveSampleNote +
