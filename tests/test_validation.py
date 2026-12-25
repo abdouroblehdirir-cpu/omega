@@ -731,6 +731,33 @@ class HistoricalReconciliationTests(unittest.TestCase):
         self.assertEqual(row["_result_verification"], "independently_verified")
         self.assertEqual(row["_result_sources"], ["OpenLigaDB", "football-data.co.uk"])
 
+
+    def test_fractional_primary_score_cannot_be_independently_verified(self):
+        primary = [dict(self.primary[0], hg=6.5)]
+        secondary = [{
+            "comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
+            "away": "RB Leipzig", "hg": 6, "ag": 0,
+        }]
+        row = reconcile_result_records(primary, secondary)[0]
+        self.assertEqual(row["_result_verification"], "conflict")
+
+    def test_fractional_secondary_score_cannot_verify_primary(self):
+        secondary = [{
+            "comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
+            "away": "RB Leipzig", "hg": 6.5, "ag": 0,
+        }]
+        row = reconcile_result_records(self.primary, secondary)[0]
+        self.assertEqual(row["_result_verification"], "conflict")
+
+    def test_boolean_score_cannot_be_independently_verified(self):
+        primary = [dict(self.primary[0], hg=True)]
+        secondary = [{
+            "comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
+            "away": "RB Leipzig", "hg": 1, "ag": 0,
+        }]
+        row = reconcile_result_records(primary, secondary)[0]
+        self.assertEqual(row["_result_verification"], "conflict")
+
     def test_conflicting_score_is_flagged_not_overwritten(self):
         secondary = [{
             "comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
