@@ -213,6 +213,45 @@ def provider_observation_conflicts(observations: list[dict], max_date_days: int 
                 })
     return conflicts
 
+
+def reversed_fixture_duplicate_candidates(fixtures: list[dict],
+                                          max_kickoff_hours: int = 6) -> list[dict]:
+    """Find same-competition/date fixtures with the same teams reversed.
+
+    This is a review signal, not an instruction to merge: a genuine double-header
+    or inconsistent competition metadata must remain distinguishable.
+    """
+    groups: dict[tuple, list[tuple[int, dict]]] = {}
+    for index, fixture in enumerate(fixtures or []):
+        comp = fixture.get("comp")
+        day = fixture.get("date_eat") or fixture.get("date")
+        home, away = fixture.get("home"), fixture.get("away")
+        if not all(isinstance(value, str) and value.strip()
+                   for value in (comp, day, home, away)):
+            continue
+        if home == away:
+            continue
+        pair = tuple(sorted((home, away)))
+        groups.setdefault((comp, day, pair), []).append((index, fixture))
+
+    candidates = []
+    for (comp, day, _), rows in groups.items():
+        for position, (left_index, left) in enumerate(rows):
+            for right_index, right in rows[position + 1:]:
+                if left.get("home") != right.get("away") or left.get("away") != right.get("home"):
+                    continue
+                left_kickoff = _parse_kickoff(left.get("kickoff_utc"))
+                right_kickoff = _parse_kickoff(right.get("kickoff_utc"))
+                if (left_kickoff and right_kickoff
+                        and abs(left_kickoff - right_kickoff) > timedelta(hours=max_kickoff_hours)):
+                    continue
+                candidates.append({
+                    "left_index": left_index, "right_index": right_index,
+                    "competition": comp, "date": day,
+                    "reason": "reversed_home_away_duplicate_review",
+                })
+    return candidates
+
 def _parse_kickoff(value: str | None) -> datetime | None:
     if not value or "T" not in value:
         return None
