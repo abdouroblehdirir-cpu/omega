@@ -1050,3 +1050,31 @@ class FrontendSnapshotCoherenceTests(unittest.TestCase):
         self.assertIn('if (coherentSnapshot(cached)) state.data = cached;', source)
         self.assertIn('state.offline = failures.length > 0;', source)
 
+
+
+class SettlementScoreTypeSafetyTests(unittest.TestCase):
+    def setUp(self):
+        from omega.settlement import build_result_index
+        self.build_result_index = build_result_index
+
+    def row(self, hg, ag):
+        return {
+            "comp": "E0", "date": "2026-12-20", "home": "Home FC",
+            "away": "Away FC", "hg": hg, "ag": ag,
+            "_result_verification": "single_source",
+        }
+
+    def test_rejects_fractional_scores_instead_of_truncating(self):
+        self.assertEqual(self.build_result_index([self.row(1.5, 0)]), {})
+
+    def test_rejects_boolean_scores(self):
+        self.assertEqual(self.build_result_index([self.row(True, 0)]), {})
+
+    def test_rejects_negative_and_non_decimal_score_strings(self):
+        rows = [self.row(-1, 0), self.row("1.0", 0), self.row("+1", 0), self.row(" 1", 0)]
+        self.assertEqual(self.build_result_index(rows), {})
+
+    def test_accepts_nonnegative_integer_and_canonical_digit_string_scores(self):
+        rows = [self.row(2, 1), self.row("0", "3")]
+        index = self.build_result_index(rows)
+        self.assertEqual(len(index["E0"]), 2)
