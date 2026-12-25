@@ -13,6 +13,15 @@ from omega.engine import fixture_payload
 from omega.update import build_news, live_record
 
 
+class HomepageSafestQualificationTests(unittest.TestCase):
+    def test_homepage_safe_fallback_requires_explicit_qualification(self):
+        source = (Path(__file__).resolve().parents[1] / "assets/js/home.js").read_text()
+        self.assertIn(
+            'sl.rated.filter((f) => f.safest && f.safest.qualified === true)',
+            source,
+        )
+
+
 class HistoricalDuplicateScoreTests(unittest.TestCase):
     def test_conflicting_scores_are_quarantined_not_first_wins(self):
         rows = [
