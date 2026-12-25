@@ -532,6 +532,12 @@ class ReversedFixtureDuplicateTests(unittest.TestCase):
         rows = [self.fixture(), self.fixture(home=None, away="Arsenal")]
         self.assertEqual(reversed_fixture_duplicate_candidates(rows), [])
 
+    def test_published_historical_match_count_uses_eligible_records(self):
+        source = (Path(__file__).resolve().parents[1] / "scripts/omega/update.py").read_text()
+        self.assertIn('"historical_matches": len(model_matches)', source)
+        self.assertIn('"historical_records_total": len(matches)', source)
+        self.assertIn('"historical_excluded_from_model": excluded_model_rows', source)
+
 class ResultProvenanceTests(unittest.TestCase):
     def test_invalid_scores_are_excluded_from_model_eligibility(self):
         from omega.validation import eligible_result_records, result_provenance_summary
