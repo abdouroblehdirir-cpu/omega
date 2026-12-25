@@ -40,3 +40,24 @@ def test_legacy_live_performance_snapshot_fails_closed_until_validated():
     assert "const roll = liveMetricsValid ? (lr.rolling || {}) : {};" in source
     assert "const settleBox = liveSettled" in source
     assert '(livePending ? "warn" : "ok")' in source
+
+
+def test_performance_hides_unverified_roi_and_legacy_ledger_counts():
+    source = (Path(__file__).parents[1] / "assets/js/performance.js").read_text(
+        encoding="utf-8"
+    )
+    assert 'const valueVerified = v.status === "verified";' in source
+    assert 'valueVerified && v.roi != null' in source
+    assert 'liveMetricsValid ? liveSettled : "—"' in source
+    assert 'liveMetricsValid ? O.int(livePending) : "—"' in source
+    assert 'e.status !== "settled" || validSettledEntry(e)' in source
+
+
+def test_performance_settled_ledger_rows_require_result_provenance_and_metrics():
+    source = (Path(__file__).parents[1] / "assets/js/performance.js").read_text(
+        encoding="utf-8"
+    )
+    assert '["single_source", "independently_verified"].includes(e.settlement_verification)' in source
+    assert 'typeof e.brier !== "number"' in source
+    assert 'typeof e.logloss !== "number"' in source
+    assert 'typeof e.top_hit !== "boolean"' in source
