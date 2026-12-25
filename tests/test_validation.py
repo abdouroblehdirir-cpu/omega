@@ -7,7 +7,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from omega.fetch import TeamResolver, _parse_openfootball_result_season, _parse_openligadb_season, reconcile_openligadb_history
-from omega.validation import agreeing_sources, exclude_conflicted_provider_sources, independent_source_count, provider_observation_conflicts, reconcile_fixture_sources, reconcile_result_records, result_provenance_summary, source_contributed, wilson_interval
+from omega.validation import agreeing_sources, exclude_conflicted_provider_sources, independent_source_count, provider_observation_conflicts, reconcile_fixture_sources, reconcile_result_records, result_provenance_summary, reversed_fixture_duplicate_candidates, source_contributed, wilson_interval
 from omega.engine import fixture_payload
 
 
@@ -184,6 +184,53 @@ class ProviderObservationConflictTests(unittest.TestCase):
              "openfootball": "2026-12-25"}
         )
 
+
+
+class ReversedFixtureDuplicateTests(unittest.TestCase):
+    def fixture(self, **overrides):
+        row = {
+            "comp": "E0", "date_eat": "2026-12-26",
+            "home": "Arsenal", "away": "Chelsea",
+            "kickoff_utc": "2026-12-26T15:00:00Z",
+        }
+        row.update(overrides)
+        return row
+
+    def test_reversed_orientation_on_same_date_is_flagged_for_review(self):
+        rows = [
+            self.fixture(),
+            self.fixture(home="Chelsea", away="Arsenal",
+                         kickoff_utc="2026-12-26T15:30:00Z"),
+        ]
+        self.assertEqual(
+            reversed_fixture_duplicate_candidates(rows),
+            [{
+                "left_index": 0, "right_index": 1, "competition": "E0",
+                "date": "2026-12-26",
+                "reason": "reversed_home_away_duplicate_review",
+            }],
+        )
+
+    def test_different_competitions_are_not_cross_flagged(self):
+        rows = [self.fixture(), self.fixture(comp="FA_CUP", home="Chelsea", away="Arsenal")]
+        self.assertEqual(reversed_fixture_duplicate_candidates(rows), [])
+
+    def test_distinct_kickoff_times_over_six_hours_are_not_flagged(self):
+        rows = [
+            self.fixture(),
+            self.fixture(home="Chelsea", away="Arsenal",
+                         kickoff_utc="2026-12-26T22:30:00Z"),
+        ]
+        self.assertEqual(reversed_fixture_duplicate_candidates(rows), [])
+
+    def test_same_orientation_is_not_a_reversed_duplicate(self):
+        self.assertEqual(
+            reversed_fixture_duplicate_candidates([self.fixture(), self.fixture()]), []
+        )
+
+    def test_missing_team_identity_is_not_guessed(self):
+        rows = [self.fixture(), self.fixture(home=None, away="Arsenal")]
+        self.assertEqual(reversed_fixture_duplicate_candidates(rows), [])
 
 class ResultProvenanceTests(unittest.TestCase):
     def test_single_provider_results_are_not_claimed_as_verified(self):
