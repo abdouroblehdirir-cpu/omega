@@ -8,7 +8,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from omega.fetch import TeamResolver, _parse_openfootball_result_season, _parse_openligadb_season, reconcile_openligadb_history
-from omega.validation import agreeing_sources, exclude_conflicted_provider_sources, independent_source_count, provider_observation_conflicts, reconcile_fixture_sources, reconcile_result_records, result_provenance_summary, reversed_fixture_duplicate_candidates, source_contributed, wilson_interval
+from omega.validation import confirmed_fixture_kickoff, agreeing_sources, exclude_conflicted_provider_sources, independent_source_count, provider_observation_conflicts, reconcile_fixture_sources, reconcile_result_records, result_provenance_summary, reversed_fixture_duplicate_candidates, source_contributed, wilson_interval
 from omega.engine import fixture_payload
 from omega.update import build_news, live_record
 
@@ -126,6 +126,36 @@ class FixturePayloadProvenanceTests(unittest.TestCase):
 
 
 class FixtureSourceReconciliationTests(unittest.TestCase):
+    def test_confirmed_kickoff_uses_only_agreeing_sources(self):
+        values = {
+            "football-data": "2026-12-25T15:00:00Z",
+            "openfootball": "2026-12-25T22:30:00Z",
+        }
+        result = reconcile_fixture_sources(values)
+        self.assertEqual(
+            confirmed_fixture_kickoff(values, result["agreeing"]),
+            "2026-12-25T15:00:00Z",
+        )
+
+    def test_date_only_agreement_does_not_create_a_kickoff(self):
+        values = {
+            "football-data": "2026-12-25",
+            "openfootball": "2026-12-25",
+        }
+        result = reconcile_fixture_sources(values)
+        self.assertIsNone(confirmed_fixture_kickoff(values, result["agreeing"]))
+
+    def test_later_agreeing_provider_can_supply_confirmed_kickoff(self):
+        values = {
+            "openfootball": "2026-12-25",
+            "football-data": "2026-12-25T15:00:00Z",
+        }
+        result = reconcile_fixture_sources(values)
+        self.assertEqual(
+            confirmed_fixture_kickoff(values, result["agreeing"]),
+            "2026-12-25T15:00:00Z",
+        )
+
     def test_conflicting_kickoff_is_retained_as_explicit_conflict(self):
         result = reconcile_fixture_sources({
             "football-data": "2026-12-25T15:00:00Z",
