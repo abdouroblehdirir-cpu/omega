@@ -633,8 +633,12 @@ def main() -> int:
     live = ledger.get("live", [])
     results_index = build_result_index(model_matches)
     settlement_resolver = F.TeamResolver(model_matches)
+    # Keep the public settlement audit on the same explicit eligibility
+    # boundary as the live record; legacy/ineligible pending rows remain stored
+    # for audit history but must not inflate public live-settlement diagnostics.
+    eligible_live = [e for e in live if e.get("selection_eligible") is True]
     settlement_diagnostics = build_settlement_diagnostics(
-        live, results_index, settlement_resolver, today_eat=today_eat.date()
+        eligible_live, results_index, settlement_resolver, today_eat=today_eat.date()
     )
     log(
         "[settlement-audit] pending={total_pending_checked} "
