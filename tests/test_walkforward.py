@@ -117,3 +117,21 @@ class HistoricalOddsBacktestSafetyTests(unittest.TestCase):
         self.assertEqual(value["staked"], 0.0)
         self.assertEqual(value["profit"], 0.0)
         self.assertEqual(value["picks"], [])
+
+
+
+
+class CommittedPerformanceSnapshotSafetyTests(unittest.TestCase):
+    def test_committed_snapshot_does_not_publish_unverified_historical_roi(self):
+        import json
+        from pathlib import Path
+
+        snapshot_path = Path(__file__).resolve().parents[1] / "data" / "performance.json"
+        snapshot = json.loads(snapshot_path.read_text(encoding="utf-8"))
+        value = snapshot.get("value", {})
+        self.assertEqual(value.get("status"), "unavailable")
+        self.assertIsNone(value.get("roi"))
+        self.assertEqual(value.get("picks"), 0)
+        self.assertEqual(value.get("staked"), 0)
+        self.assertEqual(value.get("profit"), 0)
+        self.assertEqual(value.get("recent"), [])
