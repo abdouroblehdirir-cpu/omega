@@ -33,6 +33,15 @@ class SourceFreshnessAuditTests(unittest.TestCase):
         self.assertEqual(partial["feeds_failed"], 1)
         self.assertEqual(feed_audit_fields({"attempted": 3, "succeeded": 0, "failed": 3})["feed_status"], "unavailable")
 
+    def test_feed_audit_exposes_received_and_emitted_fixture_counts(self):
+        result = feed_audit_fields({
+            "attempted": 2, "succeeded": 2, "failed": 0,
+            "records_seen": 7, "fixtures_emitted": 3,
+        })
+        self.assertEqual(result["feed_status"], "complete")
+        self.assertEqual(result["records_seen"], 7)
+        self.assertEqual(result["fixtures_emitted"], 3)
+
     def test_openfootball_fetch_reports_partial_feed_failure(self):
         feeds = {"one.json": ("E0", "UTC"), "two.json": ("E1", "UTC")}
         responses = ['{"matches": []}', RuntimeError("simulated outage")]
@@ -47,30 +56,30 @@ class SourceFreshnessAuditTests(unittest.TestCase):
         with patch.object(fetch.C, "OPENFOOTBALL", feeds), patch.object(fetch, "http_get", side_effect=fake_get):
             result = fetch.fetch_openfootball(audit=audit)
         self.assertEqual(result, [])
-        self.assertEqual(audit, {"attempted": 2, "succeeded": 1, "failed": 1})
+        self.assertEqual(audit, {"attempted": 2, "succeeded": 1, "failed": 1, "records_seen": 0, "fixtures_emitted": 0})
 
     def test_fixturedownload_rejects_malformed_records_as_failed_feed(self):
         with patch.object(fetch, "FIXTUREDOWNLOAD", {"one": "E0"}), patch.object(fetch, "http_get", return_value='[1, "bad"]'):
             audit = {}
             self.assertEqual(fetch.fetch_fixturedownload(audit=audit), [])
-        self.assertEqual(audit, {"attempted": 1, "succeeded": 0, "failed": 1})
+        self.assertEqual(audit, {"attempted": 1, "succeeded": 0, "failed": 1, "records_seen": 0, "fixtures_emitted": 0})
 
     def test_tsdb_next_accepts_empty_events_but_rejects_invalid_events(self):
         with patch.object(fetch, "TSDB_NEXT_LEAGUES", {"1": "E0"}), patch.object(fetch, "http_get", return_value='{"events": null}'):
             audit = {}
             self.assertEqual(fetch.fetch_tsdb_next(audit=audit), [])
-        self.assertEqual(audit, {"attempted": 1, "succeeded": 1, "failed": 0})
+        self.assertEqual(audit, {"attempted": 1, "succeeded": 1, "failed": 0, "records_seen": 0, "fixtures_emitted": 0})
         with patch.object(fetch, "TSDB_NEXT_LEAGUES", {"1": "E0"}), patch.object(fetch, "http_get", return_value='{"events": "invalid"}'):
             audit = {}
             self.assertEqual(fetch.fetch_tsdb_next(audit=audit), [])
-        self.assertEqual(audit, {"attempted": 1, "succeeded": 0, "failed": 1})
+        self.assertEqual(audit, {"attempted": 1, "succeeded": 0, "failed": 1, "records_seen": 0, "fixtures_emitted": 0})
 
     def test_tsdb_daily_rejects_invalid_events_shape(self):
         with patch.object(fetch.C, "TSDB_DAYS_AHEAD", 0), patch.object(fetch, "http_get", return_value='{"events": {}}'):
             audit = {}
             result = fetch.fetch_tsdb(datetime(2026, 12, 25), audit=audit)
         self.assertEqual(result, [])
-        self.assertEqual(audit, {"attempted": 1, "succeeded": 0, "failed": 1})
+        self.assertEqual(audit, {"attempted": 1, "succeeded": 0, "failed": 1, "records_seen": 0, "fixtures_emitted": 0})
 
     def test_fixture_field_validation_rejects_bad_dates_blank_and_same_teams(self):
         self.assertTrue(fetch._valid_fixture_fields("2026-12-25", "Home FC", "Away FC"))
@@ -96,7 +105,7 @@ class SourceFreshnessAuditTests(unittest.TestCase):
             rows = fetch.fetch_openfootball(audit=audit)
         self.assertEqual(len(rows), 1)
         self.assertEqual((rows[0]["raw_home"], rows[0]["raw_away"]), ("Home FC", "Away FC"))
-        self.assertEqual(audit, {"attempted": 1, "succeeded": 1, "failed": 0})
+        self.assertEqual(audit, {"attempted": 1, "succeeded": 1, "failed": 0, "records_seen": 4, "fixtures_emitted": 1})
 
     def test_failed_provider_is_unavailable(self):
         result = source_audit_fields(available=False)
