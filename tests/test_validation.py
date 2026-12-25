@@ -668,7 +668,8 @@ class LiveLedgerEligibilityTests(unittest.TestCase):
              "live_record": {"settled": 0, "pending": 0}},
             {"today_eat": "2026-12-25",
              "counts": {"fixtures_verified": 1, "fixtures_total": 1,
-                        "historical_matches": 3000, "walkforward_matches": 2500}}
+                        "historical_matches": 3000, "walkforward_matches": 2500}},
+            {}
         )
         self.assertTrue(news)
         self.assertIn("1 rated fixtures", news[0]["en"])
