@@ -235,6 +235,9 @@ class CandidateMarketAuditTests(unittest.TestCase):
         self.assertEqual(set(audit), {"1x2", "dc", "ou15", "ou25", "ou35", "btts"})
         self.assertTrue(all(item["n"] == 2 for item in audit.values()))
         self.assertTrue(all(item["hit_rate"] is not None for item in audit.values()))
+        self.assertTrue(all(len(item["hit_rate_wilson_95"]) == 2 for item in audit.values()))
+        self.assertTrue(all(0 <= item["hit_rate_wilson_95"][0] <= item["hit_rate"] <= item["hit_rate_wilson_95"][1] <= 1
+                            for item in audit.values()))
         self.assertTrue(all(item["brier"] is not None for item in audit.values()))
 
     def test_empty_audit_reports_null_metrics_not_zero_accuracy(self):
@@ -243,6 +246,7 @@ class CandidateMarketAuditTests(unittest.TestCase):
         audit = candidate_market_audit([])
         self.assertTrue(all(item["n"] == 0 for item in audit.values()))
         self.assertTrue(all(item["hit_rate"] is None for item in audit.values()))
+        self.assertTrue(all(item["hit_rate_wilson_95"] is None for item in audit.values()))
         self.assertTrue(all(item["brier"] is None for item in audit.values()))
 
     def test_aggregate_exposes_descriptive_candidate_audit(self):
