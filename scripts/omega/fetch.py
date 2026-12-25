@@ -767,6 +767,14 @@ def _valid_utc_timestamp(value: str) -> bool:
         return False
 
 
+# Short names that can refer to multiple clubs across leagues/seasons.
+# They are deliberately not accepted as identity evidence without an exact or
+# normalized canonical-name match in the competition.
+AMBIGUOUS_TEAM_ALIASES = {
+    "athletic", "atletico", "deportivo", "eintracht", "frankfurt",
+    "essen", "rostock", "dresden", "duisburg", "aachen", "hamburg",
+}
+
 class TeamResolver:
     """Maps free-text team names from other sources to canonical football-data names."""
 
@@ -801,6 +809,8 @@ class TeamResolver:
             return {"status": "ambiguous", "team": None, "reason": "normalized_name_collision"}
         if len(matches) == 1:
             return {"status": "resolved", "team": matches[0], "reason": "normalized"}
+        if n in AMBIGUOUS_TEAM_ALIASES:
+            return {"status": "ambiguous", "team": None, "reason": "generic_alias_requires_exact_identity"}
         alias = ALIASES.get(n)
         if alias in canon:
             return {"status": "resolved", "team": alias, "reason": "explicit_alias"}
