@@ -375,3 +375,47 @@ class CommittedPerformanceSnapshotSafetyTests(unittest.TestCase):
             self.assertEqual(value.get("by_market"), {})
             self.assertEqual(value.get("by_ev"), [])
             self.assertEqual(value.get("by_conf"), [])
+
+
+
+class WalkforwardLedgerCandidateRetentionTests(unittest.TestCase):
+    def test_serialized_walkforward_record_retains_all_six_candidate_markets(self):
+        from omega.update import walkforward_record
+
+        record = {
+            "d": "2026-12-20", "c": "E0", "h": "Home FC", "a": "Away FC",
+            "hg": 2, "ag": 1,
+            "p": [0.45, 0.25, 0.30, 0.78, 0.56, 0.31, 0.52, 0.70, 0.55, 0.75],
+            "cs": [["2-1", 0.18], ["1-0", 0.12], ["2-0", 0.10]],
+        }
+        serialized = walkforward_record(record)
+        candidates = serialized["candidate_picks"]
+
+        self.assertEqual(
+            [item["market"] for item in candidates],
+            ["1x2", "dc", "ou15", "ou25", "ou35", "btts"],
+        )
+        self.assertTrue(all(set(item) == {"market", "pick", "p", "hit"} for item in candidates))
+        self.assertTrue(all(isinstance(item["hit"], bool) for item in candidates))
+        self.assertEqual(serialized["score"], "2-1")
+
+    def test_serialized_candidate_probabilities_and_outcomes_match_engine(self):
+        from omega.update import walkforward_record
+        from omega.engine import pick_set, pick_hits
+
+        probabilities = np.array(
+            [0.45, 0.25, 0.30, 0.78, 0.56, 0.31, 0.52, 0.70, 0.55, 0.75]
+        )
+        scores = [["2-1", 0.18], ["1-0", 0.12], ["2-0", 0.10]]
+        record = {
+            "d": "2026-12-20", "c": "E0", "h": "Home FC", "a": "Away FC",
+            "hg": 2, "ag": 1, "p": probabilities.tolist(), "cs": scores,
+        }
+        serialized = walkforward_record(record)
+        expected = pick_set(probabilities, scores)
+
+        for item in serialized["candidate_picks"]:
+            pick, probability = expected[item["market"]]
+            self.assertEqual(item["pick"], pick)
+            self.assertAlmostEqual(item["p"], round(float(probability), 4))
+            self.assertEqual(item["hit"], bool(pick_hits(pick, 2, 1)))
