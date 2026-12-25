@@ -4,7 +4,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from omega.update import source_audit_fields
+from omega.update import feed_audit_fields, source_audit_fields
 
 
 class SourceFreshnessAuditTests(unittest.TestCase):
@@ -20,6 +20,13 @@ class SourceFreshnessAuditTests(unittest.TestCase):
         self.assertEqual(result["freshness"], "unknown")
         self.assertEqual(result["freshness_basis"], "cache_policy")
         self.assertEqual(result["max_cache_age_hours"], 12)
+
+    def test_feed_audit_distinguishes_complete_partial_and_unavailable(self):
+        self.assertEqual(feed_audit_fields({"attempted": 3, "succeeded": 3, "failed": 0})["feed_status"], "complete")
+        partial = feed_audit_fields({"attempted": 3, "succeeded": 2, "failed": 1})
+        self.assertEqual(partial["feed_status"], "partial")
+        self.assertEqual(partial["feeds_failed"], 1)
+        self.assertEqual(feed_audit_fields({"attempted": 3, "succeeded": 0, "failed": 3})["feed_status"], "unavailable")
 
     def test_failed_provider_is_unavailable(self):
         result = source_audit_fields(available=False)
