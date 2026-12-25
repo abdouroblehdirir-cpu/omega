@@ -13,6 +13,36 @@ from omega.update import feed_audit_fields, source_audit_fields
 
 
 class SourceFreshnessAuditTests(unittest.TestCase):
+    def test_historical_csv_schema_accepts_valid_header_without_rows(self):
+        fetch._validate_fd_csv_schema(
+            "Date,HomeTeam,AwayTeam,FTHG,FTAG\n",
+            ("Date", "HomeTeam", "AwayTeam", "FTHG", "FTAG"),
+            "test season",
+        )
+
+    def test_historical_csv_schema_rejects_html_error_page(self):
+        with self.assertRaisesRegex(ValueError, "invalid CSV schema"):
+            fetch._validate_fd_csv_schema(
+                "<html><body>Service unavailable</body></html>",
+                ("Date", "HomeTeam", "AwayTeam", "FTHG", "FTAG"),
+                "test season",
+            )
+
+    def test_historical_csv_schema_rejects_missing_required_columns(self):
+        with self.assertRaisesRegex(ValueError, "FTAG"):
+            fetch._validate_fd_csv_schema(
+                "Date,HomeTeam,AwayTeam,FTHG\n",
+                ("Date", "HomeTeam", "AwayTeam", "FTHG", "FTAG"),
+                "test season",
+            )
+
+    def test_historical_csv_schema_accepts_utf8_bom(self):
+        fetch._validate_fd_csv_schema(
+            chr(0xFEFF) + "Date,HomeTeam,AwayTeam,FTHG,FTAG\n",
+            ("Date", "HomeTeam", "AwayTeam", "FTHG", "FTAG"),
+            "test season",
+        )
+
     def test_direct_request_does_not_claim_upstream_freshness(self):
         result = source_audit_fields()
         self.assertEqual(result["freshness"], "unknown")
