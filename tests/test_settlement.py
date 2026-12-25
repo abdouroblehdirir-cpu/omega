@@ -153,6 +153,15 @@ class SettlementResolverTests(unittest.TestCase):
         self.assertEqual(settled[0]["status"], "pending")
         self.assertEqual(settled[0]["settlement_audit"]["status"], "ambiguous")
 
+    def test_legacy_ineligible_forecast_is_not_settled(self):
+        pending = dict(self.entry, id="P1-legacy", status="pending")
+        settled = settle_ledger(
+            [pending], self.index, self.resolver, date(2027, 1, 5),
+            datetime(2027, 1, 5, tzinfo=timezone.utc),
+        )
+        self.assertEqual(settled[0]["status"], "pending")
+        self.assertNotIn("settlement_audit", settled[0])
+
     def test_old_unmatched_forecast_is_voided_only_after_fourteen_days(self):
         pending = dict(self.entry, id="P1-expired", status="pending")
         settled = settle_ledger(
