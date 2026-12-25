@@ -8,9 +8,80 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from omega.fetch import TeamResolver, _parse_fd_extra, _parse_fd_season, _parse_openfootball_result_season, _parse_openligadb_season, reconcile_openligadb_history, _deduplicate_history_records, _num
-from omega.validation import confirmed_fixture_kickoff, agreeing_sources, exclude_conflicted_provider_sources, independent_source_count, provider_observation_conflicts, fixture_identity_status_after_conflicts, reconcile_fixture_sources, reconcile_result_records, result_provenance_summary, reversed_fixture_duplicate_candidates, source_contributed, wilson_interval, fixture_identity_key
+from omega.validation import confirmed_fixture_kickoff, agreeing_sources, exclude_conflicted_provider_sources, independent_source_count, provider_observation_conflicts, fixture_identity_status_after_conflicts, reconcile_fixture_sources, reconcile_result_records, result_provenance_summary, reversed_fixture_duplicate_candidates, source_contributed, wilson_interval, fixture_identity_key, fixture_association_decision
 from omega.engine import fixture_payload
 from omega.update import build_news, live_record, walkforward_record
+
+
+class FixtureAssociationDecisionTests(unittest.TestCase):
+    def fixture(self, day="2026-12-25", kickoff="2026-12-25T15:00:00Z",
+                observations=None):
+        return {
+            "comp": "E0", "home": "Home FC", "away": "Away FC",
+            "date": day, "kickoff_utc": kickoff,
+            "source_observations": observations or [],
+        }
+
+    def observation(self, source="openfootball", event_id=None,
+                    day="2026-12-26", kickoff="2026-12-25T16:00:00Z"):
+        return {
+            "comp": "E0", "home": "Home FC", "away": "Away FC",
+            "date": day, "kickoff_utc": kickoff,
+            "source": source, "provider_event_id": event_id,
+        }
+
+    def test_unique_cross_provider_candidate_can_match_across_adjacent_dates(self):
+        result = fixture_association_decision(
+            self.observation(), [self.fixture()]
+        )
+        self.assertEqual(result, {
+            "status": "matched", "candidate_indices": [0],
+            "reason": "unique_fixture_candidate",
+        })
+
+    def test_multiple_candidates_are_ambiguous_not_first_match_wins(self):
+        result = fixture_association_decision(
+            self.observation(),
+            [self.fixture(), self.fixture(day="2026-12-26",
+                                          kickoff="2026-12-26T16:00:00Z")],
+        )
+        self.assertEqual(result["status"], "ambiguous")
+        self.assertEqual(result["candidate_indices"], [0, 1])
+        self.assertEqual(result["reason"], "multiple_fixture_candidates")
+
+    def test_different_event_ids_from_same_provider_remain_separate(self):
+        existing = self.fixture(observations=[{
+            "source": "thesportsdb", "provider_event_id": "event-100",
+        }])
+        result = fixture_association_decision(
+            self.observation(source="thesportsdb", event_id="event-200"),
+            [existing],
+        )
+        self.assertEqual(result["status"], "new")
+        self.assertEqual(result["candidate_indices"], [])
+
+    def test_matching_event_id_is_scoped_to_same_provider(self):
+        existing = self.fixture(observations=[{
+            "source": "thesportsdb", "provider_event_id": "event-100",
+        }])
+        result = fixture_association_decision(
+            self.observation(source="thesportsdb_next", event_id="event-100"),
+            [existing],
+        )
+        self.assertEqual(result["status"], "matched")
+
+    def test_missing_same_provider_event_id_is_ambiguous(self):
+        existing = self.fixture(observations=[{
+            "source": "thesportsdb", "provider_event_id": None,
+        }])
+        result = fixture_association_decision(
+            self.observation(source="thesportsdb", event_id="event-100"),
+            [existing],
+        )
+        self.assertEqual(result["status"], "ambiguous")
+        self.assertEqual(
+            result["reason"], "same_provider_event_identity_unproven"
+        )
 
 
 class SafestPresentationIntegrityTests(unittest.TestCase):
