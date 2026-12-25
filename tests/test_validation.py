@@ -44,6 +44,51 @@ class HistoricalDuplicateScoreTests(unittest.TestCase):
         self.assertEqual(result[0]["_result_sources"],
                          ["OpenLigaDB", "football-data.co.uk"])
 
+    def test_provider_aliases_do_not_create_independent_verification(self):
+        row = {"comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
+               "away": "RB Leipzig", "hg": 2, "ag": 0,
+               "_result_source": "OpenLigaDB", "_result_verification": "single_source"}
+        alias = dict(row, _result_source="openligadb_verification",
+                     _result_verification="secondary_candidate")
+        result = _deduplicate_history_records([row, alias])
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["_result_verification"], "single_source")
+        self.assertEqual(result[0]["_result_sources"],
+                         ["OpenLigaDB", "openligadb_verification"])
+
+    def test_conflicting_duplicate_quarantine_is_order_invariant(self):
+        rows = [
+            {"comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
+             "away": "RB Leipzig", "hg": 2, "ag": 0,
+             "_result_source": "football-data.co.uk", "_result_verification": "single_source"},
+            {"comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
+             "away": "RB Leipzig", "hg": 1, "ag": 0,
+             "_result_source": "OpenLigaDB", "_result_verification": "secondary_candidate"},
+        ]
+        forward = _deduplicate_history_records(rows)[0]
+        reverse = _deduplicate_history_records(list(reversed(rows)))[0]
+        self.assertEqual(forward["_result_verification"], "conflict")
+        self.assertEqual(reverse["_result_verification"], "conflict")
+        self.assertEqual(
+            sorted((item["hg"], item["ag"], item["source"])
+                   for item in forward["_duplicate_score_observations"]),
+            sorted((item["hg"], item["ag"], item["source"])
+                   for item in reverse["_duplicate_score_observations"]),
+        )
+
+    def test_malformed_score_sort_values_do_not_crash_deduplication(self):
+        rows = [
+            {"comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
+             "away": "RB Leipzig", "hg": "invalid", "ag": 0,
+             "_result_source": "football-data.co.uk"},
+            {"comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
+             "away": "RB Leipzig", "hg": 2, "ag": 0,
+             "_result_source": "OpenLigaDB"},
+        ]
+        result = _deduplicate_history_records(rows)
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["_result_verification"], "conflict")
+
 
 class HistoricalScoreParsingTests(unittest.TestCase):
     def test_main_league_parser_rejects_fractional_and_negative_goals(self):
