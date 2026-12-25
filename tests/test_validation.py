@@ -552,6 +552,26 @@ class StrictTeamResolutionTests(unittest.TestCase):
         ])
         self.assertIsNone(resolver.resolve("D1", "Köln"))
 
+    def test_generic_club_names_are_not_accepted_as_unique_aliases(self):
+        resolver = TeamResolver([
+            {"comp": "ES1", "home": "Ath Madrid", "away": "La Coruna"},
+            {"comp": "ES1", "home": "Ath Bilbao", "away": "Alaves"},
+        ])
+        for raw in ("Athletic", "Atletico", "Deportivo"):
+            result = resolver.resolve_detail("ES1", raw)
+            self.assertEqual(result["status"], "ambiguous", raw)
+            self.assertIsNone(result["team"], raw)
+            self.assertEqual(result["reason"], "generic_alias_requires_exact_identity", raw)
+
+    def test_specific_full_club_names_still_resolve(self):
+        resolver = TeamResolver([
+            {"comp": "ES1", "home": "Ath Madrid", "away": "La Coruna"},
+            {"comp": "ES1", "home": "Ath Bilbao", "away": "Alaves"},
+        ])
+        self.assertEqual(resolver.resolve("ES1", "Atletico de Madrid"), "Ath Madrid")
+        self.assertEqual(resolver.resolve("ES1", "Athletic Club"), "Ath Bilbao")
+        self.assertEqual(resolver.resolve("ES1", "Deportivo La Coruna"), "La Coruna")
+
     def test_fuzzy_or_prefix_near_match_is_not_accepted(self):
         resolver = TeamResolver([
             {"comp": "D1", "home": "Bayern Munich", "away": "Bayer Leverkusen"},
