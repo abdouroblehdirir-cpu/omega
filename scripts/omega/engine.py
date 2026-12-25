@@ -413,6 +413,38 @@ def _season_of(d: str) -> str:
     return f"{y}/{str(y + 1)[-2:]}" if m >= 7 else f"{y - 1}/{str(y)[-2:]}"
 
 
+def candidate_market_audit(records: list[dict]) -> dict:
+    """Descriptive OOS comparison of all six candidate markets; never selects a live pick."""
+    markets = ("1x2", "dc", "ou15", "ou25", "ou35", "btts")
+    totals = {market: {"n": 0, "hits": 0, "probability_sum": 0.0, "brier_sum": 0.0}
+              for market in markets}
+    for record in records:
+        picks = pick_set(np.array(record["p"], dtype=float), record["cs"])
+        for market in markets:
+            pick, probability = picks[market]
+            outcome = pick_hits(pick, int(record["hg"]), int(record["ag"]))
+            if outcome is None:
+                continue
+            item = totals[market]
+            hit = bool(outcome)
+            item["n"] += 1
+            item["hits"] += int(hit)
+            item["probability_sum"] += float(probability)
+            item["brier_sum"] += (float(probability) - float(hit)) ** 2
+    result = {}
+    for market, item in totals.items():
+        n = item["n"]
+        result[market] = {
+            "n": n,
+            "hits": item["hits"],
+            "hit_rate": round(item["hits"] / n, 6) if n else None,
+            "mean_predicted_probability": round(item["probability_sum"] / n, 6) if n else None,
+            "brier": round(item["brier_sum"] / n, 6) if n else None,
+            "calibration_gap": round(abs(item["hits"] / n - item["probability_sum"] / n), 6) if n else None,
+        }
+    return result
+
+
 def aggregate(records: list[dict], comps_meta: dict) -> dict:
     agg = {
         "n": 0, "brier": 0.0, "logloss": 0.0, "hit1x2": 0, "cs_hits": 0,
@@ -430,6 +462,7 @@ def aggregate(records: list[dict], comps_meta: dict) -> dict:
     }
     n = len(records)
     if n == 0:
+        agg["candidate_market_audit"] = candidate_market_audit(records)
         return agg
     y_all = np.zeros(n, dtype=int)
     p_all = np.zeros((n, 3))
@@ -571,6 +604,7 @@ def aggregate(records: list[dict], comps_meta: dict) -> dict:
                 market_ece += cnt / market_n * abs(hits / cnt - psum / cnt)
         ece_by_market[market] = market_ece if market_n else None
     agg["ece_safest_by_market"] = ece_by_market
+    agg["candidate_market_audit"] = candidate_market_audit(records)
     return agg
 
 
