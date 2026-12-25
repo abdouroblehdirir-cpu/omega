@@ -1037,7 +1037,7 @@ class FrontendSnapshotCoherenceTests(unittest.TestCase):
         self.assertIn('const KEYS = ["meta", "predictions", "performance", "news", "ledger", "health"]', source)
         self.assertIn('data[key].generated_at !== data.meta.generated_at', source)
         self.assertIn('typeof data.meta.generated_at !== "string"', source)
-        self.assertIn(r"/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{3})?Z$/", source)
+        self.assertIn(r"/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/", source)
         self.assertIn('new Date(stamp).toISOString()', source)
         self.assertIn('data.health.status === "ok"', source)
         self.assertIn('data.health.last_run_utc === data.meta.generated_at', source)
