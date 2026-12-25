@@ -243,10 +243,29 @@ class CandidateMarketAuditTests(unittest.TestCase):
             paired = audit[market]["paired_brier_vs_1x2"]
             self.assertEqual(paired["n"], 2)
             self.assertIsNotNone(paired["mean_delta"])
-            self.assertEqual(len(paired["ci95"]), 2)
-            self.assertLessEqual(paired["ci95"][0], paired["mean_delta"])
-            self.assertGreaterEqual(paired["ci95"][1], paired["mean_delta"])
+            self.assertIsNone(paired["ci95"], "two fixtures are too few for a stable interval")
         self.assertIsNone(audit["1x2"]["paired_brier_vs_1x2"])
+
+    def test_paired_interval_is_suppressed_below_minimum_sample(self):
+        from omega.engine import candidate_market_audit
+
+        record = {"p": [0.45, 0.25, 0.30, 0.78, 0.56, 0.31, 0.52, 0.70, 0.55, 0.75],
+                  "cs": [["2-1", 0.18]], "hg": 2, "ag": 1}
+        audit = candidate_market_audit([record] * 29)
+        self.assertEqual(audit["dc"]["paired_brier_vs_1x2"]["n"], 29)
+        self.assertIsNotNone(audit["dc"]["paired_brier_vs_1x2"]["mean_delta"])
+        self.assertIsNone(audit["dc"]["paired_brier_vs_1x2"]["ci95"])
+
+    def test_paired_interval_is_reported_at_minimum_sample(self):
+        from omega.engine import candidate_market_audit
+
+        record = {"p": [0.45, 0.25, 0.30, 0.78, 0.56, 0.31, 0.52, 0.70, 0.55, 0.75],
+                  "cs": [["2-1", 0.18]], "hg": 2, "ag": 1}
+        audit = candidate_market_audit([record] * 30)
+        interval = audit["dc"]["paired_brier_vs_1x2"]["ci95"]
+        self.assertEqual(len(interval), 2)
+        self.assertLessEqual(interval[0], audit["dc"]["paired_brier_vs_1x2"]["mean_delta"])
+        self.assertGreaterEqual(interval[1], audit["dc"]["paired_brier_vs_1x2"]["mean_delta"])
 
     def test_empty_audit_reports_null_metrics_not_zero_accuracy(self):
         from omega.engine import candidate_market_audit
