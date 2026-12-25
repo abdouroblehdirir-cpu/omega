@@ -84,3 +84,13 @@ def test_market_metrics_hide_when_denominators_exceed_oos_sample():
     assert "Math.abs(m.hit_rate - m.hits / m.picks) <= 0.001" in source
     assert "Market statistics are hidden because their denominators do not match the evaluation sample size." in source
     assert "marketMetricsValid ? marketSource.find" in source
+
+
+def test_missing_historical_market_diagnostics_are_labelled_unavailable():
+    source = (Path(__file__).parents[1] / "assets/js/performance.js").read_text(
+        encoding="utf-8"
+    )
+    assert "const candidateAuditAvailable = auditKeys.some" in source
+    assert "candidate-market comparison is unavailable in this historical snapshot" in source
+    assert "By-market calibration is unavailable in this historical snapshot." in source
+    assert "candidateAuditAvailable" in source
