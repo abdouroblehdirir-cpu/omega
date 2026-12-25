@@ -1162,3 +1162,28 @@ class SettlementScoreTypeSafetyTests(unittest.TestCase):
         rows = [self.row(2, 1), self.row("0", "3")]
         index = self.build_result_index(rows)
         self.assertEqual(len(index["E0"]), 2)
+
+
+class HistoricalCountPresentationTests(unittest.TestCase):
+    def test_homepage_and_performance_use_the_same_eligible_history_count(self):
+        root = Path(__file__).resolve().parents[1]
+        home = (root / "assets/js/home.js").read_text()
+        performance = (root / "assets/js/performance.js").read_text()
+        self.assertIn("const c = meta.counts;", home)
+        self.assertIn('O.int(c.historical_matches)', home)
+        self.assertIn("const c = perf.counts || meta.counts || {};", performance)
+        self.assertIn("a: O.int(c.historical_matches)", performance)
+        self.assertIn("d: O.int(c.historical_records_total)", performance)
+        self.assertIn("e: O.int(c.historical_excluded_from_model)", performance)
+
+    def test_methodology_has_matching_english_and_french_count_placeholders(self):
+        source = (Path(__file__).resolve().parents[1] / "assets/js/i18n.js").read_text()
+        start = source.index("methods:")
+        end = source.index("disclaimer_title:", start)
+        methods = source[start:end]
+        for placeholder in ("{a}", "{b}", "{c}", "{d}", "{e}"):
+            self.assertIn(placeholder, methods)
+        self.assertIn("eligible historical matches", methods)
+        self.assertIn("matchs historiques admissibles", methods)
+        self.assertIn("raw records", methods)
+        self.assertIn("enregistrements bruts", methods)
