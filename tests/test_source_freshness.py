@@ -252,6 +252,19 @@ if __name__ == "__main__":
     unittest.main()
 
 
+
+class FixtureFeedSchemaTests(unittest.TestCase):
+    def test_football_data_fixture_feed_rejects_html_success_page(self):
+        with patch("omega.fetch.http_get", return_value="<html>temporary error</html>"):
+            with self.assertRaisesRegex(ValueError, "football-data fixtures: invalid CSV schema"):
+                fetch.fetch_fd_fixtures()
+
+    def test_football_data_fixture_feed_accepts_valid_empty_csv(self):
+        payload = "Div,Date,HomeTeam,AwayTeam,Time,AvgH,AvgD,AvgA\\n"
+        with patch("omega.fetch.http_get", return_value=payload):
+            self.assertEqual(fetch.fetch_fd_fixtures(), [])
+
+
 class HistoricalOddsIntegrityTests(unittest.TestCase):
     def test_odds_triplet_never_mixes_families(self):
         row = {
