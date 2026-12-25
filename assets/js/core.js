@@ -93,7 +93,9 @@
     if (!Number.isFinite(generated)) return { cls: "warn", key: "data_aging" };
     const ageMin = (Date.now() - generated) / 60000;
     if (ageMin < -5) return { cls: "warn", key: "data_aging" };
-    if (ageMin < 45) return { cls: "ok", key: "data_fresh" };
+    if (ageMin < 45) return m.pipeline_status === "degraded"
+      ? { cls: "warn", key: "data_degraded" }
+      : { cls: "ok", key: "data_fresh" };
     if (ageMin < 100) return { cls: "warn", key: "data_aging" };
     return { cls: "bad", key: "data_stale" };
   }
