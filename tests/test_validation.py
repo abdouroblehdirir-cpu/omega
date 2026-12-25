@@ -234,6 +234,21 @@ class SourceContributionTests(unittest.TestCase):
 
 
 class FixturePayloadProvenanceTests(unittest.TestCase):
+    def test_two_source_count_cannot_substitute_for_explicit_reconciliation(self):
+        fixture = {
+            "comp": "E0", "home_key": "home", "away_key": "away",
+            "date_eat": "2026-12-25", "kickoff_utc": "2026-12-25T15:00:00Z",
+            "kickoff_eat": "2026-12-25 18:00", "time_tbc": False,
+            "home": "Home FC", "away": "Away FC",
+            "raw_home": "Home FC", "raw_away": "Away FC",
+            "sources": ["football-data", "openfootball"],
+            "identity_status": "resolved",
+        }
+        payload = fixture_payload(fixture, None, {}, None, {}, 0)
+        self.assertTrue(payload["source_agreement"])
+        self.assertFalse(payload["verified"])
+        self.assertFalse(payload["selection_eligible"])
+
     def test_fixture_payload_blocks_unresolved_identity_even_when_two_sources_agree(self):
         fixture = {
             "comp": "E0", "home_key": "unknown", "away_key": "away",
