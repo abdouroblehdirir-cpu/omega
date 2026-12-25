@@ -172,6 +172,18 @@ class HistoricalDuplicateScoreTests(unittest.TestCase):
 
 
 class HistoricalScoreParsingTests(unittest.TestCase):
+    def test_goal_count_rejects_noncanonical_integer_lookalikes(self):
+        from omega.fetch import _goal_count
+        for value in (1.0, "1.0", "1e0", "+1", " 1", -1, True, float("nan")):
+            with self.subTest(value=value):
+                self.assertIsNone(_goal_count(value))
+
+    def test_goal_count_accepts_integer_and_canonical_digit_string(self):
+        from omega.fetch import _goal_count
+        self.assertEqual(_goal_count(2), 2)
+        self.assertEqual(_goal_count("0"), 0)
+        self.assertEqual(_goal_count("12"), 12)
+
     def test_main_league_parser_rejects_fractional_and_negative_goals(self):
         payload = (
             "Date,HomeTeam,AwayTeam,FTHG,FTAG\n"
