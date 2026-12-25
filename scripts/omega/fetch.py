@@ -134,15 +134,30 @@ def slug(s: str) -> str:
 
 
 def to_utc(date_str: str, time_str: str | None, tz_name: str) -> str | None:
-    if not date_str:
-        return None
-    if not time_str:
+    """Convert an unambiguous local kickoff to UTC; reject DST gaps/folds."""
+    if not date_str or not time_str:
         return None
     try:
-        hh, mm = [int(x) for x in time_str.strip()[:5].split(":")]
-        dt = datetime.strptime(date_str, "%Y-%m-%d").replace(hour=hh, minute=mm, tzinfo=ZoneInfo(tz_name))
-        return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    except Exception:  # noqa: BLE001
+        local_date = datetime.strptime(date_str.strip(), "%Y-%m-%d").date()
+        clock = time_str.strip()
+        if not re.fullmatch(r"(?:[01]?\\d|2[0-3]):[0-5]\\d", clock):
+            return None
+        hh, mm = (int(part) for part in clock.split(":"))
+        naive = datetime.combine(local_date, datetime.min.time()).replace(hour=hh, minute=mm)
+        zone = ZoneInfo(tz_name)
+        candidates = []
+        for fold in (0, 1):
+            local = naive.replace(tzinfo=zone, fold=fold)
+            utc = local.astimezone(timezone.utc)
+            # A round trip detects nonexistent wall times; distinct valid offsets
+            # detect ambiguous wall times. Neither case is safe to guess.
+            if utc.astimezone(zone).replace(tzinfo=None) == naive:
+                candidates.append(utc)
+        unique = {candidate for candidate in candidates}
+        if len(unique) != 1:
+            return None
+        return next(iter(unique)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    except (TypeError, ValueError, KeyError):
         return None
 
 
