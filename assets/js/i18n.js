@@ -159,6 +159,7 @@
     b_single: ["Not independently verified", "Non vérifié indépendamment"],
     b_odds: ["Verified odds available", "Cotes vérifiées disponibles"],
     b_no_odds: ["No verified odds", "Aucune cote vérifiée"],
+    odds_unavailable: ["No bookmaker prices: value not assessed.", "Aucune cote bookmaker : valeur non évaluée."],
     b_unrated: ["Outside rated coverage", "Hors couverture notée"],
     b_live: ["IN PLAY · forecast locked", "EN JEU · prévision figée"],
     b_soon: ["STARTING SOON", "BIENTÔT"],
