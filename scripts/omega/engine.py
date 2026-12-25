@@ -666,7 +666,6 @@ def fixture_payload(fx: dict, eng: CompEngine | None, meta: dict, weights: np.nd
                    "fair": _fair(picks["safest"][2]),
                    "qualified": picks["safest"][2] >= C.SAFEST_MIN_CONF},
         "picks": {k: [v[0], round(v[1], 4)] for k, v in picks.items() if k != "safest"},
-        "stars": int(1 + min(4, max(0, int((picks["safest"][2] - 0.62) / 0.055)))),
         "ratings": {"elo_home": round(eng.elo.dr(fx["home"], fx["away"], date.fromordinal(today_ord)) - C.ELO["home"] + 1500 + 0, 1),
                     "elo_diff": round(eng.elo.dr(fx["home"], fx["away"], date.fromordinal(today_ord)), 1),
                     "form_home": round(eng.form.att.get(fx["home"], 1.0), 3),
