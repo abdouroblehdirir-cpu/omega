@@ -368,8 +368,10 @@ def run_walkforward(engines: dict[str, CompEngine], starts: dict[str, int], log=
                     "d": r["date"], "c": comp, "h": r["home"], "a": r["away"], "hg": int(r["hg"]), "ag": int(r["ag"]),
                     "p": [round(float(x), 6) for x in p], "raw": [round(float(x), 6) for x in raw],
                     "mp": mp, "base": base, "cs": cs,
-                    "odds": [r.get("odd_h"), r.get("odd_d"), r.get("odd_a"), r.get("odd_over"), r.get("odd_under")],
-                    "odds_max": [r.get("max_h") or r.get("odd_h"), r.get("max_d") or r.get("odd_d"), r.get("max_a") or r.get("odd_a")],
+                    # Historical odds have no per-selection capture timestamp or
+                    # verified pre-kickoff availability. Keep them out of ROI backtests.
+                    "odds": [None, None, None, None, None],
+                    "odds_max": [None, None, None],
                 }
                 records.append(rec); day_recs.append(rec)
         # settle the day: learn results, update buffers and online weights
