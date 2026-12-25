@@ -57,6 +57,30 @@ class FixturePayloadProvenanceTests(unittest.TestCase):
         self.assertFalse(payload["selection_eligible"])
         self.assertEqual(payload["identity_issues"][0]["side"], "home")
 
+    def test_reversed_fixture_review_conflict_blocks_shortlist_eligibility(self):
+        fixture = {
+            "comp": "E0", "home_key": "home", "away_key": "away",
+            "date_eat": "2026-12-25", "kickoff_utc": "2026-12-25T15:00:00Z",
+            "kickoff_eat": "2026-12-25 18:00", "time_tbc": False,
+            "home": "Home FC", "away": "Away FC",
+            "raw_home": "Home FC", "raw_away": "Away FC",
+            "sources": ["football-data", "openfootball"],
+            "verified": False,
+            "source_conflicts": [{
+                "source": "cross_fixture_check",
+                "provider": "cross_fixture_check",
+                "reason": "reversed_home_away_duplicate_review",
+                "counterpart_index": 1,
+            }],
+        }
+        payload = fixture_payload(fixture, None, {}, None, {}, 0)
+        self.assertFalse(payload["verified"])
+        self.assertFalse(payload["selection_eligible"])
+        self.assertEqual(
+            payload["source_conflicts"][0]["reason"],
+            "reversed_home_away_duplicate_review",
+        )
+
     def test_fixture_payload_preserves_conflicts_and_blocks_shortlist_eligibility(self):
         fixture = {
             "comp": "E0", "home_key": "home", "away_key": "away",
