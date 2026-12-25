@@ -487,6 +487,43 @@ def reconcile_openligadb_history(primary_matches: list[dict], force_fresh: bool 
     return reconciled, status
 
 
+def _deduplicate_history_records(matches: list[dict]) -> list[dict]:
+    """Deduplicate exact fixture keys while quarantining contradictory full-time scores."""
+    grouped: dict[tuple, dict] = {}
+    for original in sorted(matches, key=lambda row: (
+        row.get("date", ""), row.get("comp", ""), row.get("home", ""), row.get("away", ""),
+        str(row.get("_result_source", "")), int(row.get("hg", -1)), int(row.get("ag", -1)),
+    )):
+        row = dict(original)
+        key = (row.get("comp"), row.get("date"), row.get("home"), row.get("away"))
+        if not all(key):
+            continue
+        existing = grouped.get(key)
+        if existing is None:
+            grouped[key] = row
+            continue
+        sources = set(existing.get("_result_sources") or [existing.get("_result_source", "unknown")])
+        sources.update(row.get("_result_sources") or [row.get("_result_source", "unknown")])
+        same_score = (existing.get("hg"), existing.get("ag")) == (row.get("hg"), row.get("ag"))
+        if not same_score:
+            observations = existing.setdefault("_duplicate_score_observations", [{
+                "hg": existing.get("hg"), "ag": existing.get("ag"),
+                "source": existing.get("_result_source", "unknown"),
+            }])
+            observation = {"hg": row.get("hg"), "ag": row.get("ag"),
+                           "source": row.get("_result_source", "unknown")}
+            if observation not in observations:
+                observations.append(observation)
+            existing["_result_verification"] = "conflict"
+            existing["_result_conflict_reason"] = "duplicate_fixture_score_disagreement"
+        existing["_result_sources"] = sorted(sources)
+        if existing.get("_result_verification") != "conflict":
+            existing["_result_verification"] = (
+                "single_source" if len(sources) == 1 else "independently_verified"
+            )
+    return list(grouped.values())
+
+
 def fetch_history(force_fresh: bool = False, log=print):
     """Download + parse all historical results. Returns (matches, competitions, status)."""
     jobs = []
@@ -522,14 +559,8 @@ def fetch_history(force_fresh: bool = False, log=print):
             except Exception as exc:  # noqa: BLE001
                 errors.append(f"{job}: {exc}")
 
-    # de-duplicate (comp, date, home, away)
-    seen, uniq = set(), []
-    for m in sorted(matches, key=lambda x: (x["date"], x["comp"], x["home"])):
-        k = (m["comp"], m["date"], m["home"], m["away"])
-        if k in seen:
-            continue
-        seen.add(k)
-        uniq.append(m)
+    # Preserve identical observations; quarantine conflicting scores instead of first-wins.
+    uniq = _deduplicate_history_records(matches)
 
     uniq, result_reconciliation = reconcile_openligadb_history(uniq, force_fresh=force_fresh, log=log)
     uniq, openfootball_reconciliation = reconcile_openfootball_history(
