@@ -717,16 +717,15 @@ def main() -> int:
     thresholds = [{"threshold": k, "n": v[1], "hits": v[0], "hit_rate": rnd(v[0] / v[1]) if v[1] else None}
                   for k, v in agg["thresholds"].items()]
     v = agg["value"]
+    # Historical prices have no per-selection capture timestamps or verified
+    # pre-kickoff availability. Do not serialize inferred value picks, profit,
+    # ROI, or edge breakdowns from those prices, even as "unavailable" metrics.
     value = {"status": "unavailable",
-             "reason": "Historical odds lack per-selection capture timestamps and verified pre-kickoff availability; ROI is intentionally not calculated.",
-             "picks": v["n"], "wins": v["wins"], "staked": rnd(v["staked"], 2), "profit": rnd(v["profit"], 2),
-             "roi": rnd(v["profit"] / v["staked"]) if v["staked"] else None, "avg_ev": rnd(v["ev_sum"] / v["n"]) if v["n"] else None,
-             "by_market": {k: {"picks": a, "wins": b, "profit": rnd(c, 2)} for k, (a, b, c) in v["by_market"].items()},
-             "by_ev": [{"min_ev": float(k), "picks": a, "wins": b, "profit": rnd(c, 2), "roi": rnd(c / a) if a else None}
-                       for k, (a, b, c) in sorted(v["by_ev"].items())],
-             "by_conf": [{"key": k, "picks": a, "wins": b, "profit": rnd(c, 2), "roi": rnd(c / a) if a else None}
-                         for k, (a, b, c) in v["by_conf"].items()],
-             "min_ev": C.VALUE_MIN_EV, "recent": v["picks"][-40:]}
+             "reason": "Historical odds lack per-selection capture timestamps and verified pre-kickoff availability; historical value and ROI metrics are suppressed.",
+             "picks": 0, "wins": 0, "staked": 0.0, "profit": 0.0,
+             "roi": None, "avg_ev": None,
+             "by_market": {}, "by_ev": [], "by_conf": [],
+             "min_ev": None, "recent": []}
     # bookmaker margins (current season, real historical odds)
     season_start = (today_eat.year if today_eat.month >= 7 else today_eat.year - 1)
     cut = f"{season_start}-07-01"
