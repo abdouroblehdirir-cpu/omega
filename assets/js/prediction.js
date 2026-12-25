@@ -42,9 +42,11 @@
     return ds.find((d) => d >= today) || ds[ds.length - 1] || today;
   }
   function liveState(f) {
-    if (!f.kickoff_utc) return { live: false, soon: false };
+    const status = String(f.status || "").trim().toLowerCase();
+    const live = status === "live" || status === "in_progress";
+    if (!f.kickoff_utc) return { live: live, soon: false };
     const mins = (new Date(f.kickoff_utc).getTime() - Date.now()) / 60000;
-    return { live: mins <= 0 && mins >= -115, soon: mins > 0 && mins <= 60, mins: mins };
+    return { live: live, soon: !live && mins > 0 && mins <= 60, mins: mins };
   }
   function filtered() {
     const p = pred();
