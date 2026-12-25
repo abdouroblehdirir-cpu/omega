@@ -337,17 +337,22 @@ def reconcile_result_records(primary_matches: list[dict], secondary_matches: lis
     return reconciled
 
 def eligible_result_records(matches: list[dict]) -> list[dict]:
-    """Return only score records with acceptable provenance for model use or settlement.
+    """Return only provenance-acceptable records with strictly valid full-time scores.
 
     Single-source records remain usable but explicitly unverified; independently
     corroborated records are also eligible. Conflicted, duplicate-ambiguous,
-    secondary-only, and unclassified records are retained elsewhere for audit,
-    but must not train models or settle live forecasts.
+    secondary-only, unclassified, or malformed-score records are retained
+    elsewhere for audit, but must not train models or settle live forecasts.
     """
     allowed = {"single_source", "independently_verified"}
     return [
         row for row in matches
-        if isinstance(row, dict) and row.get("_result_verification") in allowed
+        if (
+            isinstance(row, dict)
+            and row.get("_result_verification") in allowed
+            and _result_score(row.get("hg")) is not None
+            and _result_score(row.get("ag")) is not None
+        )
     ]
 
 
@@ -357,13 +362,19 @@ def result_provenance_summary(matches: list[dict]) -> dict:
     providers = sorted({source for m in matches for source in (m.get("_result_sources") or [m.get("_result_source") or "unknown"])})
     verified = sum(1 for m in matches if m.get("_result_verification") == "independently_verified")
     conflicts = sum(1 for m in matches if m.get("_result_verification") == "conflict")
+    invalid_scores = sum(
+        1 for m in matches
+        if _result_score(m.get("hg")) is None or _result_score(m.get("ag")) is None
+    )
+    model_eligible = len(eligible_result_records(matches))
     duplicate = sum(1 for m in matches if m.get("_result_verification") == "unresolved_duplicate_secondary")
     unknown = sum(1 for m in matches if m.get("_result_verification") not in
                   {"single_source", "independently_verified", "conflict", "unresolved_duplicate_secondary"})
     return {
         "total": total,
-        "model_eligible": sum(1 for m in matches if m.get("_result_verification") in {"single_source", "independently_verified"}),
-        "excluded_from_model_use": total - sum(1 for m in matches if m.get("_result_verification") in {"single_source", "independently_verified"}),
+        "model_eligible": model_eligible,
+        "excluded_from_model_use": total - model_eligible,
+        "invalid_score_records": invalid_scores,
         "independently_verified": verified,
         "single_source": sum(1 for m in matches if m.get("_result_verification") == "single_source"),
         "conflicts": conflicts,
