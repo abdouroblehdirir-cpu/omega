@@ -12,7 +12,7 @@
     const dates = (pred.dates || []).slice().sort();
     const date = dates.includes(today) ? today : (dates.find((d) => d >= today) || dates[dates.length - 1] || today);
     const all = pred.fixtures.filter((f) => f.date_eat === date);
-    const rated = all.filter((f) => f.rated).sort((a, b) => (b.safest ? b.safest.p : 0) - (a.safest ? a.safest.p : 0));
+    const rated = all.filter((f) => f.rated && f.selection_eligible === true).sort((a, b) => (b.safest ? b.safest.p : 0) - (a.safest ? a.safest.p : 0));
     return { date: date, isToday: date === today, all: all, rated: rated };
   }
 
@@ -103,7 +103,7 @@
     const pend = lr.pending || 0, settled = lr.settled || 0;
     const nextRated = (function () {
       const by = {};
-      (pred.fixtures || []).forEach((f) => { if (f.rated && f.date_eat > sl.date) by[f.date_eat] = (by[f.date_eat] || 0) + 1; });
+      (pred.fixtures || []).forEach((f) => { if (f.rated && f.selection_eligible === true && f.date_eat > sl.date) by[f.date_eat] = (by[f.date_eat] || 0) + 1; });
       const ds = Object.keys(by).sort();
       return ds.find((d) => by[d] > sl.rated.length) || ds[0] || null;
     })();
