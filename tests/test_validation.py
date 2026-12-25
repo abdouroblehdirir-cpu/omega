@@ -1,3 +1,4 @@
+from datetime import date
 import json
 import sys
 import unittest
@@ -9,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from omega.fetch import TeamResolver, _parse_openfootball_result_season, _parse_openligadb_season, reconcile_openligadb_history
 from omega.validation import agreeing_sources, exclude_conflicted_provider_sources, independent_source_count, provider_observation_conflicts, reconcile_fixture_sources, reconcile_result_records, result_provenance_summary, reversed_fixture_duplicate_candidates, source_contributed, wilson_interval
 from omega.engine import fixture_payload
+from omega.update import live_record
 
 
 class SourceContributionTests(unittest.TestCase):
@@ -602,3 +604,38 @@ class FixtureAgreementTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+
+
+class LiveLedgerEligibilityTests(unittest.TestCase):
+    def test_live_metrics_ignore_legacy_and_unverified_entries(self):
+        eligible = {
+            "selection_eligible": True, "status": "settled",
+            "date_eat": "2026-12-20", "top_hit": True, "safest_hit": True,
+            "brier": 0.2, "logloss": 0.4,
+        }
+        legacy = {
+            "status": "settled", "date_eat": "2026-12-20",
+            "top_hit": False, "safest_hit": False, "brier": 0.9, "logloss": 1.8,
+        }
+        unverified_pending = {
+            "selection_eligible": False, "status": "pending",
+            "date_eat": "2026-12-26",
+        }
+        result = live_record([eligible, legacy, unverified_pending], date.fromisoformat("2026-12-25"))
+        self.assertEqual(result["settled"], 1)
+        self.assertEqual(result["hits"], 1)
+        self.assertEqual(result["pending"], 0)
+        self.assertEqual(result["void"], 0)
+        self.assertEqual(result["hit_rate"], 1.0)
+
+    def test_legacy_only_ledger_does_not_claim_a_live_track_record(self):
+        legacy = {
+            "status": "settled", "date_eat": "2026-12-20",
+            "top_hit": True, "safest_hit": True, "brier": 0.1, "logloss": 0.2,
+        }
+        result = live_record([legacy], date.fromisoformat("2026-12-25"))
+        self.assertEqual(result["settled"], 0)
+        self.assertIsNone(result["hit_rate"])
+        self.assertEqual(result["pending"], 0)
