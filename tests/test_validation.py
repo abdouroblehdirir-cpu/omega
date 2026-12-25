@@ -1187,3 +1187,10 @@ class HistoricalCountPresentationTests(unittest.TestCase):
         self.assertIn("matchs historiques admissibles", methods)
         self.assertIn("raw records", methods)
         self.assertIn("enregistrements bruts", methods)
+
+
+class PredictionCenterTimeWindowTests(unittest.TestCase):
+    def test_upcoming_time_filter_excludes_past_and_invalid_kickoffs(self):
+        source = (Path(__file__).resolve().parents[1] / "assets/js/prediction.js").read_text()
+        self.assertIn("const delta = new Date(f.kickoff_utc).getTime() - now;", source)
+        self.assertIn("return Number.isFinite(delta) && delta >= 0 && delta <= hrs * 36e5;", source)
