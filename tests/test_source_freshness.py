@@ -246,8 +246,8 @@ class HistoricalOddsIntegrityTests(unittest.TestCase):
 
     def test_historical_parser_keeps_average_and_maximum_families_separate(self):
         csv_text = (
-            "Date,HomeTeam,AwayTeam,FTHG,FTAG,AvgH,AvgD,AvgA,MaxH,MaxD,MaxA,B365H,B365D,B365A\\n"
-            "01/08/2026,Home,Away,2,1,1.80,,4.20,1.75,3.50,4.50,1.85,3.40,4.30\\n"
+            "Date,HomeTeam,AwayTeam,FTHG,FTAG,AvgH,AvgD,AvgA,MaxH,MaxD,MaxA,B365H,B365D,B365A\n"
+            "01/08/2026,Home,Away,2,1,1.80,,4.20,1.75,3.50,4.50,1.85,3.40,4.30\n"
         )
         with patch.dict(fetch.C.MAIN_LEAGUES, {"E0": ("England", "Angleterre", "England", "Angleterre")}):
             row = fetch._parse_fd_season(csv_text, "E0")[0]
