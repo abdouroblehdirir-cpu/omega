@@ -163,6 +163,36 @@ class CalibrationClassBalanceTests(unittest.TestCase):
 
 
 class MarketAggregationCountTests(unittest.TestCase):
+    def test_safest_reliability_is_separated_by_selected_market(self):
+        from omega.engine import aggregate, MODEL_NAMES
+
+        def record(probabilities, home_goals, away_goals):
+            return {
+                "d": "2026-12-20", "c": "E0", "h": "Home FC", "a": "Away FC",
+                "hg": home_goals, "ag": away_goals, "p": probabilities,
+                "mp": [[0.40, 0.30, 0.30] for _ in MODEL_NAMES],
+                "base": [0.40, 0.30, 0.30],
+                "cs": [["1-0", 0.20], ["2-0", 0.12], ["0-0", 0.10]],
+                "odds": [None, None, None, None, None],
+                "odds_max": [None, None, None],
+            }
+
+        # Both safest selections are 80%, but one is double chance (a win)
+        # and the other is Over 1.5 (a loss).
+        dc = record([0.40, 0.40, 0.20, 0.70, 0.40, 0.30, 0.40,
+                     0.80, 0.60, 0.60], 1, 0)
+        ou15 = record([0.35, 0.35, 0.30, 0.80, 0.40, 0.30, 0.40,
+                       0.70, 0.65, 0.65], 0, 0)
+        result = aggregate([dc, ou15], {})
+
+        self.assertEqual(result["bands_safest"]["0.8"], [1, 2, 1.6])
+        self.assertEqual(result["bands_safest_by_market"]["dc"]["0.8"], [1, 1, 0.8])
+        self.assertEqual(result["bands_safest_by_market"]["ou15"]["0.8"], [0, 1, 0.8])
+        self.assertAlmostEqual(result["ece_safest_by_market"]["dc"], 0.0)
+        self.assertAlmostEqual(result["ece_safest_by_market"]["ou15"], 0.8)
+        self.assertEqual(result["thresholds_safest_by_market"]["dc"]["0.80"], [1, 1])
+        self.assertEqual(result["thresholds_safest_by_market"]["ou15"]["0.80"], [0, 1])
+
     def test_each_market_counts_one_forecast_per_match(self):
         from omega.engine import aggregate, MARKET_ORDER, MODEL_NAMES
 
