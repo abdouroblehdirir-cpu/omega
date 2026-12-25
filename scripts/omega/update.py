@@ -178,7 +178,7 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
              "raw_name": raw_home if side == "home" else raw_away}
             for side, item in details if item["status"] != "resolved"
         ]
-        add_source(entry, provider, fixture["date"], fixture.get("kickoff_utc"), raw_home, raw_away)
+        add_source(entry, provider, fixture["date"], fixture.get("kickoff_utc"), raw_home, raw_away, fixture.get("provider_event_id"))
         entry["time_tbc"] = fixture.get("kickoff_utc") is None
         return entry
 
@@ -317,7 +317,7 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
                 {"side": "away", "status": "unresolved", "reason": "no_competition_scoped_resolution",
                  "raw_name": f["raw_away"]},
             ]
-            add_source(e, "thesportsdb", f["date"], f["kickoff_utc"])
+            add_source(e, "thesportsdb", f["date"], f["kickoff_utc"], provider_event_id=f.get("provider_event_id"))
             e["ts_league"] = f.get("league")
         sources["thesportsdb"] = {"ok": feed_stats.get("succeeded", 0) > 0, "fixtures": len(tss), **feed_audit_fields(feed_stats), **source_audit_fields()}
     except Exception as exc:  # noqa: BLE001
