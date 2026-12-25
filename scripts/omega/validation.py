@@ -273,7 +273,7 @@ def confirmed_fixture_kickoff(source_values: dict[str, str], agreeing: list[str]
 
 
 
-_SCORE_TEXT = re.compile(r"(?:0|[1-9][0-9]*)\\Z", re.ASCII)
+_SCORE_TEXT = re.compile(r"(?:0|[1-9][0-9]*)\Z", re.ASCII)
 
 
 def _result_score(value):
