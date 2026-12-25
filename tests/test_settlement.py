@@ -145,7 +145,7 @@ class SettlementResolverTests(unittest.TestCase):
 
     def test_ambiguous_old_forecast_is_not_auto_voided(self):
         rows = self.history[:1] + [dict(self.history[0], hg=1, ag=0)]
-        pending = dict(self.entry, id="P1-ambiguous-old", status="pending")
+        pending = dict(self.entry, id="P1-ambiguous-old", status="pending", selection_eligible=True)
         settled = settle_ledger(
             [pending], build_result_index(rows), self.resolver, date(2027, 1, 5),
             datetime(2027, 1, 5, tzinfo=timezone.utc),
@@ -163,7 +163,7 @@ class SettlementResolverTests(unittest.TestCase):
         self.assertNotIn("settlement_audit", settled[0])
 
     def test_old_unmatched_forecast_is_voided_only_after_fourteen_days(self):
-        pending = dict(self.entry, id="P1-expired", status="pending")
+        pending = dict(self.entry, id="P1-expired", status="pending", selection_eligible=True)
         settled = settle_ledger(
             [pending], {}, self.resolver, date(2027, 1, 6),
             datetime(2027, 1, 6, tzinfo=timezone.utc),
