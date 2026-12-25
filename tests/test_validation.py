@@ -900,3 +900,41 @@ class LiveLedgerEligibilityTests(unittest.TestCase):
         self.assertIn("1 rated fixtures", news[0]["en"])
         self.assertTrue(all("Unverified FC" not in item["en"] for item in news))
         self.assertTrue(any("Eligible FC" in item["en"] for item in news))
+
+
+class TeamIdentityBoundaryTests(unittest.TestCase):
+    def test_generic_atletico_alias_is_not_guessed(self):
+        resolver = TeamResolver([
+            {"comp": "SP1", "home": "Ath Madrid", "away": "Ath Bilbao"},
+        ])
+        detail = resolver.resolve_detail("SP1", "Atletico")
+        self.assertEqual(detail["status"], "ambiguous")
+        self.assertEqual(detail["reason"], "generic_alias_requires_exact_identity")
+        self.assertIsNone(detail["team"])
+
+    def test_explicit_alias_only_resolves_inside_its_competition(self):
+        resolver = TeamResolver([
+            {"comp": "E0", "home": "Man United", "away": "Arsenal"},
+            {"comp": "D1", "home": "Other United", "away": "Bayern Munich"},
+        ])
+        self.assertEqual(resolver.resolve_detail("E0", "Manchester United"),
+                         {"status": "resolved", "team": "Man United",
+                          "reason": "explicit_alias"})
+        self.assertEqual(resolver.resolve_detail("D1", "Manchester United")["status"],
+                         "unresolved")
+
+    def test_normalized_name_collision_is_not_resolved_by_first_match(self):
+        resolver = TeamResolver([
+            {"comp": "TEST", "home": "Paris", "away": "Paris FC"},
+        ])
+        detail = resolver.resolve_detail("TEST", "Paris F.C.")
+        self.assertEqual(detail["status"], "ambiguous")
+        self.assertEqual(detail["reason"], "normalized_name_collision")
+        self.assertIsNone(detail["team"])
+
+    def test_exact_canonical_name_survives_normalized_collision(self):
+        resolver = TeamResolver([
+            {"comp": "TEST", "home": "Paris", "away": "Paris FC"},
+        ])
+        self.assertEqual(resolver.resolve("TEST", "Paris"), "Paris")
+        self.assertEqual(resolver.resolve("TEST", "Paris FC"), "Paris FC")
