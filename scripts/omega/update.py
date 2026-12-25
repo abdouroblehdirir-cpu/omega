@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from omega import config as C          # noqa: E402
 from omega import engine as E          # noqa: E402
 from omega import fetch as F           # noqa: E402
-from omega.validation import exclude_conflicted_provider_sources, independent_source_count, provider_observation_conflicts, reconcile_fixture_sources, result_provenance_summary, reversed_fixture_duplicate_candidates, source_contributed, wilson_interval  # noqa: E402
+from omega.validation import exclude_conflicted_provider_sources, independent_source_count, provider_observation_conflicts, reconcile_fixture_sources, result_provenance_summary, eligible_result_records, reversed_fixture_duplicate_candidates, source_contributed, wilson_interval  # noqa: E402
 from omega.models import MODEL_NAMES   # noqa: E402
 from omega.settlement import build_result_index, build_settlement_diagnostics, resolve_result  # noqa: E402
 
@@ -578,8 +578,13 @@ def main() -> int:
     # 1) data
     matches, comps, hist_status = F.fetch_history()
     result_provenance = result_provenance_summary(matches)
+    # Preserve the complete feed result set for provenance reporting, but only
+    # use records with known-safe provenance in model training and team mapping.
+    model_matches = eligible_result_records(matches)
+    excluded_model_rows = len(matches) - len(model_matches)
+    log(f"[history] excluded {excluded_model_rows} disputed, ambiguous, or unclassified score records from model use")
     by_comp = defaultdict(list)
-    for m in matches:
+    for m in model_matches:
         by_comp[m["comp"]].append(m)
 
     # 2) fixtures
@@ -620,8 +625,8 @@ def main() -> int:
     ledger_path = C.DATA_DIR / "ledger.json"
     ledger = read_json(ledger_path, {"live": []}) or {"live": []}
     live = ledger.get("live", [])
-    results_index = build_result_index(matches)
-    settlement_resolver = F.TeamResolver(matches)
+    results_index = build_result_index(model_matches)
+    settlement_resolver = F.TeamResolver(model_matches)
     settlement_diagnostics = build_settlement_diagnostics(
         live, results_index, settlement_resolver, today_eat=today_eat.date()
     )
