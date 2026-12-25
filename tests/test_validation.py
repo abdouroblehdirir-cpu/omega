@@ -13,6 +13,29 @@ from omega.engine import fixture_payload
 from omega.update import build_news, live_record
 
 
+class SafestPresentationIntegrityTests(unittest.TestCase):
+    def test_engine_does_not_publish_unvalidated_star_rating(self):
+        source = (Path(__file__).resolve().parents[1] / "scripts/omega/engine.py").read_text()
+        self.assertNotIn('"stars": int(', source)
+
+    def test_prediction_center_does_not_render_star_rating(self):
+        source = (Path(__file__).resolve().parents[1] / "assets/js/prediction.js").read_text()
+        self.assertNotIn("O.stars(f.stars)", source)
+
+    def test_safest_surfaces_rank_by_probability_after_qualification(self):
+        root = Path(__file__).resolve().parents[1]
+        home = (root / "assets/js/home.js").read_text()
+        prediction = (root / "assets/js/prediction.js").read_text()
+        self.assertIn(
+            'sl.rated.filter((f) => f.safest && f.safest.qualified === true).slice().sort((a, b) => b.safest.p - a.safest.p)',
+            home,
+        )
+        self.assertIn(
+            'eligible.filter((f) => f.safest && f.safest.qualified === true).slice().sort((a, b) => b.safest.p - a.safest.p)',
+            prediction,
+        )
+
+
 class HomepageSafestQualificationTests(unittest.TestCase):
     def test_homepage_safe_fallback_requires_explicit_qualification(self):
         source = (Path(__file__).resolve().parents[1] / "assets/js/home.js").read_text()
