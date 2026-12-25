@@ -248,10 +248,7 @@
     const rated = list.filter((f) => f.rated);
     const eligible = rated.filter((f) => f.selection_eligible === true);
     if (st.safest) {
-      const safe = eligible.filter((f) => f.safest && f.safest.qualified === true).slice().sort((a, b) => {
-        const sa = isShort(a.safest) ? 1 : 0, sb = isShort(b.safest) ? 1 : 0;
-        return sa - sb || b.safest.p - a.safest.p;
-      }).slice(0, 8);
+      const safe = eligible.filter((f) => f.safest && f.safest.qualified === true).slice().sort((a, b) => b.safest.p - a.safest.p).slice(0, 8);
       const allVals = [];
       eligible.forEach((f) => (f.value || []).forEach((v) => allVals.push({ f: f, v: v })));
       allVals.sort((a, b) => b.v.ev - a.v.ev);
