@@ -275,6 +275,30 @@ class FixturePayloadProvenanceTests(unittest.TestCase):
         self.assertFalse(payload["verified"])
         self.assertFalse(payload["selection_eligible"])
 
+    def test_fixture_payload_blocks_ambiguous_identity_even_with_two_sources(self):
+        fixture = {
+            "comp": "E0", "home_key": "home", "away_key": "away",
+            "date_eat": "2026-12-25", "kickoff_utc": "2026-12-25T15:00:00Z",
+            "kickoff_eat": "2026-12-25 18:00", "time_tbc": False,
+            "home": "Home FC", "away": "Away FC",
+            "raw_home": "Home FC", "raw_away": "Away FC",
+            "sources": ["football-data", "openfootball"], "verified": True,
+            "identity_status": "ambiguous",
+            "identity_issues": [{
+                "status": "ambiguous",
+                "reason": "provider_internal_event_id_conflict",
+            }],
+        }
+        payload = fixture_payload(fixture, None, {}, None, {}, 0)
+        self.assertTrue(payload["source_agreement"])
+        self.assertFalse(payload["verified"])
+        self.assertEqual(payload["identity_status"], "ambiguous")
+        self.assertFalse(payload["selection_eligible"])
+        self.assertEqual(
+            payload["identity_issues"][0]["reason"],
+            "provider_internal_event_id_conflict",
+        )
+
     def test_fixture_payload_blocks_unresolved_identity_even_when_two_sources_agree(self):
         fixture = {
             "comp": "E0", "home_key": "unknown", "away_key": "away",
