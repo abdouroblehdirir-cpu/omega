@@ -740,6 +740,21 @@ def main() -> int:
              for k, v in sorted(agg["bands"].items()) if v[1] > 0]
     bands_safest = [{"band": k, "n": v[1], "hits": v[0], "hit_rate": rnd(v[0] / v[1]), "avg_pred": rnd(v[2] / v[1])}
                     for k, v in sorted(agg["bands_safest"].items()) if v[1] > 0]
+    bands_safest_by_market = [
+        {"market": market, "ece": rnd(agg["ece_safest_by_market"].get(market)),
+         "bands": [{"band": band, "n": values[1], "hits": values[0],
+                    "hit_rate": rnd(values[0] / values[1]),
+                    "avg_pred": rnd(values[2] / values[1])}
+                   for band, values in sorted(market_bands.items()) if values[1] > 0]}
+        for market, market_bands in sorted(agg["bands_safest_by_market"].items())
+    ]
+    thresholds_safest_by_market = [
+        {"market": market,
+         "thresholds": [{"threshold": threshold, "n": counts[1], "hits": counts[0],
+                         "hit_rate": rnd(counts[0] / counts[1]) if counts[1] else None}
+                        for threshold, counts in values.items()]}
+        for market, values in sorted(agg["thresholds_safest_by_market"].items())
+    ]
     thresholds = [{"threshold": k, "n": v[1], "hits": v[0], "hit_rate": rnd(v[0] / v[1]) if v[1] else None}
                   for k, v in agg["thresholds"].items()]
     v = agg["value"]
@@ -824,7 +839,10 @@ def main() -> int:
         "omega": omega, "league_baseline": league_baseline, "prev12": prev12,
         "models": models, "markets": markets, "leagues": leagues, "seasons": seasons, "monthly": monthly,
         "uncertainty": uncertainty, "result_provenance": result_provenance,
-        "bands": bands, "bands_safest": bands_safest, "thresholds": thresholds, "value": value,
+        "bands": bands, "bands_safest": bands_safest,
+        "bands_safest_by_market": bands_safest_by_market,
+        "thresholds": thresholds, "thresholds_safest_by_market": thresholds_safest_by_market,
+        "value": value,
         "bookmaker_margins": margins, "live_record": lr, "gate": gate,
         "calibration": calib, "weights": mw,
         "window": {"start_main": C.BACKTEST_START_MAIN, "start_extra": C.BACKTEST_START_EXTRA,
