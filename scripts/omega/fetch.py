@@ -14,7 +14,9 @@ from __future__ import annotations
 import csv
 import io
 import json
+import os
 import re
+import tempfile
 import threading
 import time
 import unicodedata
@@ -53,14 +55,38 @@ def http_get(url: str, timeout: int = 30, retries: int = 2) -> str:
 
 
 def cached_get(url: str, cache_name: str, max_age_h: float = 12.0, fresh: bool = False) -> str:
+    """Read only a readable, non-future cache entry; refresh atomically otherwise."""
     path = C.CACHE_DIR / cache_name
-    if path.exists() and not fresh:
-        age_h = (time.time() - path.stat().st_mtime) / 3600.0
-        if age_h <= max_age_h:
-            return path.read_text(encoding="utf-8")
+    if not fresh:
+        try:
+            age_h = (time.time() - path.stat().st_mtime) / 3600.0
+            if 0 <= age_h <= max_age_h:
+                return path.read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            # Missing, unreadable, or concurrently replaced cache: fetch a new copy.
+            pass
+
+    # A failed request raises; stale cache is deliberately never used as a fallback.
     txt = http_get(url)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(txt, encoding="utf-8")
+    temp_path = None
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=path.parent,
+            prefix=f".{path.name}.", suffix=".tmp", delete=False,
+        ) as cache_file:
+            temp_path = cache_file.name
+            cache_file.write(txt)
+            cache_file.flush()
+            os.fsync(cache_file.fileno())
+        os.replace(temp_path, path)
+    except OSError:
+        # Cache persistence is best-effort; the successfully fetched payload remains usable.
+        if temp_path:
+            try:
+                os.unlink(temp_path)
+            except OSError:
+                pass
     return txt
 
 
