@@ -884,18 +884,15 @@ class LiveLedgerEligibilityTests(unittest.TestCase):
             "xg": {"home": 1.2, "away": 0.9},
             "probs": {"1x2": [0.45, 0.30, 0.25]}, "value": [],
         }
-        news = build_news(
-            [fixture], {}, {"today_eat": "2026-12-25",
-                            "counts": {"fixtures_verified": 1, "fixtures_total": 1}},
-            {},
-        )
+        perf = {"omega": {"logloss": 0.9}, "league_baseline": {"logloss": 1.0},
+                "live_record": {"settled": 0, "pending": 0}}
+        meta = {"today_eat": "2026-12-25",
+                "counts": {"fixtures_verified": 1, "fixtures_total": 1,
+                           "historical_matches": 3000, "walkforward_matches": 2500}}
+        news = build_news([fixture], perf, meta, {})
         self.assertFalse(any(item["kind"] == "safest" for item in news))
         fixture["safest"]["qualified"] = True
-        news = build_news(
-            [fixture], {}, {"today_eat": "2026-12-25",
-                            "counts": {"fixtures_verified": 1, "fixtures_total": 1}},
-            {},
-        )
+        news = build_news([fixture], perf, meta, {})
         self.assertTrue(any(item["kind"] == "safest" for item in news))
 
 
