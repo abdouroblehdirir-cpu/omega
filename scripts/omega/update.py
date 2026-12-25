@@ -459,10 +459,44 @@ def _settled_window(settled: list[dict]) -> dict:
             "safest_hit_rate": rnd(sh / len(safest)) if safest else None}
 
 
+def _valid_settled_live_entry(entry: dict) -> bool:
+    """Accept only complete, provenance-labelled settlements in public metrics."""
+    if not isinstance(entry, dict) or entry.get("status") != "settled":
+        return False
+    if entry.get("selection_eligible") is not True:
+        return False
+    if entry.get("settlement_verification") not in {"single_source", "independently_verified"}:
+        return False
+    try:
+        date.fromisoformat(str(entry.get("date_eat", "")))
+        score = entry.get("score")
+        probs = entry.get("p1x2")
+        brier, logloss = float(entry.get("brier")), float(entry.get("logloss"))
+        if (not isinstance(score, list) or len(score) != 2
+                or any(type(x) is not int or x < 0 for x in score)):
+            return False
+        if (not isinstance(probs, list) or len(probs) != 3
+                or any(isinstance(x, bool) or not math.isfinite(float(x)) for x in probs)):
+            return False
+        if any(float(x) < 0 or float(x) > 1 for x in probs):
+            return False
+        if abs(sum(float(x) for x in probs) - 1.0) > 0.02:
+            return False
+        if not (math.isfinite(brier) and 0 <= brier <= 2 and math.isfinite(logloss) and logloss >= 0):
+            return False
+        if type(entry.get("top_hit")) is not bool:
+            return False
+        if entry.get("safest_hit") is not None and type(entry.get("safest_hit")) is not bool:
+            return False
+    except (TypeError, ValueError, OverflowError):
+        return False
+    return True
+
+
 def live_record(live: list[dict], today_eat: date | None = None) -> dict:
     # Legacy ledger entries without an explicit eligibility flag are audit-only.
     eligible = [e for e in live if e.get("selection_eligible") is True]
-    settled = [e for e in eligible if e.get("status") == "settled"]
+    settled = [e for e in eligible if _valid_settled_live_entry(e)]
     n = len(settled)
     void = sum(1 for e in eligible if e.get("status") == "void")
     pending = sum(1 for e in eligible if e.get("status") == "pending")
