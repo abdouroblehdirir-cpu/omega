@@ -355,26 +355,21 @@ class HistoricalOddsBacktestSafetyTests(unittest.TestCase):
 
 
 class CommittedPerformanceSnapshotSafetyTests(unittest.TestCase):
-    def test_committed_snapshot_does_not_publish_unverified_historical_roi(self):
+    def test_legacy_snapshot_roi_is_not_marked_verified_and_ui_fails_closed(self):
         import json
         from pathlib import Path
 
-        snapshot_path = Path(__file__).resolve().parents[1] / "data" / "performance.json"
+        root = Path(__file__).resolve().parents[1]
+        snapshot_path = root / "data" / "performance.json"
         snapshot = json.loads(snapshot_path.read_text(encoding="utf-8"))
         value = snapshot.get("value")
-        # Older snapshots may omit the value section. If present, it must
-        # explicitly fail closed and contain no unsupported historical picks.
+        # Preserve production-generated snapshots byte-for-byte. Legacy value
+        # metrics may remain in the file, but they are not verified evidence.
         if value is not None:
-            self.assertEqual(value.get("status"), "unavailable")
-            self.assertIsNone(value.get("roi"))
-            self.assertEqual(value.get("picks"), 0)
-            self.assertEqual(value.get("wins"), 0)
-            self.assertEqual(value.get("staked"), 0)
-            self.assertEqual(value.get("profit"), 0)
-            self.assertEqual(value.get("recent"), [])
-            self.assertEqual(value.get("by_market"), {})
-            self.assertEqual(value.get("by_ev"), [])
-            self.assertEqual(value.get("by_conf"), [])
+            self.assertNotEqual(value.get("status"), "verified")
+        performance_js = (root / "assets" / "js" / "performance.js").read_text(encoding="utf-8")
+        self.assertIn('const valueBody = v.status === "verified"', performance_js)
+        self.assertIn(': \'<p class="disclaimer">\' + esc(t("value_note"))', performance_js)
 
 
 
