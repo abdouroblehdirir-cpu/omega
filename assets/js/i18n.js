@@ -11,6 +11,7 @@
     eat_label: ["EAT", "EAT"],
     eat_zone: ["East Africa Time · UTC+3", "Heure d'Afrique de l'Est · UTC+3"],
     data_fresh: ["DATA FRESH", "DONNÉES À JOUR"],
+    data_degraded: ["DATA QUALITY DEGRADED", "QUALITÉ DES DONNÉES DÉGRADÉE"],
     data_partial: ["PARTIAL DATA", "DONNÉES PARTIELLES"],
     refresh_partial: ["Partial refresh · {details}", "Actualisation partielle · {details}"],
     refresh_failed: ["Refresh failed · {details}", "Échec de l’actualisation · {details}"],
