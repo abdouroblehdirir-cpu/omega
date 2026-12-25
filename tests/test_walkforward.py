@@ -464,10 +464,12 @@ class WalkforwardTemporalBoundaryTests(unittest.TestCase):
         engine.pois.fitted = True
         engine.dc.fitted = True
         engine.bp.fitted = True
-        with patch.object(engine.pois, "fit", side_effect=capture_fit), \\
-             patch.object(engine.dc, "fit", side_effect=capture_fit), \\
-             patch.object(engine.bp, "fit", side_effect=capture_fit), \\
-             patch.object(engine.elo, "fit_mapping", return_value=None):
+        with (
+            patch.object(engine.pois, "fit", side_effect=capture_fit),
+            patch.object(engine.dc, "fit", side_effect=capture_fit),
+            patch.object(engine.bp, "fit", side_effect=capture_fit),
+            patch.object(engine.elo, "fit_mapping", return_value=None),
+        ):
             self.assertTrue(engine.fit_for(forecast_day))
 
         self.assertEqual(captured, [(30, 30, 30, 30, 30)] * 3)
