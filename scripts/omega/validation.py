@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
+import re
 
 
 def source_contributed(status: dict) -> bool:
@@ -271,6 +272,21 @@ def confirmed_fixture_kickoff(source_values: dict[str, str], agreeing: list[str]
 
 
 
+
+_SCORE_TEXT = re.compile(r"(?:0|[1-9][0-9]*)\\Z", re.ASCII)
+
+
+def _result_score(value):
+    """Parse a canonical non-negative score without truncating or coercing booleans."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if value >= 0 else None
+    if isinstance(value, str) and _SCORE_TEXT.fullmatch(value):
+        return int(value)
+    return None
+
+
 def reconcile_result_records(primary_matches: list[dict], secondary_matches: list[dict]) -> list[dict]:
     """Attach exact-match verification from one or more independent result providers.
 
@@ -296,11 +312,13 @@ def reconcile_result_records(primary_matches: list[dict], secondary_matches: lis
             other = candidates[0]
             provider = str(other.get("_result_source") or "OpenLigaDB")
             sources.add(provider)
-            try:
-                same_score = (int(row["hg"]), int(row["ag"])) == (
-                    int(other["hg"]), int(other["ag"]))
-            except (KeyError, TypeError, ValueError):
-                same_score = False
+            primary_score = (_result_score(row.get("hg")), _result_score(row.get("ag")))
+            secondary_score = (_result_score(other.get("hg")), _result_score(other.get("ag")))
+            same_score = (
+                None not in primary_score
+                and None not in secondary_score
+                and primary_score == secondary_score
+            )
             row["_result_verification"] = (
                 "conflict" if not same_score or previous == "conflict"
                 else "independently_verified"
