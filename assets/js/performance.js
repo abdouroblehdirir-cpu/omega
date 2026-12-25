@@ -310,7 +310,7 @@
     function validSettledEntry(e) {
       if (!e || e.status !== "settled" || e.selection_eligible !== true ||
           !["single_source", "independently_verified"].includes(e.settlement_verification) ||
-          typeof e.date_eat !== "string" || !/^\\d{4}-\\d{2}-\\d{2}$/.test(e.date_eat) ||
+          typeof e.date_eat !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(e.date_eat) ||
           !Array.isArray(e.score) || e.score.length !== 2 ||
           !e.score.every((x) => Number.isInteger(x) && x >= 0) ||
           !Array.isArray(e.p1x2) || e.p1x2.length !== 3 ||
