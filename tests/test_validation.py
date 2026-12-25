@@ -81,6 +81,29 @@ class FixturePayloadProvenanceTests(unittest.TestCase):
             "reversed_home_away_duplicate_review",
         )
 
+    def test_fixture_payload_blocks_rated_output_with_thin_team_history(self):
+        class ThinHistoryEngine:
+            tidx = {"Home FC": 0, "Away FC": 1}
+
+            def fit_for(self, ordinal, force=False):
+                return True
+
+            def has_minimum_team_history(self, home, away):
+                return False
+
+        fixture = {
+            "comp": "E0", "home_key": "home", "away_key": "away",
+            "date_eat": "2026-12-25", "kickoff_utc": "2026-12-25T15:00:00Z",
+            "kickoff_eat": "2026-12-25 18:00", "time_tbc": False,
+            "home": "Home FC", "away": "Away FC",
+            "raw_home": "Home FC", "raw_away": "Away FC",
+            "sources": ["football-data", "openfootball"], "verified": True,
+            "identity_status": "resolved",
+        }
+        payload = fixture_payload(fixture, ThinHistoryEngine(), {}, None, {}, 0)
+        self.assertFalse(payload["rated"])
+        self.assertEqual(payload["reason"], "insufficient_team_history")
+
     def test_fixture_payload_blocks_selection_when_kickoff_time_is_unknown(self):
         fixture = {
             "comp": "E0", "home_key": "home", "away_key": "away",
