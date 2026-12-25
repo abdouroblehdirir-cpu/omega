@@ -333,6 +333,7 @@
     cov_ou: ["With over/under 2.5 odds", "Avec cotes plus/moins 2,5"],
     cov_verified: ["Verified by 2+ sources", "Vérifiés par 2+ sources"],
     cov_sources: ["Data sources on the last run", "Sources de données à la dernière exécution"],
+    cov_source_freshness_note: ["A successful request only confirms that a feed responded and its records were processed. It does not prove the provider has published current data. Upstream data age is UNKNOWN unless the provider supplies a verifiable publication timestamp.", "Une requête réussie confirme uniquement que le flux a répondu et que ses données ont été traitées. Elle ne prouve pas que le fournisseur a publié des données à jour. L’ancienneté des données reste INCONNUE sauf si le fournisseur fournit un horodatage de publication vérifiable."],
     col_source: ["Source", "Source"],
     col_status: ["Status", "Statut"],
     col_fixtures: ["Fixtures", "Matchs"],
