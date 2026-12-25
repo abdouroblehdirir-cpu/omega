@@ -1039,6 +1039,7 @@ class FrontendSnapshotCoherenceTests(unittest.TestCase):
         self.assertIn('typeof data.meta.generated_at !== "string"', source)
         self.assertIn(r"/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/", source)
         self.assertIn('new Date(stamp).toISOString()', source)
+        self.assertIn('stamp > Date.now() + 5 * 60 * 1000', source)
         self.assertIn('data.health.status === "ok"', source)
         self.assertIn('data.health.last_run_utc === data.meta.generated_at', source)
         self.assertIn('if (failures.length === 0 && coherentSnapshot(candidate))', source)
