@@ -37,7 +37,9 @@ def raw_probs(m: np.ndarray) -> np.ndarray:
 
 
 def identity_calib() -> dict:
-    return {"T": 1.0, "platt": [[1.0, 0.0] for _ in range(7)]}
+    # Only four independent binary markets are calibrated. Double-chance
+    # probabilities are derived from calibrated 1X2 to preserve coherence.
+    return {"T": 1.0, "platt": [[1.0, 0.0] for _ in range(4)]}
 
 
 def calibrate(raw: np.ndarray, calib: dict) -> np.ndarray:
@@ -45,10 +47,15 @@ def calibrate(raw: np.ndarray, calib: dict) -> np.ndarray:
     T = float(calib.get("T", 1.0))
     x = np.clip(p[:3], 1e-9, 1.0) ** (1.0 / T)
     p[:3] = x / x.sum()
-    for j, (a, b) in zip(range(3, 10), calib.get("platt", [])):
+    for j, (a, b) in zip(range(3, 7), calib.get("platt", [])):
         q = min(max(float(p[j]), 1e-6), 1 - 1e-6)
         z = math.log(q / (1 - q))
         p[j] = float(sigmoid(a * z + b))
+    # Double-chance markets are not independent events. Derive them from
+    # the calibrated mutually-exclusive 1X2 distribution.
+    p[7] = p[0] + p[1]
+    p[8] = p[1] + p[2]
+    p[9] = p[0] + p[2]
     return p
 
 
@@ -57,9 +64,6 @@ _BIN_Y = {
     4: lambda hg, ag: hg + ag > 2.5,
     5: lambda hg, ag: hg + ag > 3.5,
     6: lambda hg, ag: hg > 0 and ag > 0,
-    7: lambda hg, ag: hg >= ag,
-    8: lambda hg, ag: ag >= hg,
-    9: lambda hg, ag: hg != ag,
 }
 
 
@@ -105,7 +109,7 @@ def fit_calibration(buffer: list) -> dict:
             if ll < best_ll:
                 best_T, best_ll = float(T), ll
     platt = []
-    for j in range(3, 10):
+    for j in range(3, 7):
         yj = np.array([1.0 if _BIN_Y[j](int(a), int(b)) else 0.0 for a, b in zip(hg, ag)])
         # Sparse positive or negative classes are not enough to estimate a
         # stable market-specific calibration curve; retain identity scaling.
