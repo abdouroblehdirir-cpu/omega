@@ -856,7 +856,7 @@ def main() -> int:
         "bands": bands, "bands_safest": bands_safest,
         "bands_safest_by_market": bands_safest_by_market,
         "candidate_market_audit": {
-            "description": "Retrospective out-of-sample candidate-market comparison; descriptive only, not a live selection rule.",
+            "description": "Retrospective out-of-sample diagnostics. Market targets differ, so cross-market Brier differences and intervals are exploratory descriptions, not valid tests of market superiority or live selection rules.",
             "markets": agg["candidate_market_audit"],
         },
         "thresholds": thresholds, "thresholds_safest_by_market": thresholds_safest_by_market,
