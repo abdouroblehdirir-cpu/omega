@@ -71,6 +71,22 @@ def feed_audit_fields(stats: dict) -> dict:
             "records_seen": records_seen, "fixtures_emitted": fixtures_emitted}
 
 
+def pipeline_quality(history_status: dict, fixture_status: dict, gate_ok: bool) -> dict:
+    """Separate a completed, internally coherent snapshot from its data-quality state."""
+    issues = []
+    if history_status.get("errors"):
+        issues.append("historical_feed_errors")
+    if history_status.get("ok", 0) < history_status.get("total", 0):
+        issues.append("historical_feeds_incomplete")
+    for name, status in fixture_status.items():
+        if status.get("ok") is False or status.get("feed_status") in {"partial", "unavailable"}:
+            issues.append(f"fixture_source:{name}")
+    if not gate_ok:
+        issues.append("model_or_fixture_gate_failed")
+    return {"pipeline_status": "degraded" if issues else "healthy",
+            "pipeline_issues": sorted(set(issues))}
+
+
 def read_json(path, default=None):
     try:
         return json.loads(path.read_text(encoding="utf-8"))
@@ -820,8 +836,9 @@ def main() -> int:
                              "baseline_logloss": rnd(cur_agg["base_ll"]) if cur_agg["n"] else None}
 
     # 8) write files
+    quality = pipeline_quality(hist_status, fix_status, gate_ok)
     meta = {
-        "schema": 1, "generated_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "schema": 1, **quality, "generated_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "generated_at_eat": today_eat.strftime("%Y-%m-%d %H:%M"),
         "today_eat": today_eat.strftime("%Y-%m-%d"), "refresh_minutes": 30,
         "site": C.SITE_URL, "repo": C.REPO,
@@ -850,7 +867,9 @@ def main() -> int:
     news = build_news(fixtures_payload, perf, meta, gate)
     sizes["news"] = write_json(C.DATA_DIR / "news.json", {"generated_at": meta["generated_at"], "items": news})
     health = {
-        "status": "ok", "last_run_utc": meta["generated_at"], "duration_s": round(time.time() - t0, 1),
+        # "ok" means the snapshot completed and can be loaded atomically by the
+        # frontend; pipeline_status separately reports degraded source/model quality.
+        "status": "ok", **quality, "last_run_utc": meta["generated_at"], "duration_s": round(time.time() - t0, 1),
         "history": hist_status, "fixtures": fix_status, "counts": counts, "gate_ok": gate_ok,
     }
     sizes["health"] = write_json(C.DATA_DIR / "health.json", health)
