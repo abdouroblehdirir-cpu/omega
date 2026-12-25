@@ -91,7 +91,7 @@ def test_missing_historical_market_diagnostics_are_labelled_unavailable():
         encoding="utf-8"
     )
     assert "const candidateAuditAvailable = auditKeys.some" in source
-    assert "candidate-market comparison is unavailable in this historical snapshot" in source
+    assert "Candidate-market comparison is unavailable in this historical snapshot" in source
     assert "By-market calibration is unavailable in this historical snapshot." in source
     assert "candidateAuditAvailable" in source
 
