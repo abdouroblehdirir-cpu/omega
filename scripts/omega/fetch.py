@@ -867,11 +867,14 @@ def fetch_tsdb(today_eat: datetime, audit: dict | None = None) -> list[dict]:
             d = json.loads(http_get(url))
             if not isinstance(d, dict):
                 raise ValueError("feed is not a JSON object")
+            events = d.get("events")
+            if events is not None and (not isinstance(events, list) or not all(isinstance(e, dict) for e in events)):
+                raise ValueError("events must be a list of event objects or null")
             stats["succeeded"] += 1
         except Exception:  # noqa: BLE001
             stats["failed"] += 1
             continue
-        for e in d.get("events") or []:
+        for e in events or []:
             league = (e.get("strLeague") or "").strip()
             home, away = (e.get("strHomeTeam") or "").strip(), (e.get("strAwayTeam") or "").strip()
             ts = (e.get("strTimestamp") or "").strip()
