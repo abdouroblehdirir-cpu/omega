@@ -128,7 +128,8 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
 
     # 1b) fixturedownload.com public feeds (independent fixture source, UTC times)
     try:
-        feed_stats = {}\n        fdl = F.fetch_fixturedownload(int(C.OPENFOOTBALL_SEASON[:4]), audit=feed_stats)
+        feed_stats = {}
+        fdl = F.fetch_fixturedownload(int(C.OPENFOOTBALL_SEASON[:4]), audit=feed_stats)
         n_ok = 0
         for f in fdl:
             home = resolver.resolve(f["comp"], f["raw_home"])
@@ -148,7 +149,8 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
 
     # 2) openfootball public JSON (fixtures for 8 top divisions)
     try:
-        feed_stats = {}\n        ofs = F.fetch_openfootball(audit=feed_stats)
+        feed_stats = {}
+        ofs = F.fetch_openfootball(audit=feed_stats)
         n_ok = 0
         for f in ofs:
             home = resolver.resolve(f["comp"], f["raw_home"])
@@ -172,7 +174,8 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
 
     # 2b) TheSportsDB next-listed event per tracked league (verification only)
     try:
-        feed_stats = {}\n        tnx = F.fetch_tsdb_next(audit=feed_stats)
+        feed_stats = {}
+        tnx = F.fetch_tsdb_next(audit=feed_stats)
         n_ok = 0
         for f in tnx:
             home = resolver.resolve(f["comp"], f["raw_home"])
@@ -213,7 +216,8 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
 
     # 4) TheSportsDB daily events (other competitions, unrated)
     try:
-        feed_stats = {}\n        tss = F.fetch_tsdb(now.astimezone(EAT), audit=feed_stats)
+        feed_stats = {}
+        tss = F.fetch_tsdb(now.astimezone(EAT), audit=feed_stats)
         for f in tss:
             k = (f["comp"], "?" + F.norm_team(f["raw_home"]), "?" + F.norm_team(f["raw_away"]))
             e = ensure(k, f["comp"], None, None, f["raw_home"], f["raw_away"])
