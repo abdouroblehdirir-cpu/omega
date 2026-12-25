@@ -86,6 +86,30 @@ class FixtureSourceReconciliationTests(unittest.TestCase):
             "thesportsdb": "2026-12-25T22:00:00Z",
         })
         self.assertEqual(result, {"agreeing": ["thesportsdb_next"], "conflicts": []})
+    def test_malformed_primary_date_is_reported_and_not_verified(self):
+        result = reconcile_fixture_sources({
+            "football-data": "not-a-date",
+            "openfootball": "2026-12-25T15:00:00Z",
+        })
+        self.assertEqual(result["agreeing"], ["openfootball"])
+        self.assertEqual(result["conflicts"][0]["reason"], "invalid_date")
+
+    def test_malformed_timestamp_is_not_downgraded_to_date_only(self):
+        result = reconcile_fixture_sources({
+            "football-data": "2026-12-25Tnot-a-timeZ",
+            "openfootball": "2026-12-25T15:00:00Z",
+        })
+        self.assertEqual(result["agreeing"], ["openfootball"])
+        self.assertEqual(result["conflicts"][0]["reason"], "invalid_kickoff")
+
+    def test_provider_aliases_are_normalized_before_counting(self):
+        statuses = {
+            "TheSportsDB_next": {"ok": True, "resolved": 2},
+            "the-sports-db": {"ok": True, "resolved": 3},
+            "OpenFootball": {"ok": True, "resolved": 1},
+        }
+        self.assertEqual(independent_source_count(statuses), 2)
+
 
 
 class ResultProvenanceTests(unittest.TestCase):
