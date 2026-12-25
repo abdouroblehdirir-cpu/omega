@@ -231,7 +231,13 @@
     const c = perf.counts || meta.counts || {};
     const srcFix = (meta.sources && meta.sources.fixtures) || {};
     const hist = (meta.sources && meta.sources.history) || {};
-    const srcRows = Object.keys(srcFix).map((k) => '<tr><td class="name">' + esc(k) + "</td><td>" + (srcFix[k].ok ? '<span class="stamp won">' + esc(t("src_ok")) + "</span>" : '<span class="stamp lost">' + esc(t("src_fail")) + "</span>") + '</td><td class="num">' + (srcFix[k].fixtures != null ? O.int(srcFix[k].fixtures) : "—") + "</td><td class=\"small muted\">" + esc(srcFix[k].error || (srcFix[k].resolved != null ? "+" + srcFix[k].resolved + " matched" : (srcFix[k].matched != null ? srcFix[k].matched + " matched" : ""))) + "</td></tr>");
+    const srcRows = Object.keys(srcFix).map((k) => {
+      const s = srcFix[k] || {};
+      const freshness = s.freshness === "fresh" ? t("src_fresh") : (s.freshness === "unavailable" ? t("src_unavailable") : t("src_unknown"));
+      const basis = s.freshness_basis === "network_request" ? t("src_live_request") : (s.freshness_basis === "cache_policy" ? t("src_cache_policy", { h: s.max_cache_age_hours }) : "");
+      const checked = s.checked_at ? t("src_checked") + ": " + s.checked_at + (basis ? " · " + basis : "") : t("src_unknown");
+      return '<tr><td class="name">' + esc(k) + "</td><td>" + (s.ok ? '<span class="stamp won">' + esc(t("src_ok")) + "</span>" : '<span class="stamp lost">' + esc(t("src_fail")) + "</span>") + '<div class="small muted">' + esc(freshness) + "</div></td><td class=\"num\">' + (s.fixtures != null ? O.int(s.fixtures) : "—") + "</td><td class=\"small muted\">" + esc(s.error || (s.resolved != null ? "+" + s.resolved + " matched" : (s.matched != null ? s.matched + " matched" : ""))) + '<div class="small muted">' + esc(checked) + "</div></td></tr>";
+    });
     const ratedComps = (perf.leagues || []).slice().sort((a, b) => String(a.name_en || "").localeCompare(String(b.name_en || "")));
     const ratedRows = ratedComps.map((l) => '<tr><td class="name">' + O.flag(l.country_en) + " " + esc(O.lname(l)) + '</td><td>' + esc(O.lname(l, "country") || "—") + '</td><td class="num">' + O.int(l.n) + '</td><td class="num lime">' + O.pct(l.hit_rate) + "</td></tr>");
     const unMap = new Map();
