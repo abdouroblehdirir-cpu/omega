@@ -511,7 +511,13 @@ def build_news(predictions: list[dict], perf: dict, meta: dict, gate: dict) -> l
         f"{label_en}: {len(slate)} rated fixtures in {comps_n} competitions. {with_odds} carry bookmaker odds.",
         f"{label_fr} : {len(slate)} matchs notés dans {comps_n} compétitions. {with_odds} avec cotes bookmakers.")
 
-    safest_sorted = sorted(slate, key=lambda f: -f["safest"]["p"])
+    # Only promote a safest pick to editorial highlights when it clears
+    # the configured confidence floor; retain lower-confidence picks in
+    # fixture-level analysis with an explicit qualification flag.
+    safest_sorted = sorted(
+        (f for f in slate if f.get("safest", {}).get("qualified") is True),
+        key=lambda f: -f["safest"]["p"],
+    )
     for f in safest_sorted[:2]:
         s = f["safest"]
         en = f"Safest pick: {f['home']} vs {f['away']} ({f['league_en']}) — {pick_label(s['pick'], 'en')} at {pct(s['p'])} confidence."
