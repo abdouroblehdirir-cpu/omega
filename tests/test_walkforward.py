@@ -48,3 +48,28 @@ class DailyModelLossUpdateTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+
+class CalibrationClassBalanceTests(unittest.TestCase):
+    def test_sparse_outcome_classes_keep_identity_calibration(self):
+        from omega.engine import fit_calibration
+
+        raw = np.tile(np.array([0.55, 0.25, 0.20, 0.70, 0.45, 0.25, 0.35,
+                                0.80, 0.45, 0.75]), (250, 1))
+        buffer = [(row, 1, 0) for row in raw]
+        fitted = fit_calibration(buffer)
+        self.assertEqual(fitted["T"], 1.0)
+        self.assertEqual(fitted["platt"], [[1.0, 0.0] for _ in range(7)])
+
+    def test_class_balanced_calibration_returns_finite_parameters(self):
+        from omega.engine import fit_calibration
+
+        scores = [(2, 0), (1, 1), (0, 2), (2, 1), (1, 0), (0, 1)]
+        probs = np.array([0.52, 0.27, 0.21, 0.72, 0.48, 0.26, 0.38,
+                          0.79, 0.47, 0.74])
+        buffer = [(probs, hg, ag) for hg, ag in scores for _ in range(50)]
+        fitted = fit_calibration(buffer)
+        self.assertTrue(np.isfinite(fitted["T"]))
+        self.assertEqual(len(fitted["platt"]), 7)
+        self.assertTrue(all(np.isfinite(value) for pair in fitted["platt"] for value in pair))
