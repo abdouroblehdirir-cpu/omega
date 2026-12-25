@@ -159,18 +159,27 @@ def _validate_fd_csv_schema(text: str, required: tuple[str, ...], source: str) -
     if missing:
         raise ValueError(f"{source}: invalid CSV schema; missing columns: {', '.join(missing)}")
 
+def _goal_count(value: object) -> int | None:
+    """Parse a non-negative whole-number score; never truncate malformed decimals."""
+    if isinstance(value, bool) or value in ("", None):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if not math.isfinite(number) or number < 0 or not number.is_integer():
+        return None
+    return int(number)
+
+
 def _parse_fd_season(text: str, code: str) -> list[dict]:
     name_en, name_fr, c_en, c_fr = C.MAIN_LEAGUES[code]
     out = []
     for row in csv.DictReader(io.StringIO(text.lstrip("\ufeff"))):
         d = _ddmmyyyy(row.get("Date", ""))
-        hg, ag = row.get("FTHG", ""), row.get("FTAG", "")
+        hg_i, ag_i = _goal_count(row.get("FTHG")), _goal_count(row.get("FTAG"))
         home, away = (row.get("HomeTeam") or "").strip(), (row.get("AwayTeam") or "").strip()
-        if not d or not home or not away or hg in ("", None) or ag in ("", None):
-            continue
-        try:
-            hg_i, ag_i = int(float(hg)), int(float(ag))
-        except ValueError:
+        if not d or not home or not away or hg_i is None or ag_i is None:
             continue
         hs = row.get("HS", "")
         as_ = row.get("AS", "")
@@ -204,13 +213,9 @@ def _parse_fd_extra(text: str, code: str) -> list[dict]:
     for row in csv.DictReader(io.StringIO(text.lstrip("\ufeff"))):
         d = _ddmmyyyy(row.get("Date", ""))
         home, away = (row.get("Home") or "").strip(), (row.get("Away") or "").strip()
-        hg, ag = row.get("HG", ""), row.get("AG", "")
+        hg_i, ag_i = _goal_count(row.get("HG")), _goal_count(row.get("AG"))
         league = (row.get("League") or "").strip()
-        if not d or not home or not away or not league or hg in ("", None) or ag in ("", None):
-            continue
-        try:
-            hg_i, ag_i = int(float(hg)), int(float(ag))
-        except ValueError:
+        if not d or not home or not away or not league or hg_i is None or ag_i is None:
             continue
         key = f"X-{code}-{slug(league)}"
         out.append({
