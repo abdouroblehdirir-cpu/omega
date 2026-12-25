@@ -343,7 +343,7 @@ def result_provenance_summary(matches: list[dict]) -> dict:
         "unresolved_duplicate_secondary": duplicate,
         "unclassified": unknown,
         "providers": providers,
-        "status": "single_source" if total and verified == 0 else ("mixed" if verified < total else "independently_verified"),
+        "status": "unavailable" if total == 0 else ("single_source" if verified == 0 else ("mixed" if verified < total else "independently_verified")),
         "coverage_pct": round(100.0 * verified / total, 2) if total else None,
         "warning": "Only exact competition/date/home/away matches with a matching regulation-time score are independently verified. Unmatched and ambiguous records remain unverified.",
         "attribution": "Contains information from OpenLigaDB (ODbL v1.0) and, where listed, OpenFootball (public domain).",
