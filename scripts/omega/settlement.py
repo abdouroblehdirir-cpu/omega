@@ -113,6 +113,8 @@ def build_settlement_diagnostics(live: list[dict], index: dict, resolver: TeamRe
         age_days = (today_eat - target).days if today_eat and target else None
         if target is None:
             lifecycle = "invalid_date"
+        elif age_days is None:
+            lifecycle = "age_unknown"
         elif age_days < 0:
             lifecycle = "upcoming"
         elif age_days == 0:
