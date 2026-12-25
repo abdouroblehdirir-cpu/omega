@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from omega import config as C          # noqa: E402
 from omega import engine as E          # noqa: E402
 from omega import fetch as F           # noqa: E402
-from omega.validation import independent_source_count, reconcile_fixture_sources, result_provenance_summary, source_contributed, wilson_interval  # noqa: E402
+from omega.validation import independent_source_count, provider_observation_conflicts, reconcile_fixture_sources, result_provenance_summary, source_contributed, wilson_interval  # noqa: E402
 from omega.models import MODEL_NAMES   # noqa: E402
 from omega.settlement import build_result_index, build_settlement_diagnostics, resolve_result  # noqa: E402
 
@@ -297,9 +297,18 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
             e["kickoff_eat"] = None
             e["date_eat"] = e["date"]
             e["time_tbc"] = True
-        # Verification requires independent source agreement on date and,
-        # when both feeds publish them, compatible UTC kick-off times.
-        reconciliation = reconcile_fixture_sources(e["sources"])
+        # First reject providers whose own repeated observations disagree.
+        # A provider contributes at most one independent vote per fixture.
+        internal_conflicts = provider_observation_conflicts(e.get("source_observations", []))
+        conflicted_providers = {item["provider"] for item in internal_conflicts}
+        source_values = {
+            name: observed for name, observed in e["sources"].items()
+            if F.slug(name) not in conflicted_providers
+            and name.replace("-", "_").lower() not in conflicted_providers
+        }
+        # Verification then requires independent providers to agree on date and,
+        # when both publish them, compatible UTC kick-off times.
+        reconciliation = reconcile_fixture_sources(source_values)
         agree = reconciliation["agreeing"]
         e["source_evidence"] = [
             {"source": item["source"], "provider": item["source"].removesuffix("_next"),
@@ -307,9 +316,13 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
              "raw_away": item.get("raw_away")}
             for item in e.get("source_observations", [])
         ]
-        e["source_conflicts"] = reconciliation["conflicts"]
+        e["source_conflicts"] = internal_conflicts + reconciliation["conflicts"]
         e["sources"] = agree
-        e["verified"] = len(agree) >= 2
+        e["verified"] = (
+            len(agree) >= 2
+            and e.get("identity_status") == "resolved"
+            and not e["source_conflicts"]
+        )
         e["date"] = e["date_eat"]
         out.append(e)
     out.sort(key=lambda x: (x.get("kickoff_utc") or (x["date_eat"] + "T23:59:59Z"), x["comp"], x["raw_home"]))
