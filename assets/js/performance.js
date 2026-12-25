@@ -261,7 +261,8 @@
       (vRecent.length ? '<h4 class="pixel" style="font-size:10px;color:var(--cyan);margin:16px 0 8px">' + esc(t("recent_value")) + '</h4><div class="tbl-wrap" style="max-height:330px;overflow:auto"><table class="tbl"><thead><tr><th>' + esc(t("col_date")) + "</th><th>" + esc(t("col_match")) + "</th><th>" + esc(t("col_pick")) + '</th><th class="num">' + esc(t("col_odds")) + '</th><th class="num">' + esc(t("col_prob")) + '</th><th class="num">' + esc(t("ev_label")) + '</th><th class="num">' + esc(t("col_result")) + "</th><th>" + esc(t("col_status_r")) + "</th></tr></thead><tbody>" + vRecent.join("") + "</tbody></table></div>" : "");
     // Fail closed: show betting-return analytics only when the data pipeline
     // explicitly certifies that the historical prices were verified pre-kickoff.
-    const valueBody = v.status === "verified"
+    const valueVerified = v.status === "verified";
+    const valueBody = valueVerified
       ? valueBodyDetails
       : '<p class="disclaimer">' + esc(t("value_note")) + "</p>";
 
@@ -306,7 +307,24 @@
       '<div class="kv" style="margin-top:12px">' + kv(t("hist_status"), O.int(hist.ok || 0) + "/" + O.int(hist.total || 0) + " CSV", "lime") + "</div>";
 
     // ------------------------------------------------------------ ledger
-    const liveEntries = ((ledger && ledger.live) || []).filter((e) => e.selection_eligible === true).slice().sort((a, b) => String(b.date_eat).localeCompare(String(a.date_eat)) || String(a.kickoff_eat || "").localeCompare(String(b.kickoff_eat || "")));
+    function validSettledEntry(e) {
+      if (!e || e.status !== "settled" || e.selection_eligible !== true ||
+          !["single_source", "independently_verified"].includes(e.settlement_verification) ||
+          typeof e.date_eat !== "string" || !/^\\d{4}-\\d{2}-\\d{2}$/.test(e.date_eat) ||
+          !Array.isArray(e.score) || e.score.length !== 2 ||
+          !e.score.every((x) => Number.isInteger(x) && x >= 0) ||
+          !Array.isArray(e.p1x2) || e.p1x2.length !== 3 ||
+          !e.p1x2.every((x) => typeof x === "number" && Number.isFinite(x) && x >= 0 && x <= 1) ||
+          Math.abs(e.p1x2.reduce((a, b) => a + b, 0) - 1) > 0.02 ||
+          typeof e.brier !== "number" || !Number.isFinite(e.brier) || e.brier < 0 || e.brier > 2 ||
+          typeof e.logloss !== "number" || !Number.isFinite(e.logloss) || e.logloss < 0 ||
+          typeof e.top_hit !== "boolean" ||
+          (e.safest_hit != null && typeof e.safest_hit !== "boolean")) return false;
+      return true;
+    }
+    const liveEntries = ((ledger && ledger.live) || [])
+      .filter((e) => e.selection_eligible === true && (e.status !== "settled" || validSettledEntry(e)))
+      .slice().sort((a, b) => String(b.date_eat).localeCompare(String(a.date_eat)) || String(a.kickoff_eat || "").localeCompare(String(b.kickoff_eat || "")));
     const wfEntries = (ledger && ledger.walkforward) || [];
     function stampFor(e) {
       if (e.status === "void") return '<span class="stamp void">' + esc(t("void_stamp")) + "</span>";
@@ -316,7 +334,7 @@
     const liveRows = liveEntries.slice(0, 60).map((e) => '<tr><td class="nowrap">' + esc(e.date_eat) + " " + esc(e.kickoff_eat ? e.kickoff_eat.slice(11) : "") + '</td><td class="name">' + esc(e.home) + " vs " + esc(e.away) + '</td><td class="lime">' + esc(O.pickLabel(e.top_pick.pick)) + " (" + O.pct(e.top_pick.p) + ")" + '</td><td class="gold">' + esc(O.pickLabel(e.safest.pick)) + " (" + O.pct(e.safest.p) + ")" + '</td><td class="num">' + (e.score ? esc(e.score[0] + "-" + e.score[1]) : "—") + "</td><td>" + stampFor(e) + "</td></tr>");
     const wfRows = wfEntries.slice(0, 80).map((e) => '<tr><td class="nowrap">' + esc(e.d) + '</td><td class="name">' + esc(e.h) + " vs " + esc(e.a) + '</td><td class="lime">' + esc(O.pickLabel(e.pick)) + " (" + O.pct(e.p_pick) + ")" + '</td><td class="gold">' + esc(O.pickLabel(e.safest)) + " (" + O.pct(e.p_safest) + ")" + '</td><td class="num">' + esc(e.score) + "</td><td>" + (e.hit ? '<span class="stamp won">' + esc(t("won")) + "</span>" : '<span class="stamp lost">' + esc(t("lost")) + "</span>") + "</td></tr>");
     const ledgerBody = '<p class="sec-sub">' + esc(t("ledger_note")) + "</p>" +
-      '<p class="summary-line"><span class="badge ' + (lr.settled ? "ok" : (lr.pending ? "warn" : "info")) + '"><span class="dot"></span>' + esc(t("ledger_status", { settled: lr.settled || 0, pending: lr.pending || 0, void: voidCount })) + "</span></p>" +
+      '<p class="summary-line"><span class="badge ' + (!liveMetricsValid ? "info" : (liveSettled ? "ok" : (livePending ? "warn" : "info"))) + '"><span class="dot"></span>' + esc(t("ledger_status", { settled: liveMetricsValid ? liveSettled : "—", pending: liveMetricsValid ? livePending : "—", void: liveMetricsValid ? voidCount : "—" })) + "</span></p>" +
       '<h4 class="pixel" style="font-size:10px;color:var(--cyan);margin:4px 0 8px">' + esc(t("raw_json")) + "</h4>" +
       '<div class="raw-links"><a href="data/predictions.json">' + esc(t("raw_predictions")) + '</a><a href="data/performance.json">' + esc(t("raw_performance")) + '</a><a href="data/ledger.json">' + esc(t("raw_ledger")) + '</a><a href="data/meta.json">' + esc(t("raw_meta")) + '</a><a href="data/health.json">' + esc(t("raw_health")) + '</a><a href="data/news.json">' + esc(t("raw_news")) + '</a><a href="https://github.com/' + esc(meta.repo || "abdouroblehdirir-cpu/omega") + '" rel="noopener">' + esc(t("raw_repo")) + "</a></div>" +
       '<h4 class="pixel" style="font-size:10px;color:var(--cyan);margin:18px 0 8px">' + esc(t("ledger_live")) + "</h4>" +
@@ -353,9 +371,9 @@
       acc("models", t("sec_models"), modelsBody, '<span class="badge ok"><span class="dot"></span>' + (perf.models || []).length + "</span>") +
       acc("markets", t("sec_markets"), marketsBody, (function () { const sm = (perf.markets || []).find((x) => x.key === "safest"); return '<span class="badge hot"><span class="dot"></span>' + (sm && sm.hit_rate != null ? O.pct(sm.hit_rate) : "—") + "</span>"; })()) +
       acc("leagues", t("sec_leagues"), leaguesBody, '<span class="badge info"><span class="dot"></span>' + (perf.leagues || []).length + " leagues</span>") +
-      acc("value", t("sec_value"), valueBody, '<span class="badge ' + ((v.roi || 0) >= 0 ? "ok" : "warn") + '"><span class="dot"></span>ROI ' + (v.roi == null ? "—" : (v.roi >= 0 ? "+" : "") + O.pct(v.roi)) + "</span>") +
+      acc("value", t("sec_value"), valueBody, '<span class="badge ' + (valueVerified ? ((v.roi || 0) >= 0 ? "ok" : "warn") : "info") + '"><span class="dot"></span>ROI ' + (valueVerified && v.roi != null ? (v.roi >= 0 ? "+" : "") + O.pct(v.roi) : "—") + "</span>") +
       acc("coverage", t("sec_coverage"), coverageBody, '<span class="badge ' + (c.fixtures_verified ? "ok" : "warn") + '"><span class="dot"></span>' + O.int(c.fixtures_verified) + "/" + O.int(c.fixtures_total) + "</span>") +
-      acc("ledger", t("sec_ledger"), ledgerBody, '<span class="badge info"><span class="dot"></span>' + O.int(lr.pending || 0) + " pending</span>") +
+      acc("ledger", t("sec_ledger"), ledgerBody, '<span class="badge info"><span class="dot"></span>' + (liveMetricsValid ? O.int(livePending) : "—") + " pending</span>") +
       acc("method", t("sec_method"), mBlocks, "") +
       acc("disclaimer", t("sec_disclaimer"), '<h3 class="pixel" style="font-size:11px;color:var(--orange);margin-bottom:10px">' + esc(t("disclaimer_title")) + "</h3>" + disc, "") +
       "</section>";
