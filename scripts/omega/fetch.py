@@ -519,7 +519,10 @@ def _deduplicate_history_records(matches: list[dict]) -> list[dict]:
             continue
         sources = set(existing.get("_result_sources") or [existing.get("_result_source", "unknown")])
         sources.update(row.get("_result_sources") or [row.get("_result_source", "unknown")])
-        same_score = (existing.get("hg"), existing.get("ag")) == (row.get("hg"), row.get("ag"))
+        existing_score = (_goal_count(existing.get("hg")), _goal_count(existing.get("ag")))
+        incoming_score = (_goal_count(row.get("hg")), _goal_count(row.get("ag")))
+        valid_scores = None not in existing_score and None not in incoming_score
+        same_score = valid_scores and existing_score == incoming_score
         if not same_score:
             observations = existing.setdefault("_duplicate_score_observations", [{
                 "hg": existing.get("hg"), "ag": existing.get("ag"),
@@ -530,7 +533,10 @@ def _deduplicate_history_records(matches: list[dict]) -> list[dict]:
             if observation not in observations:
                 observations.append(observation)
             existing["_result_verification"] = "conflict"
-            existing["_result_conflict_reason"] = "duplicate_fixture_score_disagreement"
+            existing["_result_conflict_reason"] = (
+                "duplicate_fixture_score_disagreement" if valid_scores
+                else "invalid_duplicate_score"
+            )
         existing["_result_sources"] = sorted(sources)
         if existing.get("_result_verification") != "conflict":
             # Preserve raw source labels for audit, but count normalized upstream
