@@ -129,12 +129,16 @@ class CommittedPerformanceSnapshotSafetyTests(unittest.TestCase):
         snapshot_path = Path(__file__).resolve().parents[1] / "data" / "performance.json"
         snapshot = json.loads(snapshot_path.read_text(encoding="utf-8"))
         value = snapshot.get("value")
-        # Older production snapshots may omit the value section entirely.
-        # Absence publishes no ROI; if present, it must explicitly fail closed.
+        # Older snapshots may omit the value section. If present, it must
+        # explicitly fail closed and contain no unsupported historical picks.
         if value is not None:
             self.assertEqual(value.get("status"), "unavailable")
             self.assertIsNone(value.get("roi"))
             self.assertEqual(value.get("picks"), 0)
+            self.assertEqual(value.get("wins"), 0)
             self.assertEqual(value.get("staked"), 0)
             self.assertEqual(value.get("profit"), 0)
             self.assertEqual(value.get("recent"), [])
+            self.assertEqual(value.get("by_market"), {})
+            self.assertEqual(value.get("by_ev"), [])
+            self.assertEqual(value.get("by_conf"), [])
