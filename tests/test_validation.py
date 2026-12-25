@@ -38,6 +38,22 @@ class SourceContributionTests(unittest.TestCase):
 
 
 class FixturePayloadProvenanceTests(unittest.TestCase):
+    def test_fixture_payload_blocks_unresolved_identity_even_when_two_sources_agree(self):
+        fixture = {
+            "comp": "E0", "home_key": "unknown", "away_key": "away",
+            "date_eat": "2026-12-25", "kickoff_utc": "2026-12-25T15:00:00Z",
+            "kickoff_eat": "2026-12-25 18:00", "time_tbc": False,
+            "home": None, "away": None, "raw_home": "Unknown FC", "raw_away": "Away FC",
+            "sources": ["football-data", "openfootball"], "verified": True,
+            "identity_status": "unresolved",
+            "identity_issues": [{"side": "home", "reason": "no_exact_identity_match"}],
+        }
+        payload = fixture_payload(fixture, None, {}, None, {}, 0)
+        self.assertTrue(payload["verified"])
+        self.assertEqual(payload["identity_status"], "unresolved")
+        self.assertFalse(payload["selection_eligible"])
+        self.assertEqual(payload["identity_issues"][0]["side"], "home")
+
     def test_fixture_payload_preserves_conflicts_and_blocks_shortlist_eligibility(self):
         fixture = {
             "comp": "E0", "home_key": "home", "away_key": "away",
