@@ -79,6 +79,63 @@ def agreeing_sources(source_values: dict[str, str], max_date_days: int = 1,
     return agree
 
 
+
+def reconcile_fixture_sources(source_values: dict[str, str], max_date_days: int = 1,
+                              max_kickoff_hours: int = 6) -> dict:
+    """Return independent corroboration and explicit conflicts for fixture observations.
+
+    Each provider contributes at most once. A date-only observation can corroborate
+    the date but cannot establish or contradict a kickoff time.
+    """
+    if not source_values:
+        return {"agreeing": [], "conflicts": []}
+    first_name, first_value = next(iter(source_values.items()))
+    primary_date = (first_value or "")[:10]
+    try:
+        date.fromisoformat(primary_date)
+    except (TypeError, ValueError):
+        return {"agreeing": [], "conflicts": []}
+
+    agreeing = [first_name]
+    accepted_kickoffs = []
+    primary_kickoff = _parse_kickoff(first_value)
+    if primary_kickoff:
+        accepted_kickoffs.append(primary_kickoff)
+    seen_providers = {_provider_key(first_name)}
+    conflicts = []
+
+    for name, value in list(source_values.items())[1:]:
+        provider = _provider_key(name)
+        if provider in seen_providers:
+            continue
+        source_date = (value or "")[:10]
+        try:
+            date_diff = abs((date.fromisoformat(source_date) -
+                             date.fromisoformat(primary_date)).days)
+        except (TypeError, ValueError):
+            conflicts.append({"source": name, "provider": provider,
+                              "reason": "invalid_date", "observed": value})
+            continue
+        if date_diff > max_date_days:
+            conflicts.append({"source": name, "provider": provider,
+                              "reason": "date_mismatch", "observed": value})
+            continue
+
+        source_kickoff = _parse_kickoff(value)
+        if source_kickoff and any(
+            abs(source_kickoff - accepted) > timedelta(hours=max_kickoff_hours)
+            for accepted in accepted_kickoffs
+        ):
+            conflicts.append({"source": name, "provider": provider,
+                              "reason": "kickoff_mismatch", "observed": value})
+            continue
+        agreeing.append(name)
+        seen_providers.add(provider)
+        if source_kickoff:
+            accepted_kickoffs.append(source_kickoff)
+
+    return {"agreeing": agreeing, "conflicts": conflicts}
+
 def _parse_kickoff(value: str | None) -> datetime | None:
     if not value or "T" not in value:
         return None
