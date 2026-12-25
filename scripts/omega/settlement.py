@@ -5,16 +5,18 @@ from datetime import date
 from collections import defaultdict
 
 from .fetch import TeamResolver
-from .validation import eligible_result_records
 
 
 def build_result_index(matches: list[dict]) -> dict:
     """Index results by competition; keep all candidates for ambiguity checks."""
     index = defaultdict(list)
-    # A score must have explicit acceptable provenance before it can settle
-    # a forecast. Keep unsafe records out of both matching and identity lookup.
-    for row in eligible_result_records(matches):
-        if not isinstance(row, dict):
+    # Keep explicitly disputed records in the index so resolution can report
+    # an ambiguous provenance conflict instead of disguising it as no result.
+    # Unknown and secondary-only records are not valid settlement candidates.
+    indexable = {"single_source", "independently_verified", "conflict",
+                 "unresolved_duplicate_secondary"}
+    for row in matches:
+        if not isinstance(row, dict) or row.get("_result_verification") not in indexable:
             continue
         required = ("comp", "date", "home", "away", "hg", "ag")
         if any(row.get(k) in (None, "") for k in required):
