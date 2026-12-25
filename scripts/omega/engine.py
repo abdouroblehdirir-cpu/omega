@@ -420,6 +420,7 @@ def aggregate(records: list[dict], comps_meta: dict) -> dict:
         "prev12_brier": 0.0, "prev12_ll": 0.0, "base_brier": 0.0, "base_ll": 0.0, "base_hit": 0,
         "markets": {k: [0, 0] for k in MARKET_ORDER},
         "league": {}, "season": {}, "month": {}, "bands": {}, "bands_safest": {},
+        "bands_safest_by_market": {}, "thresholds_safest_by_market": {},
         "value": {"n": 0, "wins": 0, "profit": 0.0, "staked": 0.0, "ev_sum": 0.0, "picks": [], "by_market": {},
                   "by_ev": {k: [0, 0, 0.0] for k in ("0.05", "0.08", "0.12", "0.20")},
                   "by_conf": {k: [0, 0, 0.0] for k in ("lt35", "35to50", "ge50")}},
@@ -489,9 +490,22 @@ def aggregate(records: list[dict], comps_meta: dict) -> dict:
         b = min(int(sp * 10), 9)
         band = agg["bands_safest"].setdefault(f"{b/10:.1f}", [0, 0, 0.0])
         band[0] += sh; band[1] += 1; band[2] += sp
+        # Safest selections span different market families. Keep a separate
+        # reliability distribution for each selected family as well as the
+        # legacy pooled view, so one market cannot conceal another's errors.
+        safest_market = picks["safest"][0]
+        market_bands = agg["bands_safest_by_market"].setdefault(safest_market, {})
+        market_band = market_bands.setdefault(f"{b/10:.1f}", [0, 0, 0.0])
+        market_band[0] += sh; market_band[1] += 1; market_band[2] += sp
         for t in agg["thresholds"]:
             if sp >= float(t):
                 agg["thresholds"][t][0] += sh; agg["thresholds"][t][1] += 1
+        market_thresholds = agg["thresholds_safest_by_market"].setdefault(
+            safest_market, {f"{t:.2f}": [0, 0] for t in (0.60, 0.65, 0.70, 0.75, 0.80, 0.85)}
+        )
+        for t, counts in market_thresholds.items():
+            if sp >= float(t):
+                counts[0] += sh; counts[1] += 1
         # league
         c = agg["league"].setdefault(r["c"], [0, 0, 0.0, 0.0, 0, 0])
         c[0] += 1; c[1] += int(bool(hit12)); c[2] += brier; c[3] += ll; c[4] += sh; c[5] += 1
@@ -547,6 +561,15 @@ def aggregate(records: list[dict], comps_meta: dict) -> dict:
         if cnt > 0:
             ece += cnt / n * abs(hits / cnt - psum / cnt)
     agg["ece_1x2"] = ece
+    ece_by_market = {}
+    for market, market_bands in agg["bands_safest_by_market"].items():
+        market_n = sum(band[1] for band in market_bands.values())
+        market_ece = 0.0
+        for hits, cnt, psum in market_bands.values():
+            if cnt:
+                market_ece += cnt / market_n * abs(hits / cnt - psum / cnt)
+        ece_by_market[market] = market_ece if market_n else None
+    agg["ece_safest_by_market"] = ece_by_market
     return agg
 
 
