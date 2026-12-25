@@ -94,3 +94,12 @@ def test_missing_historical_market_diagnostics_are_labelled_unavailable():
     assert "candidate-market comparison is unavailable in this historical snapshot" in source
     assert "By-market calibration is unavailable in this historical snapshot." in source
     assert "candidateAuditAvailable" in source
+
+
+def test_partial_market_audit_omits_unavailable_market_rows():
+    source = (Path(__file__).parents[1] / "assets/js/performance.js").read_text(
+        encoding="utf-8"
+    )
+    assert "const candidateAuditRows = auditKeys.filter((key) =>" in source
+    assert "return item && Number.isInteger(item.n) && item.n > 0;" in source
+    assert "const validSafestMarketSource = safestMarketSource.filter" in source
