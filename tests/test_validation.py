@@ -1030,3 +1030,19 @@ class TeamIdentityBoundaryTests(unittest.TestCase):
         ])
         self.assertEqual(resolver.resolve("TEST", "Paris"), "Paris")
         self.assertEqual(resolver.resolve("TEST", "Paris FC"), "Paris FC")
+
+class FrontendSnapshotCoherenceTests(unittest.TestCase):
+    def test_frontend_rejects_mixed_generation_data_files(self):
+        source = (Path(__file__).resolve().parents[1] / "assets/js/core.js").read_text()
+        self.assertIn('const KEYS = ["meta", "predictions", "performance", "news", "ledger", "health"]', source)
+        self.assertIn('data[key].generated_at !== data.meta.generated_at', source)
+        self.assertIn('data.health.status === "ok"', source)
+        self.assertIn('data.health.last_run_utc === data.meta.generated_at', source)
+        self.assertIn('if (failures.length === 0 && coherentSnapshot(candidate))', source)
+
+    def test_incoherent_download_does_not_replace_valid_cached_snapshot(self):
+        source = (Path(__file__).resolve().parents[1] / "assets/js/core.js").read_text()
+        self.assertIn('if (!coherentSnapshot(state.data))', source)
+        self.assertIn('if (coherentSnapshot(cached)) state.data = cached;', source)
+        self.assertIn('state.offline = failures.length > 0;', source)
+
