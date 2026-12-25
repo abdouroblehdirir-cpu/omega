@@ -855,6 +855,10 @@ def main() -> int:
         "uncertainty": uncertainty, "result_provenance": result_provenance,
         "bands": bands, "bands_safest": bands_safest,
         "bands_safest_by_market": bands_safest_by_market,
+        "candidate_market_audit": {
+            "description": "Retrospective out-of-sample candidate-market comparison; descriptive only, not a live selection rule.",
+            "markets": agg["candidate_market_audit"],
+        },
         "thresholds": thresholds, "thresholds_safest_by_market": thresholds_safest_by_market,
         "value": value,
         "bookmaker_margins": margins, "live_record": lr, "gate": gate,
