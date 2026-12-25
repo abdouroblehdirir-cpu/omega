@@ -11,10 +11,39 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from unittest.mock import patch
 
 from omega import fetch
-from omega.update import feed_audit_fields, source_audit_fields
+from omega.update import feed_audit_fields, pipeline_quality, source_audit_fields
 
 
 class SourceFreshnessAuditTests(unittest.TestCase):
+    def test_pipeline_quality_marks_partial_or_failed_sources_degraded(self):
+        history = {"ok": 9, "total": 10, "errors": ["one history feed failed"]}
+        fixtures = {
+            "openfootball": {"ok": True, "feed_status": "partial"},
+            "football-data": {"ok": True, "fixtures": 12},
+        }
+        result = pipeline_quality(history, fixtures, True)
+        self.assertEqual(result["pipeline_status"], "degraded")
+        self.assertIn("historical_feed_errors", result["pipeline_issues"])
+        self.assertIn("historical_feeds_incomplete", result["pipeline_issues"])
+        self.assertIn("fixture_source:openfootball", result["pipeline_issues"])
+
+    def test_pipeline_quality_does_not_confuse_completed_snapshot_with_gate_pass(self):
+        result = pipeline_quality(
+            {"ok": 10, "total": 10, "errors": []},
+            {"football-data": {"ok": True, "fixtures": 12}},
+            False,
+        )
+        self.assertEqual(result["pipeline_status"], "degraded")
+        self.assertEqual(result["pipeline_issues"], ["model_or_fixture_gate_failed"])
+
+    def test_pipeline_quality_is_healthy_only_when_all_checks_are_clean(self):
+        result = pipeline_quality(
+            {"ok": 10, "total": 10, "errors": []},
+            {"openfootball": {"ok": True, "feed_status": "complete"}},
+            True,
+        )
+        self.assertEqual(result, {"pipeline_status": "healthy", "pipeline_issues": []})
+
     def test_historical_csv_schema_accepts_valid_header_without_rows(self):
         fetch._validate_fd_csv_schema(
             "Date,HomeTeam,AwayTeam,FTHG,FTAG\n",
