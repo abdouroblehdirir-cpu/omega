@@ -7,7 +7,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from omega.fetch import TeamResolver, _parse_openfootball_result_season, _parse_openligadb_season, reconcile_openligadb_history
-from omega.validation import agreeing_sources, independent_source_count, reconcile_fixture_sources, reconcile_result_records, result_provenance_summary, source_contributed, wilson_interval
+from omega.validation import agreeing_sources, independent_source_count, provider_observation_conflicts, reconcile_fixture_sources, reconcile_result_records, result_provenance_summary, source_contributed, wilson_interval
 from omega.engine import fixture_payload
 
 
@@ -127,6 +127,44 @@ class FixtureSourceReconciliationTests(unittest.TestCase):
         }
         self.assertEqual(independent_source_count(statuses), 2)
 
+
+
+
+class ProviderObservationConflictTests(unittest.TestCase):
+    def test_identical_duplicate_observations_are_not_conflicts(self):
+        rows = [
+            {"source": "football-data", "observed": "2026-12-25T15:00:00Z"},
+            {"source": "football-data", "observed": "2026-12-25T15:00:00Z"},
+        ]
+        self.assertEqual(provider_observation_conflicts(rows), [])
+
+    def test_date_only_and_timed_observation_can_coexist(self):
+        rows = [
+            {"source": "openfootball", "observed": "2026-12-25"},
+            {"source": "openfootball", "observed": "2026-12-25T15:00:00Z"},
+        ]
+        self.assertEqual(provider_observation_conflicts(rows), [])
+
+    def test_same_provider_conflicting_kickoffs_are_flagged(self):
+        rows = [
+            {"source": "football-data", "observed": "2026-12-25T15:00:00Z"},
+            {"source": "football-data", "observed": "2026-12-25T22:30:00Z"},
+        ]
+        conflicts = provider_observation_conflicts(rows)
+        self.assertEqual(len(conflicts), 2)
+        self.assertEqual({item["reason"] for item in conflicts},
+                         {"provider_internal_kickoff_conflict"})
+
+    def test_provider_endpoints_are_grouped_as_one_provider(self):
+        rows = [
+            {"source": "thesportsdb_next", "observed": "2026-12-25T15:00:00Z"},
+            {"source": "thesportsdb", "observed": "2026-12-27T15:00:00Z"},
+        ]
+        conflicts = provider_observation_conflicts(rows)
+        self.assertEqual(len(conflicts), 2)
+        self.assertEqual({item["provider"] for item in conflicts}, {"thesportsdb"})
+        self.assertEqual({item["reason"] for item in conflicts},
+                         {"provider_internal_date_conflict"})
 
 
 class ResultProvenanceTests(unittest.TestCase):
