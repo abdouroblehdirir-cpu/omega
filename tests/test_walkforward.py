@@ -221,6 +221,37 @@ class MarketAggregationCountTests(unittest.TestCase):
 
 
 
+class CandidateMarketAuditTests(unittest.TestCase):
+    def test_all_six_markets_are_compared_on_same_oos_records(self):
+        from omega.engine import candidate_market_audit
+
+        records = [
+            {"p": [0.45, 0.25, 0.30, 0.78, 0.56, 0.31, 0.52, 0.70, 0.55, 0.75],
+             "cs": [["2-1", 0.18]], "hg": 2, "ag": 1},
+            {"p": [0.25, 0.35, 0.40, 0.62, 0.48, 0.22, 0.44, 0.60, 0.75, 0.65],
+             "cs": [["1-0", 0.16]], "hg": 0, "ag": 2},
+        ]
+        audit = candidate_market_audit(records)
+        self.assertEqual(set(audit), {"1x2", "dc", "ou15", "ou25", "ou35", "btts"})
+        self.assertTrue(all(item["n"] == 2 for item in audit.values()))
+        self.assertTrue(all(item["hit_rate"] is not None for item in audit.values()))
+        self.assertTrue(all(item["brier"] is not None for item in audit.values()))
+
+    def test_empty_audit_reports_null_metrics_not_zero_accuracy(self):
+        from omega.engine import candidate_market_audit
+
+        audit = candidate_market_audit([])
+        self.assertTrue(all(item["n"] == 0 for item in audit.values()))
+        self.assertTrue(all(item["hit_rate"] is None for item in audit.values()))
+        self.assertTrue(all(item["brier"] is None for item in audit.values()))
+
+    def test_aggregate_exposes_descriptive_candidate_audit(self):
+        from omega.engine import aggregate
+
+        result = aggregate([], {})
+        self.assertEqual(result["candidate_market_audit"], candidate_market_audit([]))
+
+
 class WalkforwardHistoricalOddsIsolationTests(unittest.TestCase):
     def test_walkforward_discards_historical_prices_even_when_rows_contain_them(self):
         from unittest.mock import patch
