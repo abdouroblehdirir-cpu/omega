@@ -110,6 +110,33 @@ if __name__ == "__main__":
 
 
 
+class CalibrationCoherenceTests(unittest.TestCase):
+    def test_double_chance_probabilities_are_derived_from_calibrated_1x2(self):
+        from omega.engine import calibrate
+
+        raw = np.array([0.50, 0.30, 0.20, 0.65, 0.45, 0.25, 0.40,
+                        0.80, 0.50, 0.70])
+        fitted = {
+            "T": 0.8,
+            "platt": [[1.2, -0.1], [0.9, 0.05], [1.1, 0.0], [0.8, 0.1]],
+        }
+        p = calibrate(raw, fitted)
+        self.assertAlmostEqual(p[7], p[0] + p[1], places=12)
+        self.assertAlmostEqual(p[8], p[1] + p[2], places=12)
+        self.assertAlmostEqual(p[9], p[0] + p[2], places=12)
+        self.assertAlmostEqual(float(p[:3].sum()), 1.0, places=12)
+
+    def test_calibration_fits_only_independent_binary_markets(self):
+        from omega.engine import fit_calibration
+
+        scores = [(2, 0), (1, 1), (0, 2), (2, 1), (1, 0), (0, 1)]
+        probs = np.array([0.52, 0.27, 0.21, 0.72, 0.48, 0.26, 0.38,
+                          0.79, 0.47, 0.74])
+        buffer = [(probs, hg, ag) for hg, ag in scores for _ in range(50)]
+        fitted = fit_calibration(buffer)
+        self.assertEqual(len(fitted["platt"]), 4)
+
+
 class CalibrationClassBalanceTests(unittest.TestCase):
     def test_sparse_outcome_classes_keep_identity_calibration(self):
         from omega.engine import fit_calibration
@@ -119,7 +146,7 @@ class CalibrationClassBalanceTests(unittest.TestCase):
         buffer = [(row, 1, 0) for row in raw]
         fitted = fit_calibration(buffer)
         self.assertEqual(fitted["T"], 1.0)
-        self.assertEqual(fitted["platt"], [[1.0, 0.0] for _ in range(7)])
+        self.assertEqual(fitted["platt"], [[1.0, 0.0] for _ in range(4)])
 
     def test_class_balanced_calibration_returns_finite_parameters(self):
         from omega.engine import fit_calibration
