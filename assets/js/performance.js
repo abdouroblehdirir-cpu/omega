@@ -225,9 +225,24 @@
       '<div style="margin-top:10px">' + tbl([{ label: t("calib_platt") }, { label: "a", num: true }, { label: "b", num: true }], platt.map((ab, i) => '<tr><td class="name">' + esc(t(plattNames[i])) + '</td><td class="num">' + O.num(ab[0], 3) + '</td><td class="num">' + O.num(ab[1], 3) + "</td></tr>"), 360) + "</div>";
 
     // ---------------------------------------------------------- markets
-    const marketRows = (perf.markets || []).map((m) => '<tr><td class="name">' + esc(t("mkt_" + m.key) || m.key) + '</td><td class="num">' + O.int(m.picks) + '</td><td class="num">' + O.int(m.hits) + '</td><td class="num lime">' + O.pct(m.hit_rate) + "</td><td>" + O.pbar(m.hit_rate || 0, m.key === "safest" ? "magenta" : (m.key === "safest" ? "magenta" : "cyan")) + "</td></tr>");
+    const marketSource = Array.isArray(perf.markets) ? perf.markets : [];
+    const marketSample = Number(o.matches);
+    const marketMetricsValid = Number.isInteger(marketSample) && marketSample > 0 &&
+      marketSource.length > 0 && marketSource.every((m) => {
+        if (!m || typeof m.key !== "string" ||
+            !Number.isInteger(m.picks) || m.picks < 0 || m.picks > marketSample ||
+            !Number.isInteger(m.hits) || m.hits < 0 || m.hits > m.picks) return false;
+        if (m.picks === 0) return m.hit_rate == null;
+        return typeof m.hit_rate === "number" && Number.isFinite(m.hit_rate) &&
+          Math.abs(m.hit_rate - m.hits / m.picks) <= 0.001;
+      });
+    const marketRows = marketMetricsValid ? marketSource.map((m) => '<tr><td class="name">' + esc(t("mkt_" + m.key) || m.key) + '</td><td class="num">' + O.int(m.picks) + '</td><td class="num">' + O.int(m.hits) + '</td><td class="num lime">' + O.pct(m.hit_rate) + "</td><td>" + O.pbar(m.hit_rate || 0, m.key === "safest" ? "magenta" : "cyan") + "</td></tr>") : [];
     const marketsBody = '<p class="sec-sub">' + esc(t("markets_note")) + "</p>" +
-      tbl([{ label: t("col_market") }, { label: t("col_picks"), num: true }, { label: t("hits"), num: true }, { label: t("hit_rate"), num: true }, { label: "" }], marketRows, 520);
+      (marketMetricsValid
+        ? tbl([{ label: t("col_market") }, { label: t("col_picks"), num: true }, { label: t("hits"), num: true }, { label: t("hit_rate"), num: true }, { label: "" }], marketRows, 520)
+        : '<p class="disclaimer"><b>' + esc(lang === "fr"
+            ? "Les statistiques par marché sont masquées : les dénominateurs ne correspondent pas à la taille de l’échantillon."
+            : "Market statistics are hidden because their denominators do not match the evaluation sample size.") + "</b></p>");
 
     // ----------------------------------------------------------- leagues
     const leagueRows = (perf.leagues || []).slice().sort((a, b) => b.n - a.n).map((l) =>
@@ -389,7 +404,7 @@
       acc("backtest", t("sec_backtest"), btBody, '<span class="badge ok"><span class="dot"></span>' + O.num(o.logloss, 4) + " vs " + O.num(base.logloss, 4) + "</span>") +
       acc("bands", t("sec_bands"), bandsBody, '<span class="badge info"><span class="dot"></span>ECE ' + O.num(o.ece, 4) + "</span>") +
       acc("models", t("sec_models"), modelsBody, '<span class="badge ok"><span class="dot"></span>' + (perf.models || []).length + "</span>") +
-      acc("markets", t("sec_markets"), marketsBody, (function () { const sm = (perf.markets || []).find((x) => x.key === "safest"); return '<span class="badge hot"><span class="dot"></span>' + (sm && sm.hit_rate != null ? O.pct(sm.hit_rate) : "—") + "</span>"; })()) +
+      acc("markets", t("sec_markets"), marketsBody, (function () { const sm = marketMetricsValid ? marketSource.find((x) => x.key === "safest") : null; return '<span class="badge hot"><span class="dot"></span>' + (sm && sm.hit_rate != null ? O.pct(sm.hit_rate) : "—") + "</span>"; })()) +
       acc("leagues", t("sec_leagues"), leaguesBody, '<span class="badge info"><span class="dot"></span>' + (perf.leagues || []).length + " leagues</span>") +
       acc("value", t("sec_value"), valueBody, '<span class="badge ' + (valueVerified ? ((v.roi || 0) >= 0 ? "ok" : "warn") : "info") + '"><span class="dot"></span>ROI ' + (valueVerified && v.roi != null ? (v.roi >= 0 ? "+" : "") + O.pct(v.roi) : "—") + "</span>") +
       acc("coverage", t("sec_coverage"), coverageBody, '<span class="badge ' + (c.fixtures_verified ? "ok" : "warn") + '"><span class="dot"></span>' + O.int(c.fixtures_verified) + "/" + O.int(c.fixtures_total) + "</span>") +
