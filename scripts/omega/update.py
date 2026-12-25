@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from omega import config as C          # noqa: E402
 from omega import engine as E          # noqa: E402
 from omega import fetch as F           # noqa: E402
-from omega.validation import exclude_conflicted_provider_sources, independent_source_count, provider_observation_conflicts, reconcile_fixture_sources, result_provenance_summary, eligible_result_records, reversed_fixture_duplicate_candidates, source_contributed, wilson_interval  # noqa: E402
+from omega.validation import confirmed_fixture_kickoff, exclude_conflicted_provider_sources, independent_source_count, provider_observation_conflicts, reconcile_fixture_sources, result_provenance_summary, eligible_result_records, reversed_fixture_duplicate_candidates, source_contributed, wilson_interval  # noqa: E402
 from omega.models import MODEL_NAMES   # noqa: E402
 from omega.settlement import build_result_index, build_settlement_diagnostics, resolve_result  # noqa: E402
 
@@ -331,6 +331,10 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
         ]
         e["source_conflicts"] = internal_conflicts + reconciliation["conflicts"]
         e["sources"] = agree
+        # Never retain a kickoff copied from a provider that failed reconciliation.
+        # Date-only evidence can corroborate the fixture date, not its kickoff.
+        e["kickoff_utc"] = confirmed_fixture_kickoff(source_values, agree)
+        e["time_tbc"] = e["kickoff_utc"] is None
         e["verified"] = (
             len(agree) >= 2
             and e.get("identity_status") == "resolved"
