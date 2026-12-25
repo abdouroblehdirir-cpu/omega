@@ -4,6 +4,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
+from unittest.mock import patch
+
+from omega import fetch
 from omega.update import feed_audit_fields, source_audit_fields
 
 
@@ -27,6 +30,22 @@ class SourceFreshnessAuditTests(unittest.TestCase):
         self.assertEqual(partial["feed_status"], "partial")
         self.assertEqual(partial["feeds_failed"], 1)
         self.assertEqual(feed_audit_fields({"attempted": 3, "succeeded": 0, "failed": 3})["feed_status"], "unavailable")
+
+    def test_openfootball_fetch_reports_partial_feed_failure(self):
+        feeds = {"one.json": ("E0", "UTC"), "two.json": ("E1", "UTC")}
+        responses = ['{"matches": []}', RuntimeError("simulated outage")]
+
+        def fake_get(url):
+            response = responses.pop(0)
+            if isinstance(response, Exception):
+                raise response
+            return response
+
+        audit = {}
+        with patch.object(fetch.C, "OPENFOOTBALL", feeds), patch.object(fetch, "http_get", side_effect=fake_get):
+            result = fetch.fetch_openfootball(audit=audit)
+        self.assertEqual(result, [])
+        self.assertEqual(audit, {"attempted": 2, "succeeded": 1, "failed": 1})
 
     def test_failed_provider_is_unavailable(self):
         result = source_audit_fields(available=False)
