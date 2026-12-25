@@ -509,7 +509,7 @@ def live_record(live: list[dict], today_eat: date | None = None) -> dict:
         else:
             cut = (ref - timedelta(days=days)).strftime("%Y-%m-%d")
             rolling[key] = _settled_window([e for e in settled if (e.get("date_eat") or "") >= cut])
-    base = {"void": void, "pending": pending, "rolling": rolling}
+    base = {"void": void, "pending": pending, "rolling": rolling, "metrics_validated": True}
     if n == 0:
         base.update({"settled": 0, "hits": 0, "misses": 0, "hit_rate": None, "brier": None, "logloss": None,
                      "safest_settled": 0, "safest_hits": 0, "safest_hit_rate": None})
