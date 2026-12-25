@@ -317,7 +317,13 @@
     // -------------------------------------------------------- methodology
     const methods = I.D.methods || [];
     const mBlocks = '<div class="prose">' + methods.map((m) => {
-      const vars = { a: O.int(c.historical_matches), b: c.competitions_total, c: O.int(c.walkforward_matches) };
+      const vars = {
+        a: O.int(c.historical_matches),
+        b: c.competitions_total,
+        c: O.int(c.walkforward_matches),
+        d: O.int(c.historical_records_total),
+        e: O.int(c.historical_excluded_from_model)
+      };
       let p = m.p[lang === "fr" ? 1 : 0], title = m.t[lang === "fr" ? 1 : 0];
       Object.keys(vars).forEach((k) => { p = p.replace(new RegExp("\\{" + k + "\\}", "g"), vars[k]); });
       return '<div class="method-block"><h3>' + esc(title) + "</h3><p>" + esc(p) + "</p></div>";
