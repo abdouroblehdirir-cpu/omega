@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from omega import config as C          # noqa: E402
 from omega import engine as E          # noqa: E402
 from omega import fetch as F           # noqa: E402
-from omega.validation import agreeing_sources, independent_source_count, result_provenance_summary, source_contributed, wilson_interval  # noqa: E402
+from omega.validation import independent_source_count, reconcile_fixture_sources, result_provenance_summary, source_contributed, wilson_interval  # noqa: E402
 from omega.models import MODEL_NAMES   # noqa: E402
 from omega.settlement import build_result_index, build_settlement_diagnostics, resolve_result  # noqa: E402
 
@@ -99,7 +99,7 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
                 "comp": comp, "home": home, "away": away, "raw_home": raw_home, "raw_away": raw_away,
                 "home_key": F.slug(home or raw_home), "away_key": F.slug(away or raw_away),
                 "date": None, "kickoff_utc": None, "sources": {}, "bookmakers": {}, "ou25": {}, "ah": {},
-                "time_tbc": False,
+                "time_tbc": False, "source_conflicts": [], "source_evidence": [],
             }
         return merged[key]
 
@@ -249,7 +249,14 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
             e["time_tbc"] = True
         # Verification requires independent source agreement on date and,
         # when both feeds publish them, compatible UTC kick-off times.
-        agree = agreeing_sources(e["sources"])
+        reconciliation = reconcile_fixture_sources(e["sources"])
+        agree = reconciliation["agreeing"]
+        e["source_evidence"] = [
+            {"source": name, "provider": name.removesuffix("_next").replace("thesportsdb", "thesportsdb"),
+             "observed": value}
+            for name, value in e["sources"].items()
+        ]
+        e["source_conflicts"] = reconciliation["conflicts"]
         e["sources"] = agree
         e["verified"] = len(agree) >= 2
         e["date"] = e["date_eat"]
