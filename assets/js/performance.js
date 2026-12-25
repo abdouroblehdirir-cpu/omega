@@ -58,6 +58,64 @@
     const o = perf.omega, base = perf.league_baseline, p12 = perf.prev12, lr = perf.live_record || {}, sr = perf.season_record || {};
     const gate = perf.gate || { ok: false, checks: [] };
     const lang = I.getLang();
+    const metricSample = Number(o.matches);
+    function validRateRows(rows, requireFullSample) {
+      if (!Array.isArray(rows) || !rows.length || !Number.isInteger(metricSample) || metricSample <= 0) return false;
+      let total = 0;
+      for (const item of rows) {
+        if (!item || !Number.isInteger(item.n) || item.n <= 0 ||
+            typeof item.hit_rate !== "number" || !Number.isFinite(item.hit_rate) || item.hit_rate < 0 || item.hit_rate > 1 ||
+            typeof item.brier !== "number" || !Number.isFinite(item.brier) || item.brier < 0 ||
+            typeof item.logloss !== "number" || !Number.isFinite(item.logloss) || item.logloss < 0 ||
+            (item.safest_hit_rate != null && (typeof item.safest_hit_rate !== "number" ||
+              !Number.isFinite(item.safest_hit_rate) || item.safest_hit_rate < 0 || item.safest_hit_rate > 1))) return false;
+        total += item.n;
+      }
+      return requireFullSample ? total === metricSample : total <= metricSample;
+    }
+    function validBandRows(rows, expectedSample) {
+      if (!Array.isArray(rows) || !rows.length) return false;
+      let total = 0;
+      for (const item of rows) {
+        if (!item || !Number.isInteger(item.n) || item.n <= 0 ||
+            !Number.isInteger(item.hits) || item.hits < 0 || item.hits > item.n ||
+            typeof item.hit_rate !== "number" || !Number.isFinite(item.hit_rate) ||
+            Math.abs(item.hit_rate - item.hits / item.n) > 0.001 ||
+            typeof item.avg_pred !== "number" || !Number.isFinite(item.avg_pred) ||
+            item.avg_pred < 0 || item.avg_pred > 1) return false;
+        total += item.n;
+      }
+      return total === expectedSample;
+    }
+    function validThresholdRows(rows) {
+      if (!Array.isArray(rows) || !rows.length) return false;
+      let previousN = Infinity, previousThreshold = -Infinity;
+      return rows.every((item) => {
+        const threshold = Number(item && item.threshold);
+        if (!item || !Number.isFinite(threshold) || threshold <= previousThreshold ||
+            !Number.isInteger(item.n) || item.n <= 0 || item.n > metricSample ||
+            !Number.isInteger(item.hits) || item.hits < 0 || item.hits > item.n ||
+            typeof item.hit_rate !== "number" || !Number.isFinite(item.hit_rate) ||
+            Math.abs(item.hit_rate - item.hits / item.n) > 0.001 || item.n > previousN) return false;
+        previousThreshold = threshold; previousN = item.n;
+        return true;
+      });
+    }
+    const seasonSource = Array.isArray(perf.seasons) ? perf.seasons : [];
+    const monthSource = Array.isArray(perf.monthly) ? perf.monthly : [];
+    const leagueSource = Array.isArray(perf.leagues) ? perf.leagues : [];
+    const seasonMetricsValid = validRateRows(seasonSource, true);
+    const leagueMetricsValid = validRateRows(leagueSource, true);
+    const monthMetricsValid = validRateRows(monthSource, false) &&
+      monthSource.every((item, index) => /^\\d{4}-(0[1-9]|1[0-2])$/.test(item.month) &&
+        (index === 0 || monthSource[index - 1].month < item.month));
+    const bandsMetricsValid = validBandRows(perf.bands, metricSample);
+    const safestBandsMetricsValid = validBandRows(perf.bands_safest, metricSample);
+    const thresholdsMetricsValid = validThresholdRows(perf.thresholds);
+    const currentSeasonRow = seasonSource.find((item) => item.season === sr.season);
+    const seasonRecordValid = seasonMetricsValid && currentSeasonRow &&
+      sr.matches === currentSeasonRow.n && sr.hit_rate === currentSeasonRow.hit_rate &&
+      sr.brier === currentSeasonRow.brier && sr.logloss === currentSeasonRow.logloss;
 
     // ------------------------------------------------ live + season record
     const liveMetricsValid = lr.metrics_validated === true;
@@ -68,7 +126,9 @@
       : liveSettled
         ? kv(t("settle"), liveSettled, "cyan") + kv(t("hits"), lr.hits, "lime") + kv(t("misses"), lr.misses, "red") + kv(t("hit_rate"), O.pct(lr.hit_rate), "lime") + kv(t("brier"), O.num(lr.brier, 4), "cyan") + kv(t("logloss"), O.num(lr.logloss, 4), "magenta") + kv(t("safest_settled"), lr.safest_settled ? O.pct(lr.safest_hit_rate) + " (" + lr.safest_hits + "/" + lr.safest_settled + ")" : "—", "gold") + kv(t("pending"), livePending, "orange")
         : kv(t("settle"), 0, "cyan") + kv(t("hits"), 0) + kv(t("misses"), 0) + kv(t("hit_rate"), "—") + kv(t("brier"), "—") + kv(t("logloss"), "—") + kv(t("pending"), livePending, "orange");
-    const seasonKv = kv(t("settle"), O.int(sr.matches || 0), "cyan") + kv(t("hit_rate"), O.pct(sr.hit_rate), "lime") + kv(t("safest_settled"), O.pct(sr.safest_hit_rate), "gold") + kv(t("brier"), O.num(sr.brier, 4), "cyan") + kv(t("logloss"), O.num(sr.logloss, 4), "magenta") + kv(t("league_baseline"), O.num(sr.baseline_logloss, 4), "orange");
+    const seasonKv = seasonRecordValid
+      ? kv(t("settle"), O.int(sr.matches), "cyan") + kv(t("hit_rate"), O.pct(sr.hit_rate), "lime") + kv(t("safest_settled"), O.pct(sr.safest_hit_rate), "gold") + kv(t("brier"), O.num(sr.brier, 4), "cyan") + kv(t("logloss"), O.num(sr.logloss, 4), "magenta") + kv(t("league_baseline"), O.num(sr.baseline_logloss, 4), "orange")
+      : kv(t("settle"), "—") + kv(t("hit_rate"), "—") + kv(t("safest_settled"), "—") + kv(t("brier"), "—") + kv(t("logloss"), "—") + kv(t("league_baseline"), "—");
 
     const liveArr = ((ledger && ledger.live) || []).filter((e) => e.selection_eligible === true);
     const pendingArr = liveArr.filter((e) => e.status === "pending").slice().sort((a, b) => String(a.kickoff_eat || a.date_eat).localeCompare(String(b.kickoff_eat || b.date_eat)));
@@ -138,8 +198,8 @@
       '<tr><td class="name">' + esc(t("prev12_name")) + '</td><td class="num">' + O.int(o.matches) + '</td><td class="num">' + O.num(p12.brier, 4) + '</td><td class="num">' + O.num(p12.logloss, 4) + '</td><td class="num">—</td></tr>',
       '<tr><td class="name">' + esc(t("league_baseline")) + '</td><td class="num">' + O.int(o.matches) + '</td><td class="num">' + O.num(base.brier, 4) + '</td><td class="num">' + O.num(base.logloss, 4) + '</td><td class="num">' + O.pct(base.hit_rate) + " " + O.asciiBar(base.hit_rate, 8, "orange") + "</td></tr>",
     ];
-    const seasonRows = (perf.seasons || []).map((s) => '<tr><td class="name">' + esc(s.season) + '</td><td class="num">' + O.int(s.n) + '</td><td class="num">' + O.num(s.brier, 4) + '</td><td class="num">' + O.num(s.logloss, 4) + '</td><td class="num">' + O.pct(s.hit_rate) + " " + O.asciiBar(s.hit_rate, 8) + "</td></tr>");
-    const monthRows = (perf.monthly || []).map((m) => '<tr><td class="name">' + esc(m.month) + '</td><td class="num">' + O.int(m.n) + '</td><td class="num">' + O.num(m.brier, 4) + '</td><td class="num">' + O.num(m.logloss, 4) + '</td><td class="num">' + O.pct(m.hit_rate) + " " + O.asciiBar(m.hit_rate, 8) + '</td><td class="num">' + O.pct(m.safest_hit_rate) + " " + O.asciiBar(m.safest_hit_rate, 8, "magenta") + "</td></tr>");
+    const seasonRows = (seasonMetricsValid ? seasonSource : []).map((s) => '<tr><td class="name">' + esc(s.season) + '</td><td class="num">' + O.int(s.n) + '</td><td class="num">' + O.num(s.brier, 4) + '</td><td class="num">' + O.num(s.logloss, 4) + '</td><td class="num">' + O.pct(s.hit_rate) + " " + O.asciiBar(s.hit_rate, 8) + "</td></tr>");
+    const monthRows = (monthMetricsValid ? monthSource : []).map((m) => '<tr><td class="name">' + esc(m.month) + '</td><td class="num">' + O.int(m.n) + '</td><td class="num">' + O.num(m.brier, 4) + '</td><td class="num">' + O.num(m.logloss, 4) + '</td><td class="num">' + O.pct(m.hit_rate) + " " + O.asciiBar(m.hit_rate, 8) + '</td><td class="num">' + O.pct(m.safest_hit_rate) + " " + O.asciiBar(m.safest_hit_rate, 8, "magenta") + "</td></tr>");
     const roll = liveMetricsValid ? (lr.rolling || {}) : {};
     function rollRow(label, x) {
       if (!x || !x.settled) return '<tr><td class="name">' + esc(label) + '</td><td class="num">0</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>';
@@ -174,9 +234,9 @@
       '<p class="tbl-note">' + esc(t("prev12_note")) + "</p>" +
       rollingBody +
       '<h4 class="pixel" style="font-size:10px;color:var(--cyan);margin:16px 0 8px">' + esc(t("seasons_table")) + "</h4>" +
-      tbl([{ label: t("col_month") }, { label: t("col_matches"), num: true }, { label: t("col_brier"), num: true }, { label: t("col_logloss"), num: true }, { label: t("hit_rate"), num: true }], seasonRows) +
+      tbl([{ label: t("col_month") }, { label: t("col_matches"), num: true }, { label: t("col_brier"), num: true }, { label: t("col_logloss"), num: true }, { label: t("hit_rate"), num: true }], seasonRows) + (seasonMetricsValid ? "" : '<p class="disclaimer">Season statistics are unavailable because their sample counts or metrics are inconsistent.</p>') +
       '<h4 class="pixel" style="font-size:10px;color:var(--cyan);margin:16px 0 8px">' + esc(t("monthly_table")) + "</h4>" +
-      tbl([{ label: t("col_month") }, { label: t("col_matches"), num: true }, { label: t("col_brier"), num: true }, { label: t("col_logloss"), num: true }, { label: t("hit_rate"), num: true }, { label: t("col_safest"), num: true }], monthRows);
+      tbl([{ label: t("col_month") }, { label: t("col_matches"), num: true }, { label: t("col_brier"), num: true }, { label: t("col_logloss"), num: true }, { label: t("hit_rate"), num: true }, { label: t("col_safest"), num: true }], monthRows) + (monthMetricsValid ? "" : '<p class="disclaimer">Monthly statistics are unavailable because their dates, sample counts, or metrics are inconsistent.</p>');
 
     // ------------------------------------------------------- calibration
     function bandTable(rows) {
@@ -227,7 +287,7 @@
       '<p class="sec-sub">' + esc(t("bands_safest")) + " — by selected market</p>" + safestMarketTables + candidateAuditBody +
       '<h4 class="pixel" style="font-size:10px;color:var(--cyan);margin:16px 0 8px">' + esc(t("thresholds_title") || "Safest pick by confidence threshold") + "</h4>" +
       tbl([{ label: t("col_band"), num: true }, { label: t("col_picks"), num: true }, { label: t("hits"), num: true }, { label: t("hit_rate"), num: true }, { label: "" }],
-        (perf.thresholds || []).map((x) => '<tr><td class="name num">≥ ' + esc(O.pct(parseFloat(x.threshold), 0)) + '</td><td class="num">' + O.int(x.n) + '</td><td class="num">' + O.int(x.hits) + '</td><td class="num lime">' + O.pct(x.hit_rate) + "</td><td>" + O.pbar(x.hit_rate || 0, "lime") + "</td></tr>"), 420);
+        (thresholdsMetricsValid ? perf.thresholds : []).map((x) => '<tr><td class="name num">≥ ' + esc(O.pct(parseFloat(x.threshold), 0)) + '</td><td class="num">' + O.int(x.n) + '</td><td class="num">' + O.int(x.hits) + '</td><td class="num lime">' + O.pct(x.hit_rate) + "</td><td>" + O.pbar(x.hit_rate || 0, "lime") + "</td></tr>"), 420);
 
     // ----------------------------------------------------------- models
     const modelRows = (perf.models || []).slice().sort((a, b) => b.weight - a.weight).map((m) =>
@@ -262,10 +322,10 @@
             : "Market statistics are hidden because their denominators do not match the evaluation sample size.") + "</b></p>");
 
     // ----------------------------------------------------------- leagues
-    const leagueRows = (perf.leagues || []).slice().sort((a, b) => b.n - a.n).map((l) =>
+    const leagueRows = (leagueMetricsValid ? leagueSource : []).slice().sort((a, b) => b.n - a.n).map((l) =>
       '<tr><td class="name">' + O.flag(l.country_en) + " " + esc(O.lname(l)) + '</td><td class="num">' + O.int(l.n) + '</td><td class="num">' + O.num(l.brier, 4) + '</td><td class="num">' + O.num(l.logloss, 4) + '</td><td class="num lime">' + O.pct(l.hit_rate) + " " + O.asciiBar(l.hit_rate, 6) + '</td><td class="num gold">' + O.pct(l.safest_hit_rate) + "</td></tr>");
     const leaguesBody = '<p class="sec-sub">' + esc(t("leagues_note")) + "</p>" +
-      tbl([{ label: t("col_league") }, { label: t("col_matches"), num: true }, { label: t("col_brier"), num: true }, { label: t("col_logloss"), num: true }, { label: t("hit_rate"), num: true }, { label: t("col_safest"), num: true }], leagueRows, 640);
+      tbl([{ label: t("col_league") }, { label: t("col_matches"), num: true }, { label: t("col_brier"), num: true }, { label: t("col_logloss"), num: true }, { label: t("hit_rate"), num: true }, { label: t("col_safest"), num: true }], leagueRows, 640) + (leagueMetricsValid ? "" : '<p class="disclaimer">League statistics are unavailable because their sample counts or metrics are inconsistent.</p>');
 
     // ------------------------------------------------------------- value
     const v = perf.value || {};
