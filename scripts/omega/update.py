@@ -146,12 +146,13 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
             }
         return merged[key]
 
-    def add_source(entry, name, d, kickoff, raw_home=None, raw_away=None):
+    def add_source(entry, name, d, kickoff, raw_home=None, raw_away=None, provider_event_id=None):
         observed = kickoff or d
         entry["sources"][name] = observed
         entry.setdefault("source_observations", []).append({
             "source": name, "observed": observed,
             "raw_home": raw_home, "raw_away": raw_away,
+            "provider_event_id": str(provider_event_id).strip() if provider_event_id not in (None, "") else None,
         })
         if kickoff and not entry["kickoff_utc"]:
             entry["kickoff_utc"] = kickoff
@@ -269,7 +270,7 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
             if home and away:
                 k = fixture_identity_key(f["comp"], f["date"], home, away)
                 e = ensure(k, f["comp"], home, away, f["raw_home"], f["raw_away"])
-                add_source(e, "thesportsdb", f["date"], f["kickoff_utc"], f["raw_home"], f["raw_away"])
+                add_source(e, "thesportsdb", f["date"], f["kickoff_utc"], f["raw_home"], f["raw_away"], f.get("provider_event_id"))
                 n_ok += 1
             else:
                 add_unresolved_fixture("thesportsdb", f)
@@ -290,11 +291,11 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
                 continue
             k = fixture_identity_key("D1", f["date"], home, away)
             if k in merged:
-                add_source(merged[k], "openligadb", f["date"], f["kickoff_utc"], f["raw_home"], f["raw_away"])
+                add_source(merged[k], "openligadb", f["date"], f["kickoff_utc"], f["raw_home"], f["raw_away"], f.get("provider_event_id"))
                 n_add += 1
             else:
                 e = ensure(k, "D1", home, away, f["raw_home"], f["raw_away"])
-                add_source(e, "openligadb", f["date"], f["kickoff_utc"], f["raw_home"], f["raw_away"])
+                add_source(e, "openligadb", f["date"], f["kickoff_utc"], f["raw_home"], f["raw_away"], f.get("provider_event_id"))
                 e["time_tbc"] = False
                 n_add += 1
         sources["openligadb"] = {"ok": True, "fixtures": len(ols), "matched": n_add, **source_audit_fields(12)}
@@ -352,7 +353,8 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
         e["source_evidence"] = [
             {"source": item["source"], "provider": item["source"].removesuffix("_next"),
              "observed": item["observed"], "raw_home": item.get("raw_home"),
-             "raw_away": item.get("raw_away")}
+             "raw_away": item.get("raw_away"),
+             "provider_event_id": item.get("provider_event_id")}
             for item in e.get("source_observations", [])
         ]
         e["source_conflicts"] = internal_conflicts + reconciliation["conflicts"]
