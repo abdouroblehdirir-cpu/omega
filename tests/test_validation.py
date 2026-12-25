@@ -7,10 +7,42 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from omega.fetch import TeamResolver, _parse_fd_extra, _parse_fd_season, _parse_openfootball_result_season, _parse_openligadb_season, reconcile_openligadb_history
+from omega.fetch import TeamResolver, _parse_fd_extra, _parse_fd_season, _parse_openfootball_result_season, _parse_openligadb_season, reconcile_openligadb_history, _deduplicate_history_records
 from omega.validation import confirmed_fixture_kickoff, agreeing_sources, exclude_conflicted_provider_sources, independent_source_count, provider_observation_conflicts, reconcile_fixture_sources, reconcile_result_records, result_provenance_summary, reversed_fixture_duplicate_candidates, source_contributed, wilson_interval
 from omega.engine import fixture_payload
 from omega.update import build_news, live_record
+
+
+class HistoricalDuplicateScoreTests(unittest.TestCase):
+    def test_conflicting_scores_are_quarantined_not_first_wins(self):
+        rows = [
+            {"comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
+             "away": "RB Leipzig", "hg": 2, "ag": 0,
+             "_result_source": "football-data.co.uk", "_result_verification": "single_source"},
+            {"comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
+             "away": "RB Leipzig", "hg": 1, "ag": 0,
+             "_result_source": "OpenLigaDB", "_result_verification": "secondary_candidate"},
+        ]
+        result = _deduplicate_history_records(rows)
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["_result_verification"], "conflict")
+        self.assertEqual(result[0]["_result_conflict_reason"],
+                         "duplicate_fixture_score_disagreement")
+        self.assertEqual(
+            {(item["hg"], item["ag"]) for item in result[0]["_duplicate_score_observations"]},
+            {(1, 0), (2, 0)},
+        )
+
+    def test_matching_duplicates_preserve_provider_provenance(self):
+        row = {"comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
+               "away": "RB Leipzig", "hg": 2, "ag": 0,
+               "_result_source": "football-data.co.uk", "_result_verification": "single_source"}
+        other = dict(row, _result_source="OpenLigaDB", _result_verification="secondary_candidate")
+        result = _deduplicate_history_records([row, other])
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["_result_verification"], "independently_verified")
+        self.assertEqual(result[0]["_result_sources"],
+                         ["OpenLigaDB", "football-data.co.uk"])
 
 
 class HistoricalScoreParsingTests(unittest.TestCase):
