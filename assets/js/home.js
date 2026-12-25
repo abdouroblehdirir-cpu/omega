@@ -93,10 +93,10 @@
     const gate = perf.gate || { ok: false, checks: [] };
     const slTitle = sl.isToday ? t("slate_today", { d: O.fmtDateShort(sl.date) }) : t("slate_next", { d: O.fmtDateShort(sl.date) });
     const verified = sl.all.filter((f) => f.verified);
-    const upcoming = pred.fixtures.filter((f) => f.verified && f.rated && f.date_eat >= sl.date).slice().sort((a, b) => String(a.kickoff_utc || "9").localeCompare(String(b.kickoff_utc || "9"))).slice(0, 8);
+    const upcoming = pred.fixtures.filter((f) => f.verified && f.rated && f.selection_eligible === true && f.date_eat >= sl.date).slice().sort((a, b) => String(a.kickoff_utc || "9").localeCompare(String(b.kickoff_utc || "9"))).slice(0, 8);
     const newsItems = (news && news.items) || [];
     const models = (perf.models || []).slice().sort((a, b) => b.weight - a.weight);
-    const ledgerLive = (O.state.ledger && O.state.ledger.live) || [];
+    const ledgerLive = ((O.state.ledger && O.state.ledger.live) || []).filter((e) => e.selection_eligible === true);
     const pendingLive = ledgerLive.filter((e) => e.status === "pending").slice().sort((a, b) => String(a.kickoff_eat || a.date_eat).localeCompare(String(b.kickoff_eat || b.date_eat)));
     const fp = pendingLive[0] || null;
     const firstKo = fp ? O.fmtDateShort(fp.date_eat) + (fp.kickoff_eat ? " · " + fp.kickoff_eat.slice(11) + " EAT" : "") : "—";
