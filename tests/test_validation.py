@@ -535,6 +535,7 @@ class ResultProvenanceTests(unittest.TestCase):
         self.assertEqual(summary["model_eligible"], 2)
         self.assertEqual(summary["excluded_from_model_use"], 2)
         self.assertEqual(summary["invalid_score_records"], 2)
+        self.assertEqual(summary["independently_verified"], 0)
 
     def test_single_provider_results_are_not_claimed_as_verified(self):
         rows = [
