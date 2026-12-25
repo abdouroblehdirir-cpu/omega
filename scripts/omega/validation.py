@@ -261,6 +261,15 @@ def _parse_kickoff(value: str | None) -> datetime | None:
         return None
 
 
+def confirmed_fixture_kickoff(source_values: dict[str, str], agreeing: list[str]) -> str | None:
+    """Choose a kickoff only from providers accepted by fixture reconciliation."""
+    accepted = set(agreeing or [])
+    for source, observed in source_values.items():
+        if source in accepted and _parse_kickoff(observed):
+            return observed
+    return None
+
+
 
 def reconcile_result_records(primary_matches: list[dict], secondary_matches: list[dict]) -> list[dict]:
     """Attach exact-match verification from one or more independent result providers.
