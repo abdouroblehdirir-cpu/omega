@@ -45,9 +45,11 @@ def source_audit_fields(cache_max_age_hours: float | None = None, available: boo
     checked = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     if not available:
         return {"checked_at": checked, "freshness": "unavailable", "freshness_basis": "request_failed"}
+    # Retrieval success and cache policy do not reveal when the provider last
+    # published or changed the underlying data. Keep upstream age unknown.
     if cache_max_age_hours is None:
-        return {"checked_at": checked, "freshness": "fresh", "freshness_basis": "network_request"}
-    return {"checked_at": checked, "freshness": "fresh", "freshness_basis": "cache_policy",
+        return {"checked_at": checked, "freshness": "unknown", "freshness_basis": "network_request"}
+    return {"checked_at": checked, "freshness": "unknown", "freshness_basis": "cache_policy",
             "max_cache_age_hours": cache_max_age_hours}
 
 
