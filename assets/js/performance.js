@@ -184,9 +184,11 @@
         rows.map((b) => '<tr><td class="name">' + esc(Math.round(parseFloat(b.band) * 100) + "–" + (Math.round(parseFloat(b.band) * 100) + 10)) + "%</td><td class=\"num\">" + O.int(b.n) + '</td><td class="num cyan">' + O.pct(b.avg_pred) + '</td><td class="num lime">' + O.pct(b.hit_rate) + '</td><td class="num">' + gapCell(b.hit_rate, b.avg_pred) + "</td><td>" + O.pbar(b.hit_rate, "cyan") + "</td></tr>"), 480);
     }
     const safestMarketSource = Array.isArray(perf.bands_safest_by_market) ? perf.bands_safest_by_market : [];
-    const safestMarketTables = safestMarketSource.length
-      ? safestMarketSource.filter((m) => m && typeof m.market === "string" && Array.isArray(m.bands) && m.bands.length)
-        .map((m) => '<h4 class="pixel" style="font-size:10px;color:var(--gold);margin:16px 0 6px">' +
+    const validSafestMarketSource = safestMarketSource.filter((m) =>
+      m && typeof m.market === "string" && Array.isArray(m.bands) && m.bands.length > 0
+    );
+    const safestMarketTables = validSafestMarketSource.length
+      ? validSafestMarketSource.map((m) => '<h4 class="pixel" style="font-size:10px;color:var(--gold);margin:16px 0 6px">' +
           esc(m.market.toUpperCase()) + ' · ECE ' + esc(O.pct(m.ece)) + "</h4>" + bandTable(m.bands)).join("")
       : '<p class="disclaimer">' + esc(lang === "fr"
           ? "Calibration par marché indisponible dans cet instantané historique."
@@ -199,8 +201,11 @@
       const item = candidateMarkets[key];
       return item && Number.isInteger(item.n) && item.n > 0;
     });
-    const candidateAuditRows = auditKeys.map((key) => {
-      const item = candidateMarkets[key] || {};
+    const candidateAuditRows = auditKeys.filter((key) => {
+      const item = candidateMarkets[key];
+      return item && Number.isInteger(item.n) && item.n > 0;
+    }).map((key) => {
+      const item = candidateMarkets[key];
       const interval = Array.isArray(item.hit_rate_wilson_95) && item.hit_rate_wilson_95.length === 2
         ? O.pct(item.hit_rate_wilson_95[0]) + "–" + O.pct(item.hit_rate_wilson_95[1]) : "—";
       const paired = item.paired_brier_vs_1x2;
