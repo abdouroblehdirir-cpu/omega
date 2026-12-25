@@ -10,6 +10,7 @@ import numpy as np
 from . import config as C
 from .models import (KMAX, MODEL_NAMES, EloState, FormState, GaussianState, PoissonFit,
                      implied_1x2, matrix_bp, matrix_dc, matrix_poisson)
+from .validation import wilson_interval
 
 TOT_GRID = np.add.outer(np.arange(KMAX + 1), np.arange(KMAX + 1))
 PROB_NAMES = ["h", "d", "a", "o15", "o25", "o35", "btts", "dc1x", "dcx2", "dc12"]
@@ -438,6 +439,8 @@ def candidate_market_audit(records: list[dict]) -> dict:
             "n": n,
             "hits": item["hits"],
             "hit_rate": round(item["hits"] / n, 6) if n else None,
+            "hit_rate_wilson_95": ([round(value, 6) for value in wilson_interval(item["hits"], n)]
+                                   if n else None),
             "mean_predicted_probability": round(item["probability_sum"] / n, 6) if n else None,
             "brier": round(item["brier_sum"] / n, 6) if n else None,
             "calibration_gap": round(abs(item["hits"] / n - item["probability_sum"] / n), 6) if n else None,
