@@ -27,7 +27,7 @@ from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from . import config as C
-from .validation import reconcile_result_records
+from .validation import provider_key, reconcile_result_records
 
 EAT = ZoneInfo(C.EAT)
 UK = ZoneInfo(C.UK_TZ)
@@ -492,7 +492,7 @@ def _deduplicate_history_records(matches: list[dict]) -> list[dict]:
     grouped: dict[tuple, dict] = {}
     for original in sorted(matches, key=lambda row: (
         row.get("date", ""), row.get("comp", ""), row.get("home", ""), row.get("away", ""),
-        str(row.get("_result_source", "")), int(row.get("hg", -1)), int(row.get("ag", -1)),
+        str(row.get("_result_source", "")), str(row.get("hg", "")), str(row.get("ag", "")),
     )):
         row = dict(original)
         key = (row.get("comp"), row.get("date"), row.get("home"), row.get("away"))
@@ -518,8 +518,11 @@ def _deduplicate_history_records(matches: list[dict]) -> list[dict]:
             existing["_result_conflict_reason"] = "duplicate_fixture_score_disagreement"
         existing["_result_sources"] = sorted(sources)
         if existing.get("_result_verification") != "conflict":
+            # Preserve raw source labels for audit, but count normalized upstream
+            # providers so endpoint/name aliases cannot manufacture corroboration.
+            independent_providers = {provider_key(source) for source in sources if provider_key(source)}
             existing["_result_verification"] = (
-                "single_source" if len(sources) == 1 else "independently_verified"
+                "single_source" if len(independent_providers) <= 1 else "independently_verified"
             )
     return list(grouped.values())
 
