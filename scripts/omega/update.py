@@ -40,6 +40,17 @@ def rnd(x, nd=4):
     return round(float(x), nd)
 
 
+def source_audit_fields(cache_max_age_hours: float | None = None, available: bool = True) -> dict:
+    """Describe provider freshness without confusing pipeline generation with source retrieval."""
+    checked = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    if not available:
+        return {"checked_at": checked, "freshness": "unavailable", "freshness_basis": "request_failed"}
+    if cache_max_age_hours is None:
+        return {"checked_at": checked, "freshness": "fresh", "freshness_basis": "network_request"}
+    return {"checked_at": checked, "freshness": "fresh", "freshness_basis": "cache_policy",
+            "max_cache_age_hours": cache_max_age_hours}
+
+
 def read_json(path, default=None):
     try:
         return json.loads(path.read_text(encoding="utf-8"))
@@ -93,9 +104,9 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
                 e["ou25"] = f["ou25"]
                 e["ah"] = f["ah"]
                 e["time_tbc"] = False
-        sources["football-data"] = {"ok": True, "fixtures": len(fds)}
+        sources["football-data"] = {"ok": True, "fixtures": len(fds), **source_audit_fields()}
     except Exception as exc:  # noqa: BLE001
-        sources["football-data"] = {"ok": False, "fixtures": 0, "error": str(exc)[:160]}
+        sources["football-data"] = {"ok": False, "fixtures": 0, "error": str(exc)[:160], **source_audit_fields(available=False)}
         log("[fixtures] football-data failed:", exc)
 
     # 1b) fixturedownload.com public feeds (independent fixture source, UTC times)
@@ -113,9 +124,9 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
             if not f["kickoff_utc"]:
                 e["time_tbc"] = True
             n_ok += 1
-        sources["fixturedownload"] = {"ok": True, "fixtures": len(fdl), "resolved": n_ok}
+        sources["fixturedownload"] = {"ok": True, "fixtures": len(fdl), "resolved": n_ok, **source_audit_fields()}
     except Exception as exc:  # noqa: BLE001
-        sources["fixturedownload"] = {"ok": False, "fixtures": 0, "error": str(exc)[:160]}
+        sources["fixturedownload"] = {"ok": False, "fixtures": 0, "error": str(exc)[:160], **source_audit_fields(available=False)}
         log("[fixtures] fixturedownload failed:", exc)
 
     # 2) openfootball public JSON (fixtures for 8 top divisions)
@@ -137,9 +148,9 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
                 e = ensure(k, f["comp"], None, None, f["raw_home"], f["raw_away"])
                 add_source(e, "openfootball", f["date"], f["kickoff_utc"])
                 e["time_tbc"] = e["kickoff_utc"] is None
-        sources["openfootball"] = {"ok": True, "fixtures": len(ofs), "resolved": n_ok}
+        sources["openfootball"] = {"ok": True, "fixtures": len(ofs), "resolved": n_ok, **source_audit_fields()}
     except Exception as exc:  # noqa: BLE001
-        sources["openfootball"] = {"ok": False, "fixtures": 0, "error": str(exc)[:160]}
+        sources["openfootball"] = {"ok": False, "fixtures": 0, "error": str(exc)[:160], **source_audit_fields(available=False)}
         log("[fixtures] openfootball failed:", exc)
 
     # 2b) TheSportsDB next-listed event per tracked league (verification only)
@@ -155,9 +166,9 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
             e = ensure(k, f["comp"], home, away, f["raw_home"], f["raw_away"])
             add_source(e, "thesportsdb", f["date"], f["kickoff_utc"])
             n_ok += 1
-        sources["thesportsdb_next"] = {"ok": True, "fixtures": len(tnx), "resolved": n_ok}
+        sources["thesportsdb_next"] = {"ok": True, "fixtures": len(tnx), "resolved": n_ok, **source_audit_fields()}
     except Exception as exc:  # noqa: BLE001
-        sources["thesportsdb_next"] = {"ok": False, "fixtures": 0, "error": str(exc)[:160]}
+        sources["thesportsdb_next"] = {"ok": False, "fixtures": 0, "error": str(exc)[:160], **source_audit_fields(available=False)}
         log("[fixtures] thesportsdb next failed:", exc)
 
     # 3) OpenLigaDB (verification only)
@@ -178,9 +189,9 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
                 add_source(e, "openligadb", f["date"], f["kickoff_utc"])
                 e["time_tbc"] = False
                 n_add += 1
-        sources["openligadb"] = {"ok": True, "fixtures": len(ols), "matched": n_add}
+        sources["openligadb"] = {"ok": True, "fixtures": len(ols), "matched": n_add, **source_audit_fields(12)}
     except Exception as exc:  # noqa: BLE001
-        sources["openligadb"] = {"ok": False, "fixtures": 0, "error": str(exc)[:160]}
+        sources["openligadb"] = {"ok": False, "fixtures": 0, "error": str(exc)[:160], **source_audit_fields(available=False)}
         log("[fixtures] openligadb failed:", exc)
 
     # 4) TheSportsDB daily events (other competitions, unrated)
@@ -191,9 +202,9 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
             e = ensure(k, f["comp"], None, None, f["raw_home"], f["raw_away"])
             add_source(e, "thesportsdb", f["date"], f["kickoff_utc"])
             e["ts_league"] = f.get("league")
-        sources["thesportsdb"] = {"ok": True, "fixtures": len(tss)}
+        sources["thesportsdb"] = {"ok": True, "fixtures": len(tss), **source_audit_fields()}
     except Exception as exc:  # noqa: BLE001
-        sources["thesportsdb"] = {"ok": False, "fixtures": 0, "error": str(exc)[:160]}
+        sources["thesportsdb"] = {"ok": False, "fixtures": 0, "error": str(exc)[:160], **source_audit_fields(available=False)}
         log("[fixtures] thesportsdb failed:", exc)
 
     out = []
