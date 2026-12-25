@@ -360,7 +360,12 @@ def result_provenance_summary(matches: list[dict]) -> dict:
     """Summarize score provenance without treating a single feed as independent verification."""
     total = len(matches)
     providers = sorted({source for m in matches for source in (m.get("_result_sources") or [m.get("_result_source") or "unknown"])})
-    verified = sum(1 for m in matches if m.get("_result_verification") == "independently_verified")
+    verified = sum(
+        1 for m in matches
+        if m.get("_result_verification") == "independently_verified"
+        and _result_score(m.get("hg")) is not None
+        and _result_score(m.get("ag")) is not None
+    )
     conflicts = sum(1 for m in matches if m.get("_result_verification") == "conflict")
     invalid_scores = sum(
         1 for m in matches
