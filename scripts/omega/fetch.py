@@ -814,6 +814,9 @@ def parse_fd_fixtures(text: str) -> list[dict]:
 
 def fetch_fd_fixtures() -> list[dict]:
     txt = http_get("https://football-data.co.uk/fixtures.csv")
+    # HTTP 200 is not proof that the provider returned its fixture dataset:
+    # reject HTML error pages, empty bodies, and schema drift before parsing.
+    _validate_fd_csv_schema(txt, ("Div", "Date", "HomeTeam", "AwayTeam"), "football-data fixtures")
     return parse_fd_fixtures(txt)
 
 
