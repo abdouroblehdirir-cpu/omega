@@ -698,34 +698,31 @@ class TeamResolver:
             self._norm_index[comp] = idx
         self._cache = {}
 
-    def resolve(self, comp: str, raw: str) -> str | None:
-        key = (comp, raw)
-        if key in self._cache:
-            return self._cache[key]
-        res = self._resolve(comp, raw)
-        self._cache[key] = res
-        return res
-
-    def _resolve(self, comp: str, raw: str) -> str | None:
+    def resolve_detail(self, comp: str, raw: str) -> dict:
+        """Resolve a team without hiding whether a miss is ambiguous or unknown."""
         canon = self.teams.get(comp)
+        if not isinstance(raw, str) or not raw.strip():
+            return {"status": "unresolved", "team": None, "reason": "empty_name"}
         if not canon:
-            return None
+            return {"status": "unresolved", "team": None, "reason": "competition_unmapped"}
         if raw in canon:
-            return raw
-        idx = self._norm_index[comp]
+            return {"status": "resolved", "team": raw, "reason": "exact"}
         n = norm_team(raw)
         if not n:
-            return None
-        # Only exact normalized identities are safe for historical score verification.
-        # If multiple canonical teams collapse to the same normalized key, leave unresolved.
-        if n in idx:
-            matches = idx[n]
-            return matches[0] if len(matches) == 1 else None
-        if n in ALIASES and ALIASES[n] in canon:
-            return ALIASES[n]
-        # No prefix, containment, or fuzzy fallback: plausible-looking near matches
-        # must never be promoted to independent score verification.
-        return None
+            return {"status": "unresolved", "team": None, "reason": "empty_normalized_name"}
+        matches = self._norm_index[comp].get(n, [])
+        if len(matches) > 1:
+            return {"status": "ambiguous", "team": None, "reason": "normalized_name_collision"}
+        if len(matches) == 1:
+            return {"status": "resolved", "team": matches[0], "reason": "normalized"}
+        alias = ALIASES.get(n)
+        if alias in canon:
+            return {"status": "resolved", "team": alias, "reason": "explicit_alias"}
+        return {"status": "unresolved", "team": None, "reason": "no_exact_identity_match"}
+
+    def resolve(self, comp: str, raw: str) -> str | None:
+        """Compatibility wrapper: return a canonical name only for resolved identities."""
+        return self.resolve_detail(comp, raw)["team"]
 
 
 # --------------------------------------------------------------- fixtures ----
