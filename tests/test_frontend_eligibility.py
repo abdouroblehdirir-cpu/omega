@@ -29,3 +29,14 @@ def test_unverified_rated_fixtures_can_still_show_model_probabilities_as_analysi
     assert 'probRow(O.pickLabel("1"), p["1x2"][0]' in card
     assert 'const eligible = f.selection_eligible === true;' in card
     assert '(eligible ? (f.value || []) : [])' in card
+
+
+def test_legacy_live_performance_snapshot_fails_closed_until_validated():
+    source = (Path(__file__).parents[1] / "assets/js/performance.js").read_text(
+        encoding="utf-8"
+    )
+    assert "lr.metrics_validated === true" in source
+    assert "liveIntegrityNote +" in source
+    assert "const roll = liveMetricsValid ? (lr.rolling || {}) : {};" in source
+    assert "const settleBox = liveSettled" in source
+    assert '(livePending ? "warn" : "ok")' in source
