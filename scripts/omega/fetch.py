@@ -198,6 +198,13 @@ def _optional_count(value: object) -> int | None:
     return None
 
 
+def _consistent_shot_pair(shots: int | None, on_target: int | None) -> tuple[int | None, int | None]:
+    """Reject a shot pair when on-target attempts exceed total attempts."""
+    if shots is not None and on_target is not None and on_target > shots:
+        return None, None
+    return shots, on_target
+
+
 def _parse_fd_season(text: str, code: str) -> list[dict]:
     name_en, name_fr, c_en, c_fr = C.MAIN_LEAGUES[code]
     out = []
@@ -211,13 +218,15 @@ def _parse_fd_season(text: str, code: str) -> list[dict]:
         as_ = row.get("AS", "")
         hst = row.get("HST", "")
         ast = row.get("AST", "")
+        hs, hst = _consistent_shot_pair(_optional_count(hs), _optional_count(hst))
+        as_, ast = _consistent_shot_pair(_optional_count(as_), _optional_count(ast))
         out.append({
             "comp": code, "date": d, "home": home, "away": away, "hg": hg_i, "ag": ag_i,
             "_result_source": "football-data.co.uk", "_result_verification": "single_source",
-            "hs": _optional_count(hs),
-            "as": _optional_count(as_),
-            "hst": _optional_count(hst),
-            "ast": _optional_count(ast),
+            "hs": hs,
+            "as": as_,
+            "hst": hst,
+            "ast": ast,
             "odd_h": _odds_triplet(row, (("AvgH", "AvgD", "AvgA"), ("BbAvH", "BbAvD", "BbAvA"), ("AvgCH", "AvgCD", "AvgCA")))[0],
             "odd_d": _odds_triplet(row, (("AvgH", "AvgD", "AvgA"), ("BbAvH", "BbAvD", "BbAvA"), ("AvgCH", "AvgCD", "AvgCA")))[1],
             "odd_a": _odds_triplet(row, (("AvgH", "AvgD", "AvgA"), ("BbAvH", "BbAvD", "BbAvA"), ("AvgCH", "AvgCD", "AvgCA")))[2],
