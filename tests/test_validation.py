@@ -7,7 +7,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from omega.fetch import TeamResolver, _parse_openfootball_result_season, _parse_openligadb_season, reconcile_openligadb_history
-from omega.validation import agreeing_sources, independent_source_count, provider_observation_conflicts, reconcile_fixture_sources, reconcile_result_records, result_provenance_summary, source_contributed, wilson_interval
+from omega.validation import agreeing_sources, exclude_conflicted_provider_sources, independent_source_count, provider_observation_conflicts, reconcile_fixture_sources, reconcile_result_records, result_provenance_summary, source_contributed, wilson_interval
 from omega.engine import fixture_payload
 
 
@@ -165,6 +165,24 @@ class ProviderObservationConflictTests(unittest.TestCase):
         self.assertEqual({item["provider"] for item in conflicts}, {"thesportsdb"})
         self.assertEqual({item["reason"] for item in conflicts},
                          {"provider_internal_date_conflict"})
+
+
+
+    def test_conflicted_provider_vote_is_removed_using_provider_aliases(self):
+        sources = {
+            "football-data": "2026-12-25T15:00:00Z",
+            "thesportsdb": "2026-12-25T15:00:00Z",
+            "openfootball": "2026-12-25",
+        }
+        conflicts = [
+            {"provider": "thesportsdb", "source": "thesportsdb_next",
+             "reason": "provider_internal_kickoff_conflict"}
+        ]
+        self.assertEqual(
+            exclude_conflicted_provider_sources(sources, conflicts),
+            {"football-data": "2026-12-25T15:00:00Z",
+             "openfootball": "2026-12-25"}
+        )
 
 
 class ResultProvenanceTests(unittest.TestCase):
