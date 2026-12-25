@@ -526,7 +526,10 @@ def fixture_payload(fx: dict, eng: CompEngine | None, meta: dict, weights: np.nd
         "source_conflicts": fx.get("source_conflicts", []),
         "identity_status": fx.get("identity_status", "resolved" if fx.get("home") and fx.get("away") else "unresolved"),
         "identity_issues": fx.get("identity_issues", []),
-        "verified": bool(fx.get("verified", len(fx.get("sources", [])) >= 2)),
+        "source_agreement": bool(fx.get("verified", len(fx.get("sources", [])) >= 2)),
+        "verified": bool(fx.get("verified", len(fx.get("sources", [])) >= 2))
+                    and fx.get("identity_status", "resolved" if fx.get("home") and fx.get("away") else "unresolved") == "resolved"
+                    and not fx.get("source_conflicts"),
         "selection_eligible": bool(fx.get("verified", len(fx.get("sources", [])) >= 2))
                               and not fx.get("source_conflicts")
                               and fx.get("identity_status", "resolved" if fx.get("home") and fx.get("away") else "unresolved") == "resolved",
