@@ -415,3 +415,73 @@ class WalkforwardLedgerCandidateRetentionTests(unittest.TestCase):
             self.assertEqual(item["pick"], pick)
             self.assertAlmostEqual(item["p"], round(float(probability), 4))
             self.assertEqual(item["hit"], bool(pick_hits(pick, 2, 1)))
+
+
+
+class WalkforwardTemporalBoundaryTests(unittest.TestCase):
+    def test_advance_until_excludes_every_result_on_the_forecast_date(self):
+        from omega.engine import CompEngine
+
+        rows = [
+            {"date": "2026-12-01", "home": "Alpha", "away": "Beta", "hg": 2, "ag": 0},
+            {"date": "2026-12-02", "home": "Beta", "away": "Gamma", "hg": 1, "ag": 1},
+            {"date": "2026-12-03", "home": "Alpha", "away": "Gamma", "hg": 0, "ag": 3},
+            {"date": "2026-12-03", "home": "Gamma", "away": "Alpha", "hg": 4, "ag": 0},
+        ]
+        engine = CompEngine("TEST", rows)
+        forecast_day = date(2026, 12, 3).toordinal()
+
+        engine.advance_until(forecast_day)
+
+        self.assertEqual(engine.idx, 2)
+        self.assertEqual(engine.team_history_count("Alpha"), 1)
+        self.assertEqual(engine.team_history_count("Beta"), 2)
+        self.assertEqual(engine.team_history_count("Gamma"), 1)
+        self.assertEqual(engine.total_days, [
+            date(2026, 12, 1).toordinal(),
+            date(2026, 12, 2).toordinal(),
+        ])
+
+    def test_model_fit_slices_only_the_pre_forecast_prefix(self):
+        from unittest.mock import patch
+        from omega.engine import CompEngine
+
+        rows = [
+            {"date": f"2026-12-{day:02d}", "home": "Alpha", "away": "Beta",
+             "hg": day % 3, "ag": (day + 1) % 2}
+            for day in range(1, 5)
+        ]
+        engine = CompEngine("TEST", rows)
+        engine.advance_until(date(2026, 12, 4).toordinal())
+        captured = []
+
+        def capture_fit(*args, **kwargs):
+            captured.append(tuple(len(arg) for arg in args[:5]))
+            return None
+
+        engine.pois.fitted = True
+        engine.dc.fitted = True
+        engine.bp.fitted = True
+        with patch.object(engine.pois, "fit", side_effect=capture_fit), \\
+             patch.object(engine.dc, "fit", side_effect=capture_fit), \\
+             patch.object(engine.bp, "fit", side_effect=capture_fit), \\
+             patch.object(engine.elo, "fit_mapping", return_value=None):
+            self.assertFalse(engine.fit_for(date(2026, 12, 4).toordinal()))
+
+        # Fewer than 30 prior results: no model fitting is permitted.
+        self.assertEqual(captured, [])
+        self.assertEqual(engine.idx, 3)
+
+    def test_walkforward_settles_daily_results_after_generating_that_days_forecasts(self):
+        source = (Path(__file__).parents[1] / "scripts/omega/engine.py").read_text(
+            encoding="utf-8"
+        )
+        prediction = source.index("make_prediction(eng, r[\"home\"], r[\"away\"], day")
+        settlement = source.index("engines[comp].advance_until(day + 1)", prediction)
+        buffer_update = source.index("buffer.append((np.array(rec[\"raw\"]), rec[\"hg\"], rec[\"ag\"]))", settlement)
+        weight_update = source.index("dloss = _update_daily_model_losses(dloss, day_recs)", buffer_update)
+
+        self.assertLess(prediction, settlement)
+        self.assertLess(settlement, buffer_update)
+        self.assertLess(buffer_update, weight_update)
+        self.assertIn("while self.idx < len(self.rows) and self.arr_ord[self.idx] < ordinal:", source)
