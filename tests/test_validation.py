@@ -1249,8 +1249,8 @@ class PredictionCenterTimeWindowTests(unittest.TestCase):
 class HistoricalShotConsistencyTests(unittest.TestCase):
     def test_on_target_shots_cannot_exceed_total_shots(self):
         payload = (
-            "Date,HomeTeam,AwayTeam,FTHG,FTAG,HS,AS,HST,AST\\n"
-            "01/08/2026,Home FC,Away FC,1,0,8,11,9,4\\n"
+            "Date,HomeTeam,AwayTeam,FTHG,FTAG,HS,AS,HST,AST\n"
+            "01/08/2026,Home FC,Away FC,1,0,8,11,9,4\n"
         )
         rows = _parse_fd_season(payload, "E0")
         self.assertEqual(len(rows), 1)
@@ -1260,8 +1260,8 @@ class HistoricalShotConsistencyTests(unittest.TestCase):
 
     def test_valid_shot_pairs_are_preserved(self):
         payload = (
-            "Date,HomeTeam,AwayTeam,FTHG,FTAG,HS,AS,HST,AST\\n"
-            "01/08/2026,Home FC,Away FC,2,1,14,9,6,3\\n"
+            "Date,HomeTeam,AwayTeam,FTHG,FTAG,HS,AS,HST,AST\n"
+            "01/08/2026,Home FC,Away FC,2,1,14,9,6,3\n"
         )
         rows = _parse_fd_season(payload, "E0")
         self.assertEqual((rows[0]["hs"], rows[0]["hst"]), (14, 6))
@@ -1269,8 +1269,8 @@ class HistoricalShotConsistencyTests(unittest.TestCase):
 
     def test_missing_total_shots_does_not_invalidate_available_on_target_count(self):
         payload = (
-            "Date,HomeTeam,AwayTeam,FTHG,FTAG,HS,AS,HST,AST\\n"
-            "01/08/2026,Home FC,Away FC,0,0,,7,2,1\\n"
+            "Date,HomeTeam,AwayTeam,FTHG,FTAG,HS,AS,HST,AST\n"
+            "01/08/2026,Home FC,Away FC,0,0,,7,2,1\n"
         )
         rows = _parse_fd_season(payload, "E0")
         self.assertIsNone(rows[0]["hs"])
