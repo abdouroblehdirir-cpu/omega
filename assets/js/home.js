@@ -127,7 +127,7 @@
       '<p class="hero-sub" id="hero-sub"><span id="typed"></span><span class="cursor" aria-hidden="true">&nbsp;</span></p>' +
       '<div class="hero-cta"><a class="btn" href="#edge">' + esc(t("hero_cta1")) + '</a><a class="btn ghost" href="performance.html">' + esc(t("hero_cta2")) + "</a></div>" +
       '<p class="hero-trust">' + esc(t("hero_trust")) + "</p>" +
-      '<p class="last-run"><span class="dot-live" aria-hidden="true"></span><b>' + esc(t("last_run", { t: meta.generated_at_eat })) + "</b> · " +
+      '<p class="last-run"><span class="dot-live' + (O.state.offline ? " offline" : "") + '" aria-hidden="true"></span><b>' + esc(t("last_run", { t: meta.generated_at_eat })) + "</b>" + (O.state.offline ? '<span class="last-run-warning">' + esc(t(O.state.partial ? "partial_note" : "offline_note")) + "</span>" : "") + " · " +
       '<a href="data/meta.json">meta.json</a> · <a href="data/predictions.json">predictions.json</a></p>' +
       "</div>" +
       '<div class="hero-art" aria-hidden="true">' +
