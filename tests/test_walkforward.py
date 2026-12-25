@@ -246,7 +246,7 @@ class CandidateMarketAuditTests(unittest.TestCase):
         self.assertTrue(all(item["brier"] is None for item in audit.values()))
 
     def test_aggregate_exposes_descriptive_candidate_audit(self):
-        from omega.engine import aggregate
+        from omega.engine import aggregate, candidate_market_audit
 
         result = aggregate([], {})
         self.assertEqual(result["candidate_market_audit"], candidate_market_audit([]))
