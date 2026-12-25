@@ -7,7 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from omega.fetch import TeamResolver, _parse_fd_extra, _parse_fd_season, _parse_openfootball_result_season, _parse_openligadb_season, reconcile_openligadb_history, _deduplicate_history_records
+from omega.fetch import TeamResolver, _parse_fd_extra, _parse_fd_season, _parse_openfootball_result_season, _parse_openligadb_season, reconcile_openligadb_history, _deduplicate_history_records, parse_fd_fixtures
 from omega.validation import confirmed_fixture_kickoff, agreeing_sources, exclude_conflicted_provider_sources, independent_source_count, provider_observation_conflicts, reconcile_fixture_sources, reconcile_result_records, result_provenance_summary, reversed_fixture_duplicate_candidates, source_contributed, wilson_interval
 from omega.engine import fixture_payload
 from omega.update import build_news, live_record, walkforward_record
@@ -1276,3 +1276,31 @@ class HistoricalShotConsistencyTests(unittest.TestCase):
         self.assertIsNone(rows[0]["hs"])
         self.assertEqual(rows[0]["hst"], 2)
         self.assertEqual((rows[0]["as"], rows[0]["ast"]), (7, 1))
+
+
+class FixtureDecimalOddsBoundaryTests(unittest.TestCase):
+    def test_decimal_odds_at_or_below_one_are_unavailable(self):
+        payload = (
+            "Div,Date,HomeTeam,AwayTeam,B365H,B365D,B365A,AvgH,AvgD,AvgA\\n"
+            "E0,01/08/2026,Home FC,Away FC,1.00,2.20,3.10,1.01,3.20,4.50\\n"
+        )
+        rows = parse_fd_fixtures(payload)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["bookmakers"]["b365"], [None, 2.2, 3.1])
+        self.assertEqual(rows[0]["bookmakers"]["avg"], [1.01, 3.2, 4.5])
+
+    def test_non_finite_or_malformed_prices_are_unavailable(self):
+        payload = (
+            "Div,Date,HomeTeam,AwayTeam,B365H,B365D,B365A\\n"
+            "E0,01/08/2026,Home FC,Away FC,nan,inf,not-a-price\\n"
+        )
+        rows = parse_fd_fixtures(payload)
+        self.assertEqual(rows[0]["bookmakers"]["b365"], [None, None, None])
+
+    def test_complete_triplet_is_preserved_when_all_prices_exceed_one(self):
+        payload = (
+            "Div,Date,HomeTeam,AwayTeam,B365H,B365D,B365A\\n"
+            "E0,01/08/2026,Home FC,Away FC,1.01,3.40,8.00\\n"
+        )
+        rows = parse_fd_fixtures(payload)
+        self.assertEqual(rows[0]["bookmakers"]["b365"], [1.01, 3.4, 8.0])
