@@ -193,7 +193,7 @@ def _optional_count(value: object) -> int | None:
         return value if value >= 0 else None
     if isinstance(value, str):
         raw = value.strip()
-        if re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\\.0+)?", raw, flags=re.ASCII):
+        if re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.0+)?", raw, flags=re.ASCII):
             return int(raw.split(".", 1)[0])
     return None
 
