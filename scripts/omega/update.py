@@ -25,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from omega import config as C          # noqa: E402
 from omega import engine as E          # noqa: E402
 from omega import fetch as F           # noqa: E402
-from omega.validation import confirmed_fixture_kickoff, exclude_conflicted_provider_sources, independent_source_count, provider_observation_conflicts, reconcile_fixture_sources, result_provenance_summary, eligible_result_records, reversed_fixture_duplicate_candidates, source_contributed, wilson_interval, fixture_identity_key  # noqa: E402
+from omega.validation import fixture_identity_status_after_conflicts, confirmed_fixture_kickoff, exclude_conflicted_provider_sources, independent_source_count, provider_observation_conflicts, reconcile_fixture_sources, result_provenance_summary, eligible_result_records, reversed_fixture_duplicate_candidates, source_contributed, wilson_interval, fixture_identity_key  # noqa: E402
 from omega.models import MODEL_NAMES   # noqa: E402
 from omega.settlement import build_result_index, build_settlement_diagnostics, resolve_result  # noqa: E402
 
@@ -358,6 +358,18 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
             for item in e.get("source_observations", [])
         ]
         e["source_conflicts"] = internal_conflicts + reconciliation["conflicts"]
+        e["identity_status"] = fixture_identity_status_after_conflicts(
+            e.get("identity_status", "unresolved"), internal_conflicts
+        )
+        if e["identity_status"] == "ambiguous" and any(
+            item.get("reason") == "provider_internal_event_id_conflict"
+            for item in internal_conflicts
+        ):
+            e.setdefault("identity_issues", []).append({
+                "status": "ambiguous",
+                "reason": "provider_internal_event_id_conflict",
+                "detail": "One provider assigned multiple event IDs to observations grouped as one fixture.",
+            })
         e["sources"] = agree
         # Never retain a kickoff copied from a provider that failed reconciliation.
         # Date-only evidence can corroborate the fixture date, not its kickoff.
