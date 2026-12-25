@@ -446,13 +446,15 @@ class WalkforwardTemporalBoundaryTests(unittest.TestCase):
         from unittest.mock import patch
         from omega.engine import CompEngine
 
+        start = date(2026, 1, 1).toordinal()
         rows = [
-            {"date": f"2026-12-{day:02d}", "home": "Alpha", "away": "Beta",
+            {"date": date.fromordinal(start + day).isoformat(), "home": "Alpha", "away": "Beta",
              "hg": day % 3, "ag": (day + 1) % 2}
-            for day in range(1, 5)
+            for day in range(31)
         ]
+        forecast_day = start + 30
         engine = CompEngine("TEST", rows)
-        engine.advance_until(date(2026, 12, 4).toordinal())
+        engine.advance_until(forecast_day)
         captured = []
 
         def capture_fit(*args, **kwargs):
@@ -466,11 +468,10 @@ class WalkforwardTemporalBoundaryTests(unittest.TestCase):
              patch.object(engine.dc, "fit", side_effect=capture_fit), \\
              patch.object(engine.bp, "fit", side_effect=capture_fit), \\
              patch.object(engine.elo, "fit_mapping", return_value=None):
-            self.assertFalse(engine.fit_for(date(2026, 12, 4).toordinal()))
+            self.assertTrue(engine.fit_for(forecast_day))
 
-        # Fewer than 30 prior results: no model fitting is permitted.
-        self.assertEqual(captured, [])
-        self.assertEqual(engine.idx, 3)
+        self.assertEqual(captured, [(30, 30, 30, 30, 30)] * 3)
+        self.assertEqual(engine.idx, 30)
 
     def test_walkforward_settles_daily_results_after_generating_that_days_forecasts(self):
         source = (Path(__file__).parents[1] / "scripts/omega/engine.py").read_text(
