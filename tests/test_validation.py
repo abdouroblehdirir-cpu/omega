@@ -925,9 +925,10 @@ class TeamIdentityBoundaryTests(unittest.TestCase):
 
     def test_normalized_name_collision_is_not_resolved_by_first_match(self):
         resolver = TeamResolver([
-            {"comp": "TEST", "home": "Paris", "away": "Paris FC"},
+            {"comp": "TEST", "home": "Paris FC", "away": "Paris-FC"},
+            {"comp": "TEST", "home": "North FC", "away": "South FC"},
         ])
-        detail = resolver.resolve_detail("TEST", "Paris F.C.")
+        detail = resolver.resolve_detail("TEST", "PARIS FC")
         self.assertEqual(detail["status"], "ambiguous")
         self.assertEqual(detail["reason"], "normalized_name_collision")
         self.assertIsNone(detail["team"])
