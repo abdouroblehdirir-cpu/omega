@@ -171,6 +171,32 @@ class HistoricalDuplicateScoreTests(unittest.TestCase):
         self.assertEqual(result[0]["_result_verification"], "conflict")
 
 
+class HistoricalOptionalStatisticParsingTests(unittest.TestCase):
+    def test_optional_count_accepts_integer_and_integral_decimal_strings(self):
+        from omega.fetch import _optional_count
+        self.assertEqual(_optional_count("12"), 12)
+        self.assertEqual(_optional_count("12.0"), 12)
+        self.assertEqual(_optional_count(" 0.00 "), 0)
+        self.assertEqual(_optional_count(7), 7)
+
+    def test_optional_count_rejects_malformed_negative_and_fractional_values(self):
+        from omega.fetch import _optional_count
+        for value in ("", "N/A", "NaN", "1.5", "-1", "1e2", True, -1):
+            with self.subTest(value=value):
+                self.assertIsNone(_optional_count(value))
+
+    def test_malformed_shot_statistics_do_not_discard_valid_historical_result(self):
+        payload = (
+            "Date,HomeTeam,AwayTeam,FTHG,FTAG,HS,AS,HST,AST\\n"
+            "01/08/2026,Valid Home,Valid Away,2,0,not-a-number,-1,3.5,1e2\\n"
+        )
+        rows = _parse_fd_season(payload, "E0")
+        self.assertEqual(len(rows), 1)
+        self.assertEqual((rows[0]["hg"], rows[0]["ag"]), (2, 0))
+        self.assertEqual((rows[0]["hs"], rows[0]["as"], rows[0]["hst"], rows[0]["ast"]),
+                         (None, None, None, None))
+
+
 class HistoricalScoreParsingTests(unittest.TestCase):
     def test_goal_count_rejects_noncanonical_integer_lookalikes(self):
         from omega.fetch import _goal_count
