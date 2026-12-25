@@ -176,10 +176,21 @@
       '<h4 class="pixel" style="font-size:10px;color:var(--gold);margin:16px 0 6px">' +
       esc(m.market.toUpperCase()) + ' · ECE ' + esc(O.pct(m.ece)) + "</h4>" + bandTable(m.bands || [])
     ).join("");
+    const candidateAudit = perf.candidate_market_audit || {};
+    const candidateMarkets = candidateAudit.markets || {};
+    const candidateLabels = { en: { "1x2": "1X2", dc: "Double chance", ou15: "Over/Under 1.5", ou25: "Over/Under 2.5", ou35: "Over/Under 3.5", btts: "Both teams to score" }, fr: { "1x2": "1N2", dc: "Double chance", ou15: "Plus/Moins 1,5", ou25: "Plus/Moins 2,5", ou35: "Plus/Moins 3,5", btts: "Les deux équipes marquent" } };
+    const auditKeys = ["1x2", "dc", "ou15", "ou25", "ou35", "btts"];
+    const candidateAuditRows = auditKeys.map((key) => {
+      const item = candidateMarkets[key] || {};
+      return '<tr><td class="name">' + esc(candidateLabels[lang] ? candidateLabels[lang][key] : candidateLabels.en[key]) + '</td><td class="num">' + O.int(item.n || 0) + '</td><td class="num">' + (item.hit_rate == null ? "—" : O.pct(item.hit_rate)) + '</td><td class="num">' + (item.mean_predicted_probability == null ? "—" : O.pct(item.mean_predicted_probability)) + '</td><td class="num">' + (item.brier == null ? "—" : O.num(item.brier, 4)) + '</td><td class="num">' + (item.calibration_gap == null ? "—" : O.pct(item.calibration_gap)) + '</td></tr>';
+    }).join("");
+    const candidateAuditBody = '<h4 class="pixel" style="font-size:10px;color:var(--gold);margin:16px 0 8px">' + (lang === "fr" ? "AUDIT COMPARATIF DES MARCHÉS" : "CANDIDATE-MARKET COMPARISON") + "</h4>" +
+      '<p class="sec-sub">' + (lang === "fr" ? "Comparaison rétrospective des prévisions hors échantillon. Descriptive uniquement : ce tableau ne définit pas la sélection des pronostics en direct." : "Retrospective comparison of out-of-sample forecasts. Descriptive only: this table does not determine live pick selection.") + "</p>" +
+      tbl([{ label: t("col_market") }, { label: t("col_matches"), num: true }, { label: t("hit_rate"), num: true }, { label: lang === "fr" ? "Prob. moy." : "Mean prob.", num: true }, { label: t("col_brier"), num: true }, { label: lang === "fr" ? "Écart" : "Gap", num: true }], candidateAuditRows, 620);
     const bandsBody = '<p class="sec-sub">' + esc(t("bands_note")) + "</p>" +
       '<h4 class="pixel" style="font-size:10px;color:var(--cyan);margin:4px 0 8px">' + esc(t("bands_teams")) + "</h4>" + bandTable(perf.bands || []) +
       '<h4 class="pixel" style="font-size:10px;color:var(--cyan);margin:16px 0 8px">' + esc(t("bands_safest")) + "</h4>" + bandTable(perf.bands_safest || []) +
-      '<p class="sec-sub">' + esc(t("bands_safest")) + " — by selected market</p>" + safestMarketTables +
+      '<p class="sec-sub">' + esc(t("bands_safest")) + " — by selected market</p>" + safestMarketTables + candidateAuditBody +
       '<h4 class="pixel" style="font-size:10px;color:var(--cyan);margin:16px 0 8px">' + esc(t("thresholds_title") || "Safest pick by confidence threshold") + "</h4>" +
       tbl([{ label: t("col_band"), num: true }, { label: t("col_picks"), num: true }, { label: t("hits"), num: true }, { label: t("hit_rate"), num: true }, { label: "" }],
         (perf.thresholds || []).map((x) => '<tr><td class="name num">≥ ' + esc(O.pct(parseFloat(x.threshold), 0)) + '</td><td class="num">' + O.int(x.n) + '</td><td class="num">' + O.int(x.hits) + '</td><td class="num lime">' + O.pct(x.hit_rate) + "</td><td>" + O.pbar(x.hit_rate || 0, "lime") + "</td></tr>"), 420);
