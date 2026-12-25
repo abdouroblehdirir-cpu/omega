@@ -60,16 +60,21 @@
     const lang = I.getLang();
 
     // ------------------------------------------------ live + season record
-    const liveKv = lr.settled
-      ? kv(t("settle"), lr.settled, "cyan") + kv(t("hits"), lr.hits, "lime") + kv(t("misses"), lr.misses, "red") + kv(t("hit_rate"), O.pct(lr.hit_rate), "lime") + kv(t("brier"), O.num(lr.brier, 4), "cyan") + kv(t("logloss"), O.num(lr.logloss, 4), "magenta") + kv(t("safest_settled"), lr.safest_settled ? O.pct(lr.safest_hit_rate) + " (" + lr.safest_hits + "/" + lr.safest_settled + ")" : "—", "gold") + kv(t("pending"), lr.pending || 0, "orange")
-      : kv(t("settle"), 0, "cyan") + kv(t("hits"), 0) + kv(t("misses"), 0) + kv(t("hit_rate"), "—") + kv(t("brier"), "—") + kv(t("logloss"), "—") + kv(t("pending"), lr.pending || 0, "orange");
+    const liveMetricsValid = lr.metrics_validated === true;
+    const liveSettled = liveMetricsValid ? (lr.settled || 0) : 0;
+    const livePending = liveMetricsValid ? (lr.pending || 0) : 0;
+    const liveKv = !liveMetricsValid
+      ? kv(t("settle"), "—") + kv(t("hits"), "—") + kv(t("misses"), "—") + kv(t("hit_rate"), "—") + kv(t("brier"), "—") + kv(t("logloss"), "—") + kv(t("pending"), "—")
+      : liveSettled
+        ? kv(t("settle"), liveSettled, "cyan") + kv(t("hits"), lr.hits, "lime") + kv(t("misses"), lr.misses, "red") + kv(t("hit_rate"), O.pct(lr.hit_rate), "lime") + kv(t("brier"), O.num(lr.brier, 4), "cyan") + kv(t("logloss"), O.num(lr.logloss, 4), "magenta") + kv(t("safest_settled"), lr.safest_settled ? O.pct(lr.safest_hit_rate) + " (" + lr.safest_hits + "/" + lr.safest_settled + ")" : "—", "gold") + kv(t("pending"), livePending, "orange")
+        : kv(t("settle"), 0, "cyan") + kv(t("hits"), 0) + kv(t("misses"), 0) + kv(t("hit_rate"), "—") + kv(t("brier"), "—") + kv(t("logloss"), "—") + kv(t("pending"), livePending, "orange");
     const seasonKv = kv(t("settle"), O.int(sr.matches || 0), "cyan") + kv(t("hit_rate"), O.pct(sr.hit_rate), "lime") + kv(t("safest_settled"), O.pct(sr.safest_hit_rate), "gold") + kv(t("brier"), O.num(sr.brier, 4), "cyan") + kv(t("logloss"), O.num(sr.logloss, 4), "magenta") + kv(t("league_baseline"), O.num(sr.baseline_logloss, 4), "orange");
 
     const liveArr = ((ledger && ledger.live) || []).filter((e) => e.selection_eligible === true);
     const pendingArr = liveArr.filter((e) => e.status === "pending").slice().sort((a, b) => String(a.kickoff_eat || a.date_eat).localeCompare(String(b.kickoff_eat || b.date_eat)));
     const fp = pendingArr[0] || null;
     const firstPendingTxt = fp ? O.fmtDateShort(fp.date_eat) + (fp.kickoff_eat ? " · " + fp.kickoff_eat.slice(11) + " EAT" : "") : "—";
-    const voidCount = lr.void != null ? lr.void : liveArr.filter((e) => e.status === "void").length;
+    const voidCount = liveMetricsValid && lr.void != null ? lr.void : liveArr.filter((e) => e.status === "void").length;
     const tlBy = {};
     pendingArr.forEach((e) => { if (e.date_eat) tlBy[e.date_eat] = (tlBy[e.date_eat] || 0) + 1; });
     const tlDates = Object.keys(tlBy).sort();
@@ -80,7 +85,12 @@
         tlDates.slice(0, 12).map((d) => '<span class="cal-chip"><b>' + esc(O.fmtDateShort(d)) + "</b> " + tlBy[d] + "</span>").join("") + "</div>" +
         '<p class="settle-meta" style="margin-top:8px">' + esc(t("settle_timeline_note")) + (openedTxt ? " " + esc(t("settle_opened", { d: openedTxt })) : "") + "</p></div>"
       : "";
-    const liveSampleNote = (lr.settled || 0) < 30
+    const liveIntegrityNote = !liveMetricsValid
+      ? '<p class="disclaimer"><b>' + esc(lang === "fr"
+          ? "Les statistiques du registre seront affichées après une actualisation validée des règlements."
+          : "Live ledger statistics will appear after a validated settlement refresh.") + "</b></p>"
+      : "";
+    const liveSampleNote = liveMetricsValid && liveSettled < 30
       ? '<p class="disclaimer"><b>' + esc(t("live_small_sample", { n: O.int(lr.settled || 0) })) + "</b></p>"
       : "";
     const settlementAudit = meta.settlement_audit || {};
@@ -92,9 +102,9 @@
         kv(t("settlement_review"), O.int(settlementAudit.needs_review || 0), (settlementAudit.needs_review || 0) ? "orange" : "lime") +
         "</div><p class=\"tbl-note\">" + esc(t("settlement_audit_note")) + "</p></div>"
       : "";
-    const settleBox = lr.settled
+    const settleBox = liveSettled
       ? '<p class="tbl-note">' + esc(t("settle_box_text")) + "</p>"
-      : '<div class="settle-box"><h3 class="settle-title">' + esc(t("settle_box_title")) + "</h3><p>" + esc(t("settle_box_text")) + '</p><p class="settle-meta">' + esc(t("settle_waiting", { pending: lr.pending || 0, d: firstPendingTxt })) + "</p>" +
+      : '<div class="settle-box"><h3 class="settle-title">' + esc(t("settle_box_title")) + "</h3><p>" + esc(t("settle_box_text")) + '</p><p class="settle-meta">' + esc(t("settle_waiting", { pending: livePending, d: firstPendingTxt })) + "</p>" +
         (voidCount ? '<p class="settle-meta">' + esc(t("settle_void_note", { void: voidCount })) + "</p>" : "") +
         settleTimeline +
         '<p class="settle-meta">' + esc(t("settle_wf_lead")) + "</p></div>";
@@ -102,9 +112,10 @@
     const tiles = '<section class="section" id="live" aria-labelledby="live-title">' +
       '<div class="sec-head"><h2 class="sec-title grad-text" id="live-title">' + esc(t("live_record_title")) + '</h2><span class="badge ' + (lr.pending ? "warn" : "ok") + '"><span class="dot"></span>' + (lr.pending || 0) + " " + esc(t("pending")) + "</span></div>" +
       '<p class="sec-sub">' + esc(t("live_record_note")) + "</p>" +
+      liveIntegrityNote +
       liveSampleNote +
       '<div class="card panel-cyan tilt"><div class="kv">' + liveKv + "</div>" +
-      (lr.settled ? "" : "") + settleBox + "</div>" +
+      settleBox + "</div>" +
       settlementAuditHTML +
       '<div class="sec-head" style="margin-top:18px"><h3 class="sec-title" style="font-size:14px">' + esc(t("season_record_title")) + '</h3><span class="badge info"><span class="dot"></span>' + esc(sr.season || meta.current_season) + "</span></div>" +
       '<p class="sec-sub">' + esc(t("season_record_note", { season: sr.season || meta.current_season })) + "</p>" +
@@ -129,7 +140,7 @@
     ];
     const seasonRows = (perf.seasons || []).map((s) => '<tr><td class="name">' + esc(s.season) + '</td><td class="num">' + O.int(s.n) + '</td><td class="num">' + O.num(s.brier, 4) + '</td><td class="num">' + O.num(s.logloss, 4) + '</td><td class="num">' + O.pct(s.hit_rate) + " " + O.asciiBar(s.hit_rate, 8) + "</td></tr>");
     const monthRows = (perf.monthly || []).map((m) => '<tr><td class="name">' + esc(m.month) + '</td><td class="num">' + O.int(m.n) + '</td><td class="num">' + O.num(m.brier, 4) + '</td><td class="num">' + O.num(m.logloss, 4) + '</td><td class="num">' + O.pct(m.hit_rate) + " " + O.asciiBar(m.hit_rate, 8) + '</td><td class="num">' + O.pct(m.safest_hit_rate) + " " + O.asciiBar(m.safest_hit_rate, 8, "magenta") + "</td></tr>");
-    const roll = lr.rolling || {};
+    const roll = liveMetricsValid ? (lr.rolling || {}) : {};
     function rollRow(label, x) {
       if (!x || !x.settled) return '<tr><td class="name">' + esc(label) + '</td><td class="num">0</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>';
       return '<tr><td class="name">' + esc(label) + '</td><td class="num">' + O.int(x.settled) + '</td><td class="num lime">' + O.pct(x.hit_rate) + '</td><td class="num">' + O.num(x.brier, 4) + '</td><td class="num">' + O.num(x.logloss, 4) + '</td><td class="num gold">' + (x.safest_settled ? O.pct(x.safest_hit_rate) + " (" + x.safest_hits + "/" + x.safest_settled + ")" : "—") + "</td></tr>";
@@ -138,7 +149,7 @@
       tbl([{ label: t("col_window") }, { label: t("settle"), num: true }, { label: t("hit_rate"), num: true }, { label: t("brier"), num: true }, { label: t("logloss"), num: true }, { label: t("safest_settled"), num: true }],
         [rollRow(t("rolling_30"), roll.d30), rollRow(t("rolling_90"), roll.d90), rollRow(t("rolling_all"), lr)], 620) +
       '<p class="tbl-note">' + esc(t("rolling_note")) + "</p>" +
-      (lr.settled ? "" : '<p class="tbl-note"><b class="orange">' + esc(t("rolling_none")) + "</b></p>");
+      (liveSettled ? "" : '<p class="tbl-note"><b class="orange">' + esc(t("rolling_none")) + "</b></p>");
     const uncertainty = perf.uncertainty || {};
     function intervalText(item) {
       const ci = item && item.hit_rate_ci;
