@@ -103,3 +103,28 @@ def test_partial_market_audit_omits_unavailable_market_rows():
     assert "const candidateAuditRows = auditKeys.filter((key) =>" in source
     assert "return item && Number.isInteger(item.n) && item.n > 0;" in source
     assert "const validSafestMarketSource = safestMarketSource.filter" in source
+
+
+
+def test_historical_aggregate_tables_require_reconciled_sample_counts():
+    source = (Path(__file__).parents[1] / "assets/js/performance.js").read_text(
+        encoding="utf-8"
+    )
+    assert "function validRateRows(rows, requireFullSample)" in source
+    assert "const seasonMetricsValid = validRateRows(seasonSource, true);" in source
+    assert "const leagueMetricsValid = validRateRows(leagueSource, true);" in source
+    assert "const monthMetricsValid = validRateRows(monthSource, false)" in source
+    assert "monthSource[index - 1].month < item.month" in source
+    assert "seasonRecordValid = seasonMetricsValid && currentSeasonRow" in source
+
+
+def test_calibration_and_threshold_groups_validate_denominators():
+    source = (Path(__file__).parents[1] / "assets/js/performance.js").read_text(
+        encoding="utf-8"
+    )
+    assert "function validBandRows(rows, expectedSample)" in source
+    assert "const bandsMetricsValid = validBandRows(perf.bands, metricSample);" in source
+    assert "const safestBandsMetricsValid = validBandRows(perf.bands_safest, metricSample);" in source
+    assert "function validThresholdRows(rows)" in source
+    assert "Math.abs(item.hit_rate - item.hits / item.n) > 0.001" in source
+    assert "thresholdsMetricsValid ? perf.thresholds : []" in source
