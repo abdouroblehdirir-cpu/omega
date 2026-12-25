@@ -7,7 +7,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from omega.fetch import TeamResolver, _parse_openfootball_result_season, _parse_openligadb_season, reconcile_openligadb_history
-from omega.validation import agreeing_sources, independent_source_count, reconcile_result_records, result_provenance_summary, source_contributed, wilson_interval
+from omega.validation import agreeing_sources, independent_source_count, reconcile_fixture_sources, reconcile_result_records, result_provenance_summary, source_contributed, wilson_interval
 
 
 class SourceContributionTests(unittest.TestCase):
@@ -34,6 +34,39 @@ class SourceContributionTests(unittest.TestCase):
             "failed_feed": {"ok": False, "fixtures": 10},
         }
         self.assertEqual(independent_source_count(statuses), 2)
+
+
+class FixtureSourceReconciliationTests(unittest.TestCase):
+    def test_conflicting_kickoff_is_retained_as_explicit_conflict(self):
+        result = reconcile_fixture_sources({
+            "football-data": "2026-12-25T15:00:00Z",
+            "openfootball": "2026-12-25T22:30:00Z",
+        })
+        self.assertEqual(result["agreeing"], ["football-data"])
+        self.assertEqual(result["conflicts"][0]["reason"], "kickoff_mismatch")
+        self.assertEqual(result["conflicts"][0]["observed"], "2026-12-25T22:30:00Z")
+
+    def test_conflicting_date_is_retained_as_explicit_conflict(self):
+        result = reconcile_fixture_sources({
+            "football-data": "2026-12-25T15:00:00Z",
+            "openfootball": "2026-12-27T15:00:00Z",
+        })
+        self.assertEqual(result["agreeing"], ["football-data"])
+        self.assertEqual(result["conflicts"][0]["reason"], "date_mismatch")
+
+    def test_date_only_source_can_corroborate_without_claiming_time(self):
+        result = reconcile_fixture_sources({
+            "football-data": "2026-12-25T15:00:00Z",
+            "openfootball": "2026-12-25",
+        })
+        self.assertEqual(result, {"agreeing": ["football-data", "openfootball"], "conflicts": []})
+
+    def test_duplicate_provider_endpoint_is_not_independent_evidence(self):
+        result = reconcile_fixture_sources({
+            "thesportsdb_next": "2026-12-25T15:00:00Z",
+            "thesportsdb": "2026-12-25T22:00:00Z",
+        })
+        self.assertEqual(result, {"agreeing": ["thesportsdb_next"], "conflicts": []})
 
 
 class ResultProvenanceTests(unittest.TestCase):
