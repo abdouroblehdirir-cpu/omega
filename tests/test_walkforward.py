@@ -73,3 +73,26 @@ class CalibrationClassBalanceTests(unittest.TestCase):
         self.assertTrue(np.isfinite(fitted["T"]))
         self.assertEqual(len(fitted["platt"]), 7)
         self.assertTrue(all(np.isfinite(value) for pair in fitted["platt"] for value in pair))
+
+
+
+class MarketAggregationCountTests(unittest.TestCase):
+    def test_each_market_counts_one_forecast_per_match(self):
+        from omega.engine import aggregate, MARKET_ORDER, MODEL_NAMES
+
+        record = {
+            "d": "2026-12-20", "c": "E0", "h": "Home FC", "a": "Away FC",
+            "hg": 1, "ag": 0,
+            "p": [0.55, 0.25, 0.20, 0.70, 0.45, 0.25, 0.35, 0.80, 0.45, 0.75],
+            "mp": [[0.55, 0.25, 0.20] for _ in MODEL_NAMES],
+            "base": [0.40, 0.30, 0.30],
+            "cs": [["1-0", 0.20], ["2-0", 0.12], ["0-0", 0.10]],
+            "odds": [None, None, None, None, None],
+            "odds_max": [None, None, None],
+        }
+        result = aggregate([record], {})
+        for market in MARKET_ORDER:
+            expected = 0 if market == "dnb" and record["hg"] == record["ag"] else 1
+            self.assertEqual(result["markets"][market][1], expected, market)
+
+
