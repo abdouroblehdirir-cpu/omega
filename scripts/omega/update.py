@@ -64,8 +64,11 @@ def feed_audit_fields(stats: dict) -> dict:
         status = "partial"
     else:
         status = "complete"
+    records_seen = int(stats.get("records_seen", 0))
+    fixtures_emitted = int(stats.get("fixtures_emitted", 0))
     return {"feed_status": status, "feeds_attempted": attempted,
-            "feeds_succeeded": succeeded, "feeds_failed": failed}
+            "feeds_succeeded": succeeded, "feeds_failed": failed,
+            "records_seen": records_seen, "fixtures_emitted": fixtures_emitted}
 
 
 def read_json(path, default=None):
