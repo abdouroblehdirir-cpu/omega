@@ -67,7 +67,7 @@
     (p.fixtures || []).forEach((f) => {
       if (!f.date_eat || f.date_eat <= (st.date || "")) return;
       anyBy[f.date_eat] = (anyBy[f.date_eat] || 0) + 1;
-      if (f.rated) ratedBy[f.date_eat] = (ratedBy[f.date_eat] || 0) + 1;
+      if (f.rated && f.selection_eligible === true) ratedBy[f.date_eat] = (ratedBy[f.date_eat] || 0) + 1;
     });
     const ds = Object.keys(mode === "rated" ? ratedBy : anyBy).sort();
     if (mode !== "rated") return ds[0] || null;
@@ -75,7 +75,7 @@
   }
 
   function sparseHTML(list) {
-    const ratedN = list.filter((f) => f.rated).length;
+    const ratedN = list.filter((f) => f.rated && f.selection_eligible === true).length;
     const unratedN = list.length - ratedN;
     if (list.length === 0) {
       const filteredActive = st.comp !== "all" || st.win !== "all";
@@ -210,7 +210,7 @@
     const rows = list.map((f) => {
       const ko = f.kickoff_eat ? f.kickoff_eat.slice(11) + " EAT" : t("tbc");
       const when = O.fmtDateShort(f.date_eat) + " · " + ko;
-      const eligible = f.selection_eligible !== false;
+      const eligible = f.selection_eligible === true;
       if (!f.rated) {
         return '<div class="fx-row unrated" role="listitem"><span class="fr-time">' + esc(when) + '</span><span class="fr-match"><b>' + esc(f.home || f.raw_home) + " vs " + esc(f.away || f.raw_away) + "</b><small>" + O.flag(f.country_en) + " " + esc(O.lname(f, "league")) + '</small></span><span class="fr-pick"><span class="badge bad"><span class="dot"></span>' + esc(t("b_unrated")) + '</span></span><span class="fr-value"></span><span class="fr-go"></span></div>';
       }
@@ -246,7 +246,7 @@
   function boardHTML(list) {
     let html = "";
     const rated = list.filter((f) => f.rated);
-    const eligible = rated.filter((f) => f.selection_eligible !== false);
+    const eligible = rated.filter((f) => f.selection_eligible === true);
     if (st.safest) {
       const safe = eligible.slice().sort((a, b) => {
         const sa = isShort(a.safest) ? 1 : 0, sb = isShort(b.safest) ? 1 : 0;
@@ -289,7 +289,7 @@
         "</div>";
     }
     if (st.live) {
-      const liveOnes = rated.filter((f) => { const ls = liveState(f); return ls.live || ls.soon; });
+      const liveOnes = rated.filter((f) => f.selection_eligible === true && (() => { const ls = liveState(f); return ls.live || ls.soon; })());
       html += '<div class="card panel-hot tilt"><div class="sec-head"><h3 class="sec-title" style="font-size:14px">' + esc(t("board_live_title")) + '</h3><span class="badge hot"><span class="dot"></span>' + liveOnes.length + "</span></div>" +
         '<p class="sec-sub" style="margin-bottom:8px">' + esc(t("board_live_sub")) + "</p>" +
         (liveOnes.length ? '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>' + esc(t("col_match")) + '</th><th>' + esc(t("col_comp")) + '</th><th>' + esc(t("col_kickoff")) + '</th><th>' + esc(t("col_pick")) + '</th><th>' + esc(t("col_conf")) + '</th><th>' + esc(t("col_status_r")) + "</th></tr></thead><tbody>" +
