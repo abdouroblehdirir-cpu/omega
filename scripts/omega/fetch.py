@@ -858,10 +858,15 @@ def fetch_tsdb(today_eat: datetime) -> list[dict]:
 
 
 def fetch_openligadb() -> list[dict]:
-    """Bundesliga fixtures with UTC timestamps, used only for independent verification."""
+    """Bundesliga fixtures with UTC timestamps, cached to respect OpenLigaDB fair use."""
     out = []
     try:
-        cur = json.loads(http_get("https://api.openligadb.de/getmatchdata/bl1"))
+        cur_payload = cached_get(
+            "https://api.openligadb.de/getmatchdata/bl1",
+            "openligadb_current_bl1.json",
+            max_age_h=12,
+        )
+        cur = json.loads(cur_payload)
     except Exception:  # noqa: BLE001
         return out
     orders = sorted({int((m.get("group") or {}).get("groupOrderID") or 0) for m in cur})
@@ -869,7 +874,13 @@ def fetch_openligadb() -> list[dict]:
     start = (orders[-1] + 1) if orders and orders[-1] > 0 else 1
     for wk in range(start, start + 3):
         try:
-            d = json.loads(http_get(f"https://api.openligadb.de/getmatchdata/bl1/{year}/{wk}"))
+            url = f"https://api.openligadb.de/getmatchdata/bl1/{year}/{wk}"
+            payload = cached_get(
+                url,
+                f"openligadb_fixtures_bl1_{year}_{wk}.json",
+                max_age_h=12,
+            )
+            d = json.loads(payload)
         except Exception:  # noqa: BLE001
             continue
         for m in d:
