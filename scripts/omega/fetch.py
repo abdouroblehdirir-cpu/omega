@@ -185,6 +185,19 @@ def _goal_count(value: object) -> int | None:
     return None
 
 
+def _optional_count(value: object) -> int | None:
+    """Parse optional non-negative count statistics; malformed values stay missing."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if value >= 0 else None
+    if isinstance(value, str):
+        raw = value.strip()
+        if re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\\.0+)?", raw, flags=re.ASCII):
+            return int(raw.split(".", 1)[0])
+    return None
+
+
 def _parse_fd_season(text: str, code: str) -> list[dict]:
     name_en, name_fr, c_en, c_fr = C.MAIN_LEAGUES[code]
     out = []
@@ -201,10 +214,10 @@ def _parse_fd_season(text: str, code: str) -> list[dict]:
         out.append({
             "comp": code, "date": d, "home": home, "away": away, "hg": hg_i, "ag": ag_i,
             "_result_source": "football-data.co.uk", "_result_verification": "single_source",
-            "hs": int(float(hs)) if hs not in ("", None) else None,
-            "as": int(float(as_)) if as_ not in ("", None) else None,
-            "hst": int(float(hst)) if hst not in ("", None) else None,
-            "ast": int(float(ast)) if ast not in ("", None) else None,
+            "hs": _optional_count(hs),
+            "as": _optional_count(as_),
+            "hst": _optional_count(hst),
+            "ast": _optional_count(ast),
             "odd_h": _odds_triplet(row, (("AvgH", "AvgD", "AvgA"), ("BbAvH", "BbAvD", "BbAvA"), ("AvgCH", "AvgCD", "AvgCA")))[0],
             "odd_d": _odds_triplet(row, (("AvgH", "AvgD", "AvgA"), ("BbAvH", "BbAvD", "BbAvA"), ("AvgCH", "AvgCD", "AvgCA")))[1],
             "odd_a": _odds_triplet(row, (("AvgH", "AvgD", "AvgA"), ("BbAvH", "BbAvD", "BbAvA"), ("AvgCH", "AvgCD", "AvgCA")))[2],
