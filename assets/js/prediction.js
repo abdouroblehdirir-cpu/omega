@@ -183,18 +183,21 @@
     let body = "";
     if (rated) {
       const p = f.probs, s = f.safest, tp = f.top_pick;
-      const vals = (f.value || []).map((v) => '<span class="chip"><b>' + esc(O.pickLabel(v.pick)) + "</b> @ " + O.num(v.odds) + " · EV +" + O.pct(v.ev) + "</span>").join("");
+      const eligible = f.selection_eligible === true;
+      const vals = (eligible ? (f.value || []) : []).map((v) => '<span class="chip"><b>' + esc(O.pickLabel(v.pick)) + "</b> @ " + O.num(v.odds) + " · EV +" + O.pct(v.ev) + "</span>").join("");
       const xgRow = '<div class="xg-line"><span>xG <b>' + O.num(f.xg.home) + " – " + O.num(f.xg.away) + '</b></span><span>Total <b>' + O.num(f.xg.total) + '</b></span><span>Elo Δ <b>' + (f.ratings.elo_diff > 0 ? "+" : "") + O.num(f.ratings.elo_diff, 0) + "</b></span></div>";
       const chipsRow = '<div class="chips">' + f.top_scores.slice(0, 3).map((x) => '<span class="chip">' + esc(x[0]) + " <b>" + O.pct(x[1]) + "</b></span>").join("") + "</div>";
       body = '' +
         probRow(O.pickLabel("1"), p["1x2"][0], "cyan") + probRow(O.pickLabel("X"), p["1x2"][1], "violet") + probRow(O.pickLabel("2"), p["1x2"][2], "magenta") +
         '<div class="fx-secondary">' + xgRow + chipsRow + "</div>" +
         '<details class="fx-more"><summary>' + esc(t("xg_label") + " · " + t("top_scores")) + '</summary><div class="fx-more-body">' + xgRow + chipsRow + "</div></details>" +
-        '<div class="picks-row">' +
-        '<div class="pick-box"><span class="pb-lab">' + esc(t("top_pick")) + '</span><span class="pb-pick">' + esc(O.pickLabel(tp.pick)) + '</span><div class="pb-meta">' + O.pct(tp.p) + " · " + esc(t("fair_odds")) + " " + O.num(tp.fair) + "</div></div>" +
-        '<div class="pick-box safest"><span class="pb-lab">' + esc(t("safest_pick")) + '</span><span class="pb-pick">' + esc(O.pickLabel(s.pick)) + '</span><div class="pb-meta">' + O.pct(s.p) + " · " + esc(t("fair_odds")) + " " + O.num(s.fair) + " · " + esc(t("mkt_" + s.market).split(" (")[0]) + "</div></div>" +
-        "</div>" +
-        '<div class="value-strip">' + (vals || '<span class="chip">' + esc(t("no_value")) + "</span>") + "</div>" +
+        (eligible
+          ? '<div class="picks-row">' +
+            '<div class="pick-box"><span class="pb-lab">' + esc(t("top_pick")) + '</span><span class="pb-pick">' + esc(O.pickLabel(tp.pick)) + '</span><div class="pb-meta">' + O.pct(tp.p) + " · " + esc(t("fair_odds")) + " " + O.num(tp.fair) + "</div></div>" +
+            '<div class="pick-box safest"><span class="pb-lab">' + esc(t("safest_pick")) + '</span><span class="pb-pick">' + esc(O.pickLabel(s.pick)) + '</span><div class="pb-meta">' + O.pct(s.p) + " · " + esc(t("fair_odds")) + " " + O.num(s.fair) + " · " + esc(t("mkt_" + s.market).split(" (")[0]) + "</div></div>" +
+            "</div>"
+          : '<p class="tiny dim">' + esc(t("b_not_eligible")) + "</p>") +
+        '<div class="value-strip">' + (vals || '<span class="chip">' + esc(eligible ? t("no_value") : t("b_not_eligible")) + "</span>") + "</div>" +
         '<div class="fx-actions">' +
         '<button type="button" class="btn small ghost" data-act="markets" data-id="' + esc(f.id) + '" aria-expanded="' + (st.open.has(f.id) ? "true" : "false") + '" aria-controls="mk-' + esc(f.id) + '">' + esc(st.open.has(f.id) ? t("hide_markets") : t("all_markets")) + " ▾</button>" +
         (f.books && f.books.length ? '<button type="button" class="btn small ghost" data-act="odds" data-id="' + esc(f.id) + '" aria-expanded="' + (st.openOdds.has(f.id) ? "true" : "false") + '" aria-controls="od-' + esc(f.id) + '">' + esc(st.openOdds.has(f.id) ? t("hide_odds") : t("odds_value")) + " ▾</button>" : "") +
