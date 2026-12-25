@@ -14,6 +14,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import math
 import os
 import re
 import tempfile
@@ -101,11 +102,20 @@ def _num(row: dict, keys, minimum: float = 1.0):
             continue
         try:
             x = float(v)
-        except ValueError:
+        except (TypeError, ValueError):
             continue
-        if x >= minimum:
+        if math.isfinite(x) and x >= minimum:
             return round(x, 4)
     return None
+
+
+def _odds_triplet(row: dict, families: tuple[tuple[str, str, str], ...]) -> list[float | None]:
+    """Select one complete 1X2 odds family; never mix columns or bookmakers."""
+    for family in families:
+        values = [_num(row, (column,)) for column in family]
+        if all(value is not None for value in values):
+            return values
+    return [None, None, None]
 
 
 def _ddmmyyyy(s: str) -> str | None:
@@ -173,15 +183,15 @@ def _parse_fd_season(text: str, code: str) -> list[dict]:
             "as": int(float(as_)) if as_ not in ("", None) else None,
             "hst": int(float(hst)) if hst not in ("", None) else None,
             "ast": int(float(ast)) if ast not in ("", None) else None,
-            "odd_h": _num(row, ["AvgH", "BbAvH", "AvgCH"]),
-            "odd_d": _num(row, ["AvgD", "BbAvD", "AvgCD"]),
-            "odd_a": _num(row, ["AvgA", "BbAvA", "AvgCA"]),
-            "max_h": _num(row, ["MaxH", "BbMxH", "MaxCH"]),
-            "max_d": _num(row, ["MaxD", "BbMxD", "MaxCD"]),
-            "max_a": _num(row, ["MaxA", "BbMxA", "MaxCA"]),
-            "b365_h": _num(row, ["B365H", "B365CH"]),
-            "b365_d": _num(row, ["B365D", "B365CD"]),
-            "b365_a": _num(row, ["B365A", "B365CA"]),
+            "odd_h": _odds_triplet(row, (("AvgH", "AvgD", "AvgA"), ("BbAvH", "BbAvD", "BbAvA"), ("AvgCH", "AvgCD", "AvgCA")))[0],
+            "odd_d": _odds_triplet(row, (("AvgH", "AvgD", "AvgA"), ("BbAvH", "BbAvD", "BbAvA"), ("AvgCH", "AvgCD", "AvgCA")))[1],
+            "odd_a": _odds_triplet(row, (("AvgH", "AvgD", "AvgA"), ("BbAvH", "BbAvD", "BbAvA"), ("AvgCH", "AvgCD", "AvgCA")))[2],
+            "max_h": _odds_triplet(row, (("MaxH", "MaxD", "MaxA"), ("BbMxH", "BbMxD", "BbMxA"), ("MaxCH", "MaxCD", "MaxCA")))[0],
+            "max_d": _odds_triplet(row, (("MaxH", "MaxD", "MaxA"), ("BbMxH", "BbMxD", "BbMxA"), ("MaxCH", "MaxCD", "MaxCA")))[1],
+            "max_a": _odds_triplet(row, (("MaxH", "MaxD", "MaxA"), ("BbMxH", "BbMxD", "BbMxA"), ("MaxCH", "MaxCD", "MaxCA")))[2],
+            "b365_h": _odds_triplet(row, (("B365H", "B365D", "B365A"), ("B365CH", "B365CD", "B365CA")))[0],
+            "b365_d": _odds_triplet(row, (("B365H", "B365D", "B365A"), ("B365CH", "B365CD", "B365CA")))[1],
+            "b365_a": _odds_triplet(row, (("B365H", "B365D", "B365A"), ("B365CH", "B365CD", "B365CA")))[2],
             "odd_over": _num(row, ["Avg>2.5", "BbAv>2.5", "AvgC>2.5", "B365>2.5", "B365C>2.5"]),
             "odd_under": _num(row, ["Avg<2.5", "BbAv<2.5", "AvgC<2.5", "B365<2.5", "B365C<2.5"]),
         })
@@ -207,15 +217,15 @@ def _parse_fd_extra(text: str, code: str) -> list[dict]:
             "comp": key, "date": d, "home": home, "away": away, "hg": hg_i, "ag": ag_i,
             "_result_source": "football-data.co.uk", "_result_verification": "single_source",
             "hs": None, "as": None, "hst": None, "ast": None,
-            "odd_h": _num(row, ["AvgCH", "AvgH", "B365CH", "MaxCH"]),
-            "odd_d": _num(row, ["AvgCD", "AvgD", "B365CD", "MaxCD"]),
-            "odd_a": _num(row, ["AvgCA", "AvgA", "B365CA", "MaxCA"]),
-            "max_h": _num(row, ["MaxCH", "MaxH"]),
-            "max_d": _num(row, ["MaxCD", "MaxD"]),
-            "max_a": _num(row, ["MaxCA", "MaxA"]),
-            "b365_h": _num(row, ["B365CH", "B365H"]),
-            "b365_d": _num(row, ["B365CD", "B365D"]),
-            "b365_a": _num(row, ["B365CA", "B365A"]),
+            "odd_h": _odds_triplet(row, (("AvgCH", "AvgCD", "AvgCA"), ("AvgH", "AvgD", "AvgA"), ("B365CH", "B365CD", "B365CA")))[0],
+            "odd_d": _odds_triplet(row, (("AvgCH", "AvgCD", "AvgCA"), ("AvgH", "AvgD", "AvgA"), ("B365CH", "B365CD", "B365CA")))[1],
+            "odd_a": _odds_triplet(row, (("AvgCH", "AvgCD", "AvgCA"), ("AvgH", "AvgD", "AvgA"), ("B365CH", "B365CD", "B365CA")))[2],
+            "max_h": _odds_triplet(row, (("MaxCH", "MaxCD", "MaxCA"), ("MaxH", "MaxD", "MaxA")))[0],
+            "max_d": _odds_triplet(row, (("MaxCH", "MaxCD", "MaxCA"), ("MaxH", "MaxD", "MaxA")))[1],
+            "max_a": _odds_triplet(row, (("MaxCH", "MaxCD", "MaxCA"), ("MaxH", "MaxD", "MaxA")))[2],
+            "b365_h": _odds_triplet(row, (("B365CH", "B365CD", "B365CA"), ("B365H", "B365D", "B365A")))[0],
+            "b365_d": _odds_triplet(row, (("B365CH", "B365CD", "B365CA"), ("B365H", "B365D", "B365A")))[1],
+            "b365_a": _odds_triplet(row, (("B365CH", "B365CD", "B365CA"), ("B365H", "B365D", "B365A")))[2],
             "odd_over": None, "odd_under": None,
             "_league": league, "_country_en": c_en, "_country_fr": c_fr,
         })
