@@ -234,6 +234,20 @@ class LiveLedgerMetricIntegrityTests(unittest.TestCase):
         self.assertEqual(record["hits"], 1)
         self.assertAlmostEqual(record["logloss"], -math.log(0.7), places=4)
 
+    def test_live_record_rejects_boolean_or_string_metrics_and_noncanonical_dates(self):
+        cases = [
+            dict(self.valid_entry(), brier=True),
+            dict(self.valid_entry(), logloss=False),
+            dict(self.valid_entry(), brier="0.14"),
+            dict(self.valid_entry(), p1x2=["0.7", 0.2, 0.1]),
+            dict(self.valid_entry(), date_eat="20261222"),
+        ]
+        for invalid in cases:
+            with self.subTest(entry=invalid):
+                record = live_record([invalid], date(2026, 12, 24))
+                self.assertEqual(record["settled"], 0)
+                self.assertIsNone(record["hit_rate"])
+
     def test_live_record_returns_no_metrics_when_all_settlements_fail_integrity(self):
         invalid = dict(self.valid_entry(), settlement_verification="conflict")
         record = live_record([invalid], date(2026, 12, 24))
