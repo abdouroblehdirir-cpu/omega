@@ -320,7 +320,7 @@
     f.innerHTML = '' +
       '<div class="ticker" aria-hidden="true"><div class="ticker-track" id="ticker-track">' + tickerText() + "</div></div>" +
       '<div class="footer-in">' +
-      '<div class="footer-col"><span class="footer-brand">Ω OMEGA</span><p>' + esc(t("footer_note")) + "</p><p class=\"small dim\">" + esc(t("footer_built")) + "</p></div>" +
+      '<div class="footer-col"><span class="footer-brand">Ω OMEGA</span><p>' + esc(t("footer_note")) + "</p><p class=\"small dim\">" + esc(t("footer_built")) + "</p><p class=\"small dim\">Bundesliga data: <a href=\"https://www.openligadb.de/\" rel=\"noopener\">OpenLigaDB</a> · <a href=\"https://openleaguedb.net/en/license\" rel=\"noopener\">ODbL 1.0</a></p></div>" +
       '<div class="footer-col"><h4>' + esc(t("sec_ledger")) + '</h4><ul><li><a href="data/predictions.json">' + esc(t("raw_predictions")) + '</a></li><li><a href="data/performance.json">' + esc(t("raw_performance")) + '</a></li><li><a href="data/ledger.json">' + esc(t("raw_ledger")) + '</a></li><li><a href="data/meta.json">' + esc(t("raw_meta")) + "</a></li></ul></div>" +
       '<div class="footer-col"><h4>OMEGA</h4><ul><li><a href="index.html">' + esc(t("nav_home")) + '</a></li><li><a href="prediction-center.html">' + esc(t("nav_pred")) + '</a></li><li><a href="performance.html">' + esc(t("nav_perf")) + '</a></li><li><a href="' + "https://github.com/" + ((m && m.repo) || "abdouroblehdirir-cpu/omega") + '" rel="noopener">GitHub ↗</a></li></ul></div>' +
       "</div>" +
