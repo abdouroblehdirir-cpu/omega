@@ -610,6 +610,16 @@ class OpenLigaDBParserTests(unittest.TestCase):
         }]
         self.assertEqual(_parse_openligadb_season(json.dumps(payload), self.Resolver()), [])
 
+    def test_noncanonical_decimal_score_strings_are_rejected(self):
+        payload = [{
+            "matchIsFinished": True,
+            "matchDateTime": "2025-08-22T20:30:00",
+            "team1": {"teamName": "FC Bayern München"},
+            "team2": {"teamName": "RB Leipzig"},
+            "matchResults": [{"resultTypeKind": "After90Minutes", "pointsTeam1": "2.0", "pointsTeam2": "1"}],
+        }]
+        self.assertEqual(_parse_openligadb_season(json.dumps(payload), self.Resolver()), [])
+
     def test_fractional_scores_are_not_truncated(self):
         payload = [{
             "matchIsFinished": True,
