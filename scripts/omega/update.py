@@ -468,15 +468,21 @@ def _valid_settled_live_entry(entry: dict) -> bool:
     if entry.get("settlement_verification") not in {"single_source", "independently_verified"}:
         return False
     try:
-        date.fromisoformat(str(entry.get("date_eat", "")))
+        date_text = entry.get("date_eat")
+        if not isinstance(date_text, str) or date.fromisoformat(date_text).isoformat() != date_text:
+            return False
         score = entry.get("score")
         probs = entry.get("p1x2")
-        brier, logloss = float(entry.get("brier")), float(entry.get("logloss"))
+        raw_brier, raw_logloss = entry.get("brier"), entry.get("logloss")
+        if (isinstance(raw_brier, bool) or not isinstance(raw_brier, (int, float))
+                or isinstance(raw_logloss, bool) or not isinstance(raw_logloss, (int, float))):
+            return False
+        brier, logloss = float(raw_brier), float(raw_logloss)
         if (not isinstance(score, list) or len(score) != 2
                 or any(type(x) is not int or x < 0 for x in score)):
             return False
         if (not isinstance(probs, list) or len(probs) != 3
-                or any(isinstance(x, bool) or not math.isfinite(float(x)) for x in probs)):
+                or any(isinstance(x, bool) or not isinstance(x, (int, float)) or not math.isfinite(float(x)) for x in probs)):
             return False
         if any(float(x) < 0 or float(x) > 1 for x in probs):
             return False
