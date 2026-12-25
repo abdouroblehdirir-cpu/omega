@@ -412,10 +412,12 @@ def _settled_window(settled: list[dict]) -> dict:
 
 
 def live_record(live: list[dict], today_eat: date | None = None) -> dict:
-    settled = [e for e in live if e.get("status") == "settled"]
+    # Legacy ledger entries without an explicit eligibility flag are audit-only.
+    eligible = [e for e in live if e.get("selection_eligible") is True]
+    settled = [e for e in eligible if e.get("status") == "settled"]
     n = len(settled)
-    void = sum(1 for e in live if e.get("status") == "void")
-    pending = sum(1 for e in live if e.get("status") == "pending")
+    void = sum(1 for e in eligible if e.get("status") == "void")
+    pending = sum(1 for e in eligible if e.get("status") == "pending")
     # Rolling live windows measured on the match date (never on the backtest).
     ref = today_eat or max((date.fromisoformat(e["date_eat"]) for e in settled if e.get("date_eat")), default=None)
     rolling = {}
@@ -465,7 +467,7 @@ def pct(x: float) -> str:
 
 
 def build_news(predictions: list[dict], perf: dict, meta: dict, gate: dict) -> list[dict]:
-    rated = [f for f in predictions if f.get("rated")]
+    rated = [f for f in predictions if f.get("rated") and f.get("selection_eligible") is True]
     news = []
     if not rated:
         return news
@@ -640,13 +642,15 @@ def main() -> int:
     live = settle_ledger(live, results_index, settlement_resolver, today_eat.date(), now)
     existing = {e["id"] for e in live}
     for f in rated:
+        if f.get("selection_eligible") is not True:
+            continue
         if f["id"] in existing:
             continue
         avg = next((b for b in f.get("books", []) if b["key"] == "avg"), None)
         live.append({
             "id": f["id"], "added_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "date_eat": f["date_eat"],
             "kickoff_eat": f["kickoff_eat"], "comp": f["comp"], "league_en": f["league_en"], "league_fr": f["league_fr"],
-            "home": f["home"], "away": f["away"],
+            "home": f["home"], "away": f["away"], "selection_eligible": True,
             "top_pick": f["top_pick"], "safest": f["safest"], "p1x2": f["probs"]["1x2"],
             "odds_avg": avg["odds"] if avg else None, "status": "pending",
         })
