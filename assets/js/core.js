@@ -88,8 +88,11 @@
     if (state.offline) return state.partial
       ? { cls: "warn", key: "data_partial" }
       : { cls: "bad", key: "data_offline" };
-    if (!m) return { cls: "warn", key: "data_aging" };
-    const ageMin = (Date.now() - new Date(m.generated_at).getTime()) / 60000;
+    if (!m || !m.generated_at) return { cls: "warn", key: "data_aging" };
+    const generated = Date.parse(m.generated_at);
+    if (!Number.isFinite(generated)) return { cls: "warn", key: "data_aging" };
+    const ageMin = (Date.now() - generated) / 60000;
+    if (ageMin < -5) return { cls: "warn", key: "data_aging" };
     if (ageMin < 45) return { cls: "ok", key: "data_fresh" };
     if (ageMin < 100) return { cls: "warn", key: "data_aging" };
     return { cls: "bad", key: "data_stale" };
@@ -376,6 +379,16 @@
 
   // ------------------------------------------------------------- data
   const KEYS = ["meta", "predictions", "performance", "news", "ledger", "health"];
+  function coherentSnapshot(data) {
+    if (!data || !data.meta || !data.meta.generated_at) return false;
+    const stamp = Date.parse(data.meta.generated_at);
+    if (!Number.isFinite(stamp)) return false;
+    for (const key of ["predictions", "performance", "news", "ledger"]) {
+      if (!data[key] || data[key].generated_at !== data.meta.generated_at) return false;
+    }
+    return !!data.health && data.health.status === "ok" &&
+      data.health.last_run_utc === data.meta.generated_at;
+  }
   function cacheSave() { try { localStorage.setItem("omega_cache_v1", JSON.stringify({ at: Date.now(), data: state.data })); } catch (e) { /* ignore */ } }
   function cacheLoad() { try { const raw = localStorage.getItem("omega_cache_v1"); if (raw) return JSON.parse(raw).data; } catch (e) { /* ignore */ } return null; }
   async function loadData(manual) {
@@ -383,7 +396,7 @@
     state.loading = true;
     state.lastAttempt = Date.now();
     const rb = $("#refresh-btn"); if (rb) rb.classList.add("spin");
-    const next = Object.assign({}, state.data);
+    const candidate = {};
     const failures = [];
     let successes = 0;
     const q = "?t=" + Date.now();
@@ -391,21 +404,24 @@
       try {
         const r = await fetch("data/" + k + ".json" + q, { cache: "no-store" });
         if (!r.ok) throw new Error(k + " " + r.status);
-        next[k] = await r.json();
+        candidate[k] = await r.json();
         successes += 1;
       } catch (err) {
         failures.push(k + ": " + (err && err.message ? err.message : "request failed"));
       }
     }));
-    if (successes > 0) {
-      state.data = next;
+    if (failures.length === 0 && coherentSnapshot(candidate)) {
+      state.data = candidate;
       cacheSave();
-    } else if (!state.data.meta) {
-      const cached = cacheLoad();
-      if (cached && cached.meta) state.data = cached;
+    } else {
+      if (failures.length === 0) failures.push("snapshot: generation timestamps or health status do not match");
+      if (!coherentSnapshot(state.data)) {
+        const cached = cacheLoad();
+        if (coherentSnapshot(cached)) state.data = cached;
+      }
     }
     state.offline = failures.length > 0;
-    state.partial = successes > 0 && failures.length > 0;
+    state.partial = failures.length > 0 && (successes > 0 || coherentSnapshot(state.data));
     state.dataErrors = failures;
     KEYS.forEach((k) => { state[k] = state.data[k]; });
     state.loading = false;
