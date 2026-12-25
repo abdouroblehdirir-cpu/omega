@@ -292,6 +292,23 @@ def make_prediction(eng: CompEngine, home: str, away: str, ordinal: int, weights
 
 
 # ------------------------------------------------------------ backtest ------
+def _update_daily_model_losses(dloss: np.ndarray, day_records: list[dict]) -> np.ndarray:
+    """Update online model losses once per day, independent of row ordering."""
+    if not day_records:
+        return np.array(dloss, dtype=float, copy=True)
+    daily_losses = []
+    for rec in day_records:
+        hg, ag = int(rec["hg"]), int(rec["ag"])
+        outcome = 0 if hg > ag else (1 if hg == ag else 2)
+        daily_losses.append([
+            -math.log(max(float(model_probs[outcome]), 1e-9))
+            for model_probs in rec["mp"]
+        ])
+    mean_daily_loss = np.mean(np.asarray(daily_losses, dtype=float), axis=0)
+    decay = 0.997 ** len(day_records)
+    return decay * np.asarray(dloss, dtype=float) + (1.0 - decay) * mean_daily_loss
+
+
 def run_walkforward(engines: dict[str, CompEngine], starts: dict[str, int], log=print):
     from .models import implied_1x2 as i12
 
@@ -350,12 +367,8 @@ def run_walkforward(engines: dict[str, CompEngine], starts: dict[str, int], log=
         for comp in sorted(cal[day]):
             engines[comp].advance_until(day + 1)
         for rec in day_recs:
-            hg, ag = rec["hg"], rec["ag"]
-            y = 0 if hg > ag else (1 if hg == ag else 2)
-            buffer.append((np.array(rec["raw"]), hg, ag))
-            for i in range(len(MODEL_NAMES)):
-                pr = max(rec["mp"][i][y], 1e-9)
-                dloss[i] = 0.997 * dloss[i] + 0.003 * (-math.log(pr))
+            buffer.append((np.array(rec["raw"]), rec["hg"], rec["ag"]))
+        dloss = _update_daily_model_losses(dloss, day_recs)
         z = -C.HEDGE_ETA * (dloss - dloss.min())
         w = np.exp(np.clip(z, -30, 0))
         weights = w / w.sum()
