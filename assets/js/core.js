@@ -384,7 +384,7 @@
   function coherentSnapshot(data) {
     if (!data || !data.meta || typeof data.meta.generated_at !== "string") return false;
     // Accept only canonical UTC ISO timestamps emitted by the snapshot pipeline.
-    if (!/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{3})?Z$/.test(data.meta.generated_at)) return false;
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(data.meta.generated_at)) return false;
     const stamp = Date.parse(data.meta.generated_at);
     if (!Number.isFinite(stamp) || new Date(stamp).toISOString().replace(".000Z", "Z") !== data.meta.generated_at.replace(".000Z", "Z")) return false;
     for (const key of ["predictions", "performance", "news", "ledger"]) {
