@@ -1,5 +1,6 @@
 import sys
 import unittest
+import json
 from datetime import datetime
 from pathlib import Path
 
@@ -70,6 +71,32 @@ class SourceFreshnessAuditTests(unittest.TestCase):
             result = fetch.fetch_tsdb(datetime(2026, 12, 25), audit=audit)
         self.assertEqual(result, [])
         self.assertEqual(audit, {"attempted": 1, "succeeded": 0, "failed": 1})
+
+    def test_fixture_field_validation_rejects_bad_dates_blank_and_same_teams(self):
+        self.assertTrue(fetch._valid_fixture_fields("2026-12-25", "Home FC", "Away FC"))
+        self.assertFalse(fetch._valid_fixture_fields("2026-19-25", "Home FC", "Away FC"))
+        self.assertFalse(fetch._valid_fixture_fields("2026-12-25", "", "Away FC"))
+        self.assertFalse(fetch._valid_fixture_fields("2026-12-25", "Same FC", "Same FC"))
+
+    def test_utc_timestamp_validation_requires_real_canonical_timestamp(self):
+        self.assertTrue(fetch._valid_utc_timestamp("2026-12-25T18:30:00Z"))
+        self.assertFalse(fetch._valid_utc_timestamp("2026-19-25T18:30:00Z"))
+        self.assertFalse(fetch._valid_utc_timestamp("2026-12-25T18:30:00"))
+        self.assertFalse(fetch._valid_utc_timestamp("2026-12-25T25:30:00Z"))
+
+    def test_openfootball_skips_invalid_fixture_identity_fields(self):
+        payload = json.dumps({"matches": [
+            {"date": "2026-12-25", "team1": "Home FC", "team2": "Away FC"},
+            {"date": "2026-19-25", "team1": "Home FC", "team2": "Away FC"},
+            {"date": "2026-12-25", "team1": "", "team2": "Away FC"},
+            {"date": "2026-12-25", "team1": "Same FC", "team2": "Same FC"},
+        ]})
+        with patch.object(fetch.C, "OPENFOOTBALL", {"one.json": ("E0", "UTC")}), patch.object(fetch, "http_get", return_value=payload):
+            audit = {}
+            rows = fetch.fetch_openfootball(audit=audit)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual((rows[0]["raw_home"], rows[0]["raw_away"]), ("Home FC", "Away FC"))
+        self.assertEqual(audit, {"attempted": 1, "succeeded": 1, "failed": 0})
 
     def test_failed_provider_is_unavailable(self):
         result = source_audit_fields(available=False)
