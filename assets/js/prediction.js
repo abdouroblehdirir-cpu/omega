@@ -164,6 +164,7 @@
     const badges = [];
     if (f.verified) badges.push('<span class="badge ok" title="' + esc(t("b_verification_note")) + '"><span class="dot"></span>' + esc(t("b_verified")) + "</span>");
     else badges.push('<span class="badge warn"><span class="dot"></span>' + esc(t("b_single")) + "</span>");
+    if (f.source_conflicts && f.source_conflicts.length) badges.push('<span class="badge bad" title="' + esc(t("b_source_conflict_note")) + '"><span class="dot"></span>' + esc(t("b_source_conflict")) + " · " + f.source_conflicts.length + "</span>");
     if (f.books && f.books.length) badges.push('<span class="badge info"><span class="dot"></span>' + esc(t("b_odds")) + "</span>");
     else badges.push('<span class="badge warn"><span class="dot"></span>' + esc(t("b_no_odds")) + "</span>");
     if (ls.live) badges.push('<span class="badge hot"><span class="dot"></span>' + esc(t("b_live")) + "</span>");
@@ -240,13 +241,14 @@
   function boardHTML(list) {
     let html = "";
     const rated = list.filter((f) => f.rated);
+    const eligible = rated.filter((f) => f.selection_eligible !== false);
     if (st.safest) {
-      const safe = rated.slice().sort((a, b) => {
+      const safe = eligible.slice().sort((a, b) => {
         const sa = isShort(a.safest) ? 1 : 0, sb = isShort(b.safest) ? 1 : 0;
         return sa - sb || b.safest.p - a.safest.p;
       }).slice(0, 8);
       const allVals = [];
-      rated.forEach((f) => (f.value || []).forEach((v) => allVals.push({ f: f, v: v })));
+      eligible.forEach((f) => (f.value || []).forEach((v) => allVals.push({ f: f, v: v })));
       allVals.sort((a, b) => b.v.ev - a.v.ev);
       const evMin = parseFloat(st.valEv || "0");
       const pMin = parseFloat(st.valMinP || "0");
