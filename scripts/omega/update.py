@@ -352,6 +352,10 @@ def settle_ledger(live: list[dict], results_index: dict, resolver, today_eat: da
     for entry in live:
         if entry.get("status") != "pending":
             continue
+        # Legacy or explicitly ineligible forecasts remain audit-only; do not
+        # settle them as part of the public live-prediction record.
+        if entry.get("selection_eligible") is not True:
+            continue
         outcome = resolve_result(entry, results_index, resolver)
         try:
             forecast_date = date.fromisoformat(str(entry.get("date_eat", "")))
