@@ -51,6 +51,7 @@ class SourceFreshnessAuditTests(unittest.TestCase):
         self.assertEqual(status["ok"], 0)
         self.assertEqual(status["total"], 1)
         self.assertIn("invalid CSV schema", status["errors"][0])
+
     def test_historical_csv_schema_accepts_utf8_bom(self):
         fetch._validate_fd_csv_schema(
             chr(0xFEFF) + "Date,HomeTeam,AwayTeam,FTHG,FTAG\n",
