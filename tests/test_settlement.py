@@ -93,6 +93,44 @@ class SettlementResolverTests(unittest.TestCase):
         self.assertEqual(report["entries"][0]["reason"], "team_identity_unresolved")
         self.assertEqual(report["entries"][0]["candidate_count"], 0)
 
+    def test_diagnostics_classify_old_unmatched_forecast_as_overdue(self):
+        pending = dict(self.entry, id="P1-overdue", status="pending")
+        report = build_settlement_diagnostics(
+            [pending], {}, self.resolver, today_eat=date(2027, 1, 5)
+        )
+        self.assertEqual(report["delayed_or_overdue"], 1)
+        self.assertEqual(report["entries"][0]["age_days"], 14)
+        self.assertEqual(report["entries"][0]["lifecycle"], "overdue")
+
+    def test_ambiguous_old_forecast_is_flagged_for_review(self):
+        rows = self.history[:1] + [dict(self.history[0], hg=1, ag=0)]
+        pending = dict(self.entry, id="P1-ambiguous", status="pending")
+        report = build_settlement_diagnostics(
+            [pending], build_result_index(rows), self.resolver,
+            today_eat=date(2027, 1, 5)
+        )
+        self.assertEqual(report["needs_review"], 1)
+        self.assertEqual(report["entries"][0]["lifecycle"], "ambiguous_review")
+
+    def test_ambiguous_old_forecast_is_not_auto_voided(self):
+        rows = self.history[:1] + [dict(self.history[0], hg=1, ag=0)]
+        pending = dict(self.entry, id="P1-ambiguous-old", status="pending")
+        settled = settle_ledger(
+            [pending], build_result_index(rows), self.resolver, date(2027, 1, 5),
+            datetime(2027, 1, 5, tzinfo=timezone.utc),
+        )
+        self.assertEqual(settled[0]["status"], "pending")
+        self.assertEqual(settled[0]["settlement_audit"]["status"], "ambiguous")
+
+    def test_old_unmatched_forecast_is_voided_only_after_fourteen_days(self):
+        pending = dict(self.entry, id="P1-expired", status="pending")
+        settled = settle_ledger(
+            [pending], {}, self.resolver, date(2027, 1, 6),
+            datetime(2027, 1, 6, tzinfo=timezone.utc),
+        )
+        self.assertEqual(settled[0]["status"], "void")
+        self.assertEqual(settled[0]["void_reason"], "no_result_after_14_days")
+
     def test_diagnostics_ignore_non_pending_entries(self):
         settled = dict(self.entry, status="settled")
         report = build_settlement_diagnostics([settled], self.index, self.resolver)
