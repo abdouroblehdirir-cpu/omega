@@ -7,10 +7,34 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from omega.fetch import TeamResolver, _parse_openfootball_result_season, _parse_openligadb_season, reconcile_openligadb_history
+from omega.fetch import TeamResolver, _parse_fd_extra, _parse_fd_season, _parse_openfootball_result_season, _parse_openligadb_season, reconcile_openligadb_history
 from omega.validation import confirmed_fixture_kickoff, agreeing_sources, exclude_conflicted_provider_sources, independent_source_count, provider_observation_conflicts, reconcile_fixture_sources, reconcile_result_records, result_provenance_summary, reversed_fixture_duplicate_candidates, source_contributed, wilson_interval
 from omega.engine import fixture_payload
 from omega.update import build_news, live_record
+
+
+class HistoricalScoreParsingTests(unittest.TestCase):
+    def test_main_league_parser_rejects_fractional_and_negative_goals(self):
+        payload = (
+            "Date,HomeTeam,AwayTeam,FTHG,FTAG\n"
+            "01/08/2026,Valid Home,Valid Away,2,0\n"
+            "02/08/2026,Fractional Home,Fractional Away,1.5,0\n"
+            "03/08/2026,Negative Home,Negative Away,-1,2\n"
+        )
+        rows = _parse_fd_season(payload, "E0")
+        self.assertEqual(len(rows), 1)
+        self.assertEqual((rows[0]["hg"], rows[0]["ag"]), (2, 0))
+
+    def test_extra_league_parser_rejects_fractional_and_nonfinite_goals(self):
+        payload = (
+            "Date,Home,Away,HG,AG,League\n"
+            "01/08/2026,Valid Home,Valid Away,1,0,Premier Division\n"
+            "02/08/2026,Fractional Home,Fractional Away,1,0.5,Premier Division\n"
+            "03/08/2026,Invalid Home,Invalid Away,NaN,2,Premier Division\n"
+        )
+        rows = _parse_fd_extra(payload, "IRL")
+        self.assertEqual(len(rows), 1)
+        self.assertEqual((rows[0]["hg"], rows[0]["ag"]), (1, 0))
 
 
 class SourceContributionTests(unittest.TestCase):
