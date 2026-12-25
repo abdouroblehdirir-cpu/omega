@@ -30,7 +30,8 @@
     });
     vals.sort((a, b) => b.v.ev - a.v.ev);
     vals.slice(0, 5).forEach((x) => { used.add(x.f.id); picks.push({ kind: "value", f: x.f, v: x.v }); });
-    const safe = sl.rated.slice().sort((a, b) => {
+    // Do not label below-threshold predictions as safest homepage picks.
+    const safe = sl.rated.filter((f) => f.safest && f.safest.qualified === true).slice().sort((a, b) => {
       const sa = shortPrice(a.safest) ? 1 : 0, sb = shortPrice(b.safest) ? 1 : 0;
       return sa - sb || b.safest.p - a.safest.p;
     });
