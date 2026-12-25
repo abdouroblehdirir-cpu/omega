@@ -5,12 +5,15 @@ from datetime import date
 from collections import defaultdict
 
 from .fetch import TeamResolver
+from .validation import eligible_result_records
 
 
 def build_result_index(matches: list[dict]) -> dict:
     """Index results by competition; keep all candidates for ambiguity checks."""
     index = defaultdict(list)
-    for row in matches:
+    # A score must have explicit acceptable provenance before it can settle
+    # a forecast. Keep unsafe records out of both matching and identity lookup.
+    for row in eligible_result_records(matches):
         if not isinstance(row, dict):
             continue
         required = ("comp", "date", "home", "away", "hg", "ag")
