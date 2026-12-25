@@ -14,6 +14,25 @@ from omega import fetch
 from omega.update import feed_audit_fields, pipeline_quality, source_audit_fields
 
 
+class KickoffTimezoneConversionTests(unittest.TestCase):
+    def test_valid_standard_and_daylight_times_convert_to_utc(self):
+        self.assertEqual(fetch.to_utc("2026-01-15", "12:30", "Europe/London"),
+                         "2026-01-15T12:30:00Z")
+        self.assertEqual(fetch.to_utc("2026-07-15", "12:30", "Europe/London"),
+                         "2026-07-15T11:30:00Z")
+
+    def test_nonexistent_dst_wall_time_is_rejected(self):
+        self.assertIsNone(fetch.to_utc("2026-03-29", "01:30", "Europe/London"))
+
+    def test_ambiguous_dst_wall_time_is_rejected(self):
+        self.assertIsNone(fetch.to_utc("2026-10-25", "01:30", "Europe/London"))
+
+    def test_invalid_clock_values_are_rejected(self):
+        for clock in ("24:00", "12:60", "12:3", "not-a-time"):
+            with self.subTest(clock=clock):
+                self.assertIsNone(fetch.to_utc("2026-07-15", clock, "Europe/London"))
+
+
 class SourceFreshnessAuditTests(unittest.TestCase):
     def test_pipeline_quality_marks_partial_or_failed_sources_degraded(self):
         history = {"ok": 9, "total": 10, "errors": ["one history feed failed"]}
