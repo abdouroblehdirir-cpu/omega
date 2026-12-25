@@ -8,6 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from omega.fetch import TeamResolver
 from omega.settlement import build_result_index, build_settlement_diagnostics, resolve_result
+from omega.validation import eligible_result_records
 from omega.update import settle_ledger, live_record
 
 
@@ -25,6 +26,28 @@ class SettlementResolverTests(unittest.TestCase):
         self.resolver = TeamResolver(self.history)
         self.entry = {"comp": "P1", "date_eat": "2026-12-22",
                       "home": "Sporting Braga", "away": "Academico de Viseu"}
+
+    def test_conflicted_and_unclassified_scores_are_excluded_from_result_index(self):
+        rows = [
+            dict(self.history[0], _result_verification="conflict", home="Conflict FC"),
+            dict(self.history[0], _result_verification="unresolved_duplicate_secondary", home="Duplicate FC"),
+            dict(self.history[0], _result_verification="secondary_candidate", home="Secondary FC"),
+            dict(self.history[0], _result_verification="unknown", home="Unknown FC"),
+        ]
+        index = build_result_index(rows)
+        self.assertEqual(index, {})
+
+    def test_only_explicitly_eligible_provenance_enters_model_training(self):
+        rows = [
+            dict(self.history[0], _result_verification="single_source"),
+            dict(self.history[0], _result_verification="independently_verified", date="2026-12-21"),
+            dict(self.history[0], _result_verification="conflict", date="2026-12-20"),
+            dict(self.history[0], _result_verification="unresolved_duplicate_secondary", date="2026-12-19"),
+            dict(self.history[0], _result_verification="secondary_candidate", date="2026-12-18"),
+            dict(self.history[0], _result_verification=None, date="2026-12-17"),
+        ]
+        eligible = eligible_result_records(rows)
+        self.assertEqual([r["date"] for r in eligible], ["2026-12-22", "2026-12-21"])
 
     def test_unique_result_settles_and_preserves_provenance(self):
         result = resolve_result(self.entry, self.index, self.resolver)
