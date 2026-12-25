@@ -18,6 +18,15 @@ class SafestPresentationIntegrityTests(unittest.TestCase):
         source = (Path(__file__).resolve().parents[1] / "scripts/omega/engine.py").read_text()
         self.assertNotIn('"stars": int(', source)
 
+    def test_candidate_market_audit_is_published_and_rendered_as_descriptive(self):
+        root = Path(__file__).resolve().parents[1]
+        update = (root / "scripts/omega/update.py").read_text()
+        performance = (root / "assets/js/performance.js").read_text()
+        self.assertIn('"candidate_market_audit": {', update)
+        self.assertIn('agg["candidate_market_audit"]', update)
+        self.assertIn('perf.candidate_market_audit', performance)
+        self.assertIn('Descriptive only: this table does not determine live pick selection.', performance)
+
     def test_prediction_center_does_not_render_star_rating(self):
         source = (Path(__file__).resolve().parents[1] / "assets/js/prediction.js").read_text()
         self.assertNotIn("O.stars(f.stars)", source)
