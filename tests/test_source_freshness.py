@@ -1,6 +1,8 @@
 import sys
 import unittest
 import json
+import os
+import tempfile
 from datetime import datetime
 from pathlib import Path
 
@@ -58,6 +60,63 @@ class SourceFreshnessAuditTests(unittest.TestCase):
             ("Date", "HomeTeam", "AwayTeam", "FTHG", "FTAG"),
             "test season",
         )
+
+    def test_cache_rejects_future_dated_entries(self):
+        with tempfile.TemporaryDirectory() as directory:
+            cache_dir = Path(directory)
+            cache_file = cache_dir / "history.csv"
+            cache_file.write_text("stale", encoding="utf-8")
+            os.utime(cache_file, (2000000, 2000000))
+            with (
+                patch.object(fetch.C, "CACHE_DIR", cache_dir),
+                patch.object(fetch.time, "time", return_value=1996400),
+                patch.object(fetch, "http_get", return_value="fresh"),
+            ):
+                self.assertEqual(fetch.cached_get("https://example.test/data", "history.csv"), "fresh")
+            self.assertEqual(cache_file.read_text(encoding="utf-8"), "fresh")
+
+    def test_cache_unreadable_entry_is_refetched(self):
+        with tempfile.TemporaryDirectory() as directory:
+            cache_dir = Path(directory)
+            cache_file = cache_dir / "history.csv"
+            cache_file.write_text("old", encoding="utf-8")
+            with (
+                patch.object(fetch.C, "CACHE_DIR", cache_dir),
+                patch.object(Path, "read_text", side_effect=UnicodeError("bad cache encoding")),
+                patch.object(fetch, "http_get", return_value="fresh") as request,
+            ):
+                self.assertEqual(fetch.cached_get("https://example.test/data", "history.csv"), "fresh")
+            request.assert_called_once_with("https://example.test/data")
+            self.assertEqual(cache_file.read_text(encoding="utf-8"), "fresh")
+
+    def test_cache_does_not_fall_back_to_stale_data_after_request_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            cache_dir = Path(directory)
+            cache_file = cache_dir / "history.csv"
+            cache_file.write_text("old", encoding="utf-8")
+            os.utime(cache_file, (1000000, 1000000))
+            with (
+                patch.object(fetch.C, "CACHE_DIR", cache_dir),
+                patch.object(fetch.time, "time", return_value=2000000),
+                patch.object(fetch, "http_get", side_effect=RuntimeError("offline")),
+            ):
+                with self.assertRaisesRegex(RuntimeError, "offline"):
+                    fetch.cached_get("https://example.test/data", "history.csv")
+            self.assertEqual(cache_file.read_text(encoding="utf-8"), "old")
+
+    def test_cache_refresh_replaces_file_with_complete_payload(self):
+        with tempfile.TemporaryDirectory() as directory:
+            cache_dir = Path(directory)
+            cache_file = cache_dir / "history.csv"
+            cache_file.write_text("old", encoding="utf-8")
+            with (
+                patch.object(fetch.C, "CACHE_DIR", cache_dir),
+                patch.object(fetch, "http_get", return_value="new-complete-payload"),
+            ):
+                result = fetch.cached_get("https://example.test/data", "history.csv", fresh=True)
+            self.assertEqual(result, "new-complete-payload")
+            self.assertEqual(cache_file.read_text(encoding="utf-8"), "new-complete-payload")
+            self.assertEqual(sorted(p.name for p in cache_dir.iterdir()), ["history.csv"])
 
     def test_direct_request_does_not_claim_upstream_freshness(self):
         result = source_audit_fields()
