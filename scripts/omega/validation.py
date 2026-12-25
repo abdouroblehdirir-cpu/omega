@@ -201,6 +201,22 @@ def provider_observation_conflicts(observations: list[dict], max_date_days: int 
                 continue
             valid.append((row, day, kickoff))
 
+        # Provider event IDs are namespaced to their upstream provider. If
+        # one grouped fixture contains multiple distinct IDs from that provider,
+        # do not let the provider cast a corroboration vote for this row.
+        event_ids = {
+            str(row.get("provider_event_id") or "").strip()
+            for row, _, _ in valid
+            if str(row.get("provider_event_id") or "").strip()
+        }
+        if len(event_ids) > 1:
+            for row, _, _ in valid:
+                conflicts.append({
+                    "source": row.get("source"), "provider": provider,
+                    "reason": "provider_internal_event_id_conflict",
+                    "observed": row.get("observed"),
+                })
+
         if len(valid) < 2:
             continue
         anchor_day = valid[0][1]
