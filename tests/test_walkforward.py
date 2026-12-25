@@ -239,6 +239,14 @@ class CandidateMarketAuditTests(unittest.TestCase):
         self.assertTrue(all(0 <= item["hit_rate_wilson_95"][0] <= item["hit_rate"] <= item["hit_rate_wilson_95"][1] <= 1
                             for item in audit.values()))
         self.assertTrue(all(item["brier"] is not None for item in audit.values()))
+        for market in ("dc", "ou15", "ou25", "ou35", "btts"):
+            paired = audit[market]["paired_brier_vs_1x2"]
+            self.assertEqual(paired["n"], 2)
+            self.assertIsNotNone(paired["mean_delta"])
+            self.assertEqual(len(paired["ci95"]), 2)
+            self.assertLessEqual(paired["ci95"][0], paired["mean_delta"])
+            self.assertGreaterEqual(paired["ci95"][1], paired["mean_delta"])
+        self.assertIsNone(audit["1x2"]["paired_brier_vs_1x2"])
 
     def test_empty_audit_reports_null_metrics_not_zero_accuracy(self):
         from omega.engine import candidate_market_audit
@@ -248,6 +256,9 @@ class CandidateMarketAuditTests(unittest.TestCase):
         self.assertTrue(all(item["hit_rate"] is None for item in audit.values()))
         self.assertTrue(all(item["hit_rate_wilson_95"] is None for item in audit.values()))
         self.assertTrue(all(item["brier"] is None for item in audit.values()))
+        self.assertTrue(all(item["paired_brier_vs_1x2"] is None or
+                            item["paired_brier_vs_1x2"]["ci95"] is None
+                            for item in audit.values()))
 
     def test_aggregate_exposes_descriptive_candidate_audit(self):
         from omega.engine import aggregate, candidate_market_audit
