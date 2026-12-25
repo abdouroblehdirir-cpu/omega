@@ -469,6 +469,32 @@ def live_record(live: list[dict], today_eat: date | None = None) -> dict:
 
 
 # ------------------------------------------------------------ news ----------
+def walkforward_record(r: dict) -> dict:
+    """Serialize one settled OOS forecast, retaining every candidate for counterfactual audits."""
+    picks = E.pick_set(np.array(r["p"]), r["cs"])
+    hit = E.pick_hits(picks["1x2"][0], r["hg"], r["ag"])
+    sh = E.pick_hits(picks["safest"][1], r["hg"], r["ag"])
+    y = 0 if r["hg"] > r["ag"] else (1 if r["hg"] == r["ag"] else 2)
+    candidate_markets = ("1x2", "dc", "ou15", "ou25", "ou35", "btts")
+    candidate_picks = []
+    for market in candidate_markets:
+        pick, probability = picks[market]
+        outcome = E.pick_hits(pick, r["hg"], r["ag"])
+        candidate_picks.append({
+            "market": market, "pick": pick, "p": round(float(probability), 4),
+            "hit": None if outcome is None else bool(outcome),
+        })
+    return {
+        "d": r["d"], "c": r["c"], "h": r["h"], "a": r["a"], "score": f"{r['hg']}-{r['ag']}",
+        "p1x2": [round(x, 3) for x in r["p"][:3]], "pick": picks["1x2"][0], "p_pick": round(picks["1x2"][1], 4),
+        "hit": bool(hit), "safest": picks["safest"][1], "p_safest": round(picks["safest"][2], 4),
+        "safest_market": picks["safest"][0], "safest_hit": None if sh is None else bool(sh),
+        "candidate_picks": candidate_picks,
+        "brier": rnd(sum(((r["p"][i] - (1.0 if i == y else 0.0)) ** 2) for i in range(3))),
+        "logloss": rnd(-math.log(max(r["p"][y], 1e-9))),
+    }
+
+
 def pick_label(pick: str, lang: str) -> str:
     en = {"1": "Home win", "X": "Draw", "2": "Away win", "H": "Home (draw no bet)", "A": "Away (draw no bet)",
           "1X": "Home or draw (1X)", "X2": "Draw or away (X2)", "12": "Home or away (12)",
@@ -693,22 +719,10 @@ def main() -> int:
     settled = sorted([e for e in live if e.get("status") == "settled"], key=lambda e: e.get("settled_utc") or "", reverse=True)
     live = pending + void[:200] + settled[:600]
     lr = live_record(live, today_eat.date())
-    # walk-forward ledger (latest 320 settled forecasts)
-    wf_ledger = []
-    for r in records[-320:]:
-        picks = E.pick_set(np.array(r["p"]), r["cs"])
-        hit = E.pick_hits(picks["1x2"][0], r["hg"], r["ag"])
-        sh = E.pick_hits(picks["safest"][1], r["hg"], r["ag"])
-        y = 0 if r["hg"] > r["ag"] else (1 if r["hg"] == r["ag"] else 2)
-        wf_ledger.append({
-            "d": r["d"], "c": r["c"], "h": r["h"], "a": r["a"], "score": f"{r['hg']}-{r['ag']}",
-            "p1x2": [round(x, 3) for x in r["p"][:3]], "pick": picks["1x2"][0], "p_pick": round(picks["1x2"][1], 4),
-            "hit": bool(hit), "safest": picks["safest"][1], "p_safest": round(picks["safest"][2], 4),
-            "safest_market": picks["safest"][0], "safest_hit": None if sh is None else bool(sh),
-            "brier": rnd(sum(((r["p"][i] - (1.0 if i == y else 0.0)) ** 2) for i in range(3))),
-            "logloss": rnd(-math.log(max(r["p"][y], 1e-9))),
-        })
-    wf_ledger.reverse()
+    # Walk-forward ledger (latest 320 settled forecasts). Preserve all candidate
+    # market forecasts so future strategy comparisons can be run out-of-sample.
+    wf_ledger = [walkforward_record(r) for r in records[-320:]]
+        wf_ledger.reverse()
     write_json(ledger_path, {"generated_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "live": live, "walkforward": wf_ledger})
 
     # 6) performance
