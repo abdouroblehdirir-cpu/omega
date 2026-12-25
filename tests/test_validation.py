@@ -647,3 +647,27 @@ class LiveLedgerEligibilityTests(unittest.TestCase):
             {}, {}, {}
         )
         self.assertEqual(news, [])
+
+    def test_public_news_uses_only_explicitly_eligible_fixtures(self):
+        eligible = {
+            "rated": True, "selection_eligible": True, "date_eat": "2026-12-25",
+            "comp": "E0", "books": [], "safest": {"pick": "1X", "p": 0.81},
+            "league_en": "Premier League", "league_fr": "Premier League",
+            "home": "Eligible FC", "away": "Verified United",
+            "top_pick": {"pick": "1", "p": 0.7},
+            "xg": {"home": 1.4, "away": 0.8}, "probs": {"1x2": [0.5, 0.3, 0.2]},
+            "value": [],
+        }
+        ineligible = dict(eligible, selection_eligible=False, home="Unverified FC",
+                          safest={"pick": "12", "p": 0.99})
+        legacy = dict(eligible)
+        legacy.pop("selection_eligible")
+        news = build_news(
+            [ineligible, legacy, eligible], {}, {},
+            {"today_eat": "2026-12-25"}
+        )
+        self.assertTrue(news)
+        self.assertIn("1 rated fixtures", news[0]["en"])
+        self.assertTrue(all("Unverified FC" not in item["en"] for item in news))
+        self.assertTrue(all("Eligible FC" in item["en"] or "1 rated fixtures" in item["en"]
+                            for item in news))
