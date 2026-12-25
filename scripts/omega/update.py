@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from omega import config as C          # noqa: E402
 from omega import engine as E          # noqa: E402
 from omega import fetch as F           # noqa: E402
-from omega.validation import exclude_conflicted_provider_sources, independent_source_count, provider_observation_conflicts, reconcile_fixture_sources, result_provenance_summary, source_contributed, wilson_interval  # noqa: E402
+from omega.validation import exclude_conflicted_provider_sources, independent_source_count, provider_observation_conflicts, reconcile_fixture_sources, result_provenance_summary, reversed_fixture_duplicate_candidates, source_contributed, wilson_interval  # noqa: E402
 from omega.models import MODEL_NAMES   # noqa: E402
 from omega.settlement import build_result_index, build_settlement_diagnostics, resolve_result  # noqa: E402
 
@@ -322,6 +322,22 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
         )
         e["date"] = e["date_eat"]
         out.append(e)
+    # Flag reversed home/away duplicates without merging or suppressing either row.
+    for candidate in reversed_fixture_duplicate_candidates(out):
+        for index in (candidate["left_index"], candidate["right_index"]):
+            fixture = out[index]
+            fixture.setdefault("source_conflicts", []).append({
+                "source": "cross_fixture_check",
+                "provider": "cross_fixture_check",
+                "reason": candidate["reason"],
+                "observed": candidate["date"],
+                "counterpart_index": (
+                    candidate["right_index"] if index == candidate["left_index"]
+                    else candidate["left_index"]
+                ),
+            })
+            fixture["verified"] = False
+
     out.sort(key=lambda x: (x.get("kickoff_utc") or (x["date_eat"] + "T23:59:59Z"), x["comp"], x["raw_home"]))
     log(f"[fixtures] {len(out)} upcoming fixtures, {sum(1 for x in out if x['verified'])} verified")
     return out, sources
