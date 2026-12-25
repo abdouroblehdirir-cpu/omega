@@ -248,9 +248,6 @@ class SourceFreshnessAuditTests(unittest.TestCase):
         self.assertTrue(result["checked_at"].endswith("Z"))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 
 class FixtureFeedSchemaTests(unittest.TestCase):
@@ -296,3 +293,6 @@ class HistoricalOddsIntegrityTests(unittest.TestCase):
         self.assertEqual([row["odd_h"], row["odd_d"], row["odd_a"]], [None, None, None])
         self.assertEqual([row["max_h"], row["max_d"], row["max_a"]], [1.75, 3.5, 4.5])
         self.assertEqual([row["b365_h"], row["b365_d"], row["b365_a"]], [1.85, 3.4, 4.3])
+
+if __name__ == "__main__":
+    unittest.main()
