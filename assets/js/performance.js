@@ -65,7 +65,7 @@
       : kv(t("settle"), 0, "cyan") + kv(t("hits"), 0) + kv(t("misses"), 0) + kv(t("hit_rate"), "—") + kv(t("brier"), "—") + kv(t("logloss"), "—") + kv(t("pending"), lr.pending || 0, "orange");
     const seasonKv = kv(t("settle"), O.int(sr.matches || 0), "cyan") + kv(t("hit_rate"), O.pct(sr.hit_rate), "lime") + kv(t("safest_settled"), O.pct(sr.safest_hit_rate), "gold") + kv(t("brier"), O.num(sr.brier, 4), "cyan") + kv(t("logloss"), O.num(sr.logloss, 4), "magenta") + kv(t("league_baseline"), O.num(sr.baseline_logloss, 4), "orange");
 
-    const liveArr = (ledger && ledger.live) || [];
+    const liveArr = ((ledger && ledger.live) || []).filter((e) => e.selection_eligible === true);
     const pendingArr = liveArr.filter((e) => e.status === "pending").slice().sort((a, b) => String(a.kickoff_eat || a.date_eat).localeCompare(String(b.kickoff_eat || b.date_eat)));
     const fp = pendingArr[0] || null;
     const firstPendingTxt = fp ? O.fmtDateShort(fp.date_eat) + (fp.kickoff_eat ? " · " + fp.kickoff_eat.slice(11) + " EAT" : "") : "—";
@@ -273,7 +273,7 @@
       '<div class="kv" style="margin-top:12px">' + kv(t("hist_status"), O.int(hist.ok || 0) + "/" + O.int(hist.total || 0) + " CSV", "lime") + "</div>";
 
     // ------------------------------------------------------------ ledger
-    const liveEntries = ((ledger && ledger.live) || []).slice().sort((a, b) => String(b.date_eat).localeCompare(String(a.date_eat)) || String(a.kickoff_eat || "").localeCompare(String(b.kickoff_eat || "")));
+    const liveEntries = ((ledger && ledger.live) || []).filter((e) => e.selection_eligible === true).slice().sort((a, b) => String(b.date_eat).localeCompare(String(a.date_eat)) || String(a.kickoff_eat || "").localeCompare(String(b.kickoff_eat || "")));
     const wfEntries = (ledger && ledger.walkforward) || [];
     function stampFor(e) {
       if (e.status === "void") return '<span class="stamp void">' + esc(t("void_stamp")) + "</span>";
