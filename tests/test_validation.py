@@ -27,6 +27,8 @@ class SafestPresentationIntegrityTests(unittest.TestCase):
         self.assertIn('perf.candidate_market_audit', performance)
         self.assertIn('95% Wilson confidence interval for hit rate', performance)
         self.assertIn('hit_rate_wilson_95', performance)
+        self.assertIn('Paired Δ Brier vs 1X2 (95% CI)', performance)
+        self.assertIn('paired_brier_vs_1x2', performance)
 
     def test_prediction_center_does_not_render_star_rating(self):
         source = (Path(__file__).resolve().parents[1] / "assets/js/prediction.js").read_text()
