@@ -453,10 +453,10 @@ def aggregate(records: list[dict], comps_meta: dict) -> dict:
             if h is None:
                 continue
             pred_hit = 1 if h else 0
-            m_ = agg["markets"][key]
-            if mk != "safest":
-                m_[0] += pred_hit; m_[1] += 1
-            agg["markets"][mk][0] += pred_hit; agg["markets"][mk][1] += 1
+            # Count each market forecast exactly once. The selected market
+            # for "safest" is recorded under the separate safest key below.
+            agg["markets"][mk][0] += pred_hit
+            agg["markets"][mk][1] += 1
         # confidence band for 1X2 top pick, safest pick
         cp, ch = picks["1x2"][1], 1 if hit12 else 0
         b = min(int(cp * 10), 9)
