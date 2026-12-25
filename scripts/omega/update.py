@@ -827,7 +827,12 @@ def main() -> int:
         m["weight"] = round(m["weight"], 4)
 
     counts = {
-        "historical_matches": len(matches), "competitions_total": len(comps),
+        # Count only rows admitted to model history; expose the wider raw feed
+        # and excluded rows separately for transparent provenance reporting.
+        "historical_matches": len(model_matches),
+        "historical_records_total": len(matches),
+        "historical_excluded_from_model": excluded_model_rows,
+        "competitions_total": len(comps),
         "competitions_history": len(engines), "walkforward_matches": agg["n"],
         "fixtures_total": len(fixtures_payload), "fixtures_rated": len(rated),
         "fixtures_with_odds": sum(1 for f in fixtures_payload if f.get("books")),
