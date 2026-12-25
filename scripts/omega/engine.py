@@ -624,14 +624,14 @@ def fixture_payload(fx: dict, eng: CompEngine | None, meta: dict, weights: np.nd
     # value board: calibrated probability vs best available price
     vals = []
     ox = bks.get("max") or bks.get("avg")
-    if ox and all(ox):
+    if out["selection_eligible"] and ox and all(ox):
         for i, (lab, pr) in enumerate((("1", h), ("X", d_), ("2", a))):
             ev = pr * ox[i] - 1.0
             if ev > 0.005:
                 vals.append({"market": "1x2", "pick": lab, "p": round(pr, 4), "odds": ox[i],
                              "book": "Market maximum", "ev": round(ev, 4), "fair": _fair(pr)})
     omx = ou.get("max") or ou.get("avg")
-    if omx and all(omx):
+    if out["selection_eligible"] and omx and all(omx):
         for lab, pr, od in (("O2.5", float(p[4]), omx[0]), ("U2.5", 1 - float(p[4]), omx[1])):
             ev = pr * od - 1.0
             if ev > 0.005:
