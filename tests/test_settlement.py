@@ -35,7 +35,15 @@ class SettlementResolverTests(unittest.TestCase):
             dict(self.history[0], _result_verification="unknown", home="Unknown FC"),
         ]
         index = build_result_index(rows)
-        self.assertEqual(index, {})
+        indexed = index.get("P1", [])
+        self.assertEqual(len(indexed), 2)
+        self.assertEqual(
+            {row["_result_verification"] for row in indexed},
+            {"conflict", "unresolved_duplicate_secondary"},
+        )
+        self.assertNotIn("secondary_candidate", {
+            row["_result_verification"] for row in indexed
+        })
 
     def test_only_explicitly_eligible_provenance_enters_model_training(self):
         rows = [
