@@ -12,7 +12,7 @@
     const dates = (pred.dates || []).slice().sort();
     const date = dates.includes(today) ? today : (dates.find((d) => d >= today) || dates[dates.length - 1] || today);
     const all = pred.fixtures.filter((f) => f.date_eat === date);
-    const rated = all.filter((f) => f.rated).sort((a, b) => (b.safest ? b.safest.p : 0) - (a.safest ? a.safest.p : 0));
+    const rated = all.filter((f) => f.rated && f.selection_eligible === true).sort((a, b) => (b.safest ? b.safest.p : 0) - (a.safest ? a.safest.p : 0));
     return { date: date, isToday: date === today, all: all, rated: rated };
   }
 
@@ -93,17 +93,17 @@
     const gate = perf.gate || { ok: false, checks: [] };
     const slTitle = sl.isToday ? t("slate_today", { d: O.fmtDateShort(sl.date) }) : t("slate_next", { d: O.fmtDateShort(sl.date) });
     const verified = sl.all.filter((f) => f.verified);
-    const upcoming = pred.fixtures.filter((f) => f.verified && f.rated && f.date_eat >= sl.date).slice().sort((a, b) => String(a.kickoff_utc || "9").localeCompare(String(b.kickoff_utc || "9"))).slice(0, 8);
+    const upcoming = pred.fixtures.filter((f) => f.verified && f.rated && f.selection_eligible === true && f.date_eat >= sl.date).slice().sort((a, b) => String(a.kickoff_utc || "9").localeCompare(String(b.kickoff_utc || "9"))).slice(0, 8);
     const newsItems = (news && news.items) || [];
     const models = (perf.models || []).slice().sort((a, b) => b.weight - a.weight);
-    const ledgerLive = (O.state.ledger && O.state.ledger.live) || [];
+    const ledgerLive = ((O.state.ledger && O.state.ledger.live) || []).filter((e) => e.selection_eligible === true);
     const pendingLive = ledgerLive.filter((e) => e.status === "pending").slice().sort((a, b) => String(a.kickoff_eat || a.date_eat).localeCompare(String(b.kickoff_eat || b.date_eat)));
     const fp = pendingLive[0] || null;
     const firstKo = fp ? O.fmtDateShort(fp.date_eat) + (fp.kickoff_eat ? " · " + fp.kickoff_eat.slice(11) + " EAT" : "") : "—";
     const pend = lr.pending || 0, settled = lr.settled || 0;
     const nextRated = (function () {
       const by = {};
-      (pred.fixtures || []).forEach((f) => { if (f.rated && f.date_eat > sl.date) by[f.date_eat] = (by[f.date_eat] || 0) + 1; });
+      (pred.fixtures || []).forEach((f) => { if (f.rated && f.selection_eligible === true && f.date_eat > sl.date) by[f.date_eat] = (by[f.date_eat] || 0) + 1; });
       const ds = Object.keys(by).sort();
       return ds.find((d) => by[d] > sl.rated.length) || ds[0] || null;
     })();
@@ -127,7 +127,7 @@
       '<p class="hero-sub" id="hero-sub"><span id="typed"></span><span class="cursor" aria-hidden="true">&nbsp;</span></p>' +
       '<div class="hero-cta"><a class="btn" href="#edge">' + esc(t("hero_cta1")) + '</a><a class="btn ghost" href="performance.html">' + esc(t("hero_cta2")) + "</a></div>" +
       '<p class="hero-trust">' + esc(t("hero_trust")) + "</p>" +
-      '<p class="last-run"><span class="dot-live" aria-hidden="true"></span><b>' + esc(t("last_run", { t: meta.generated_at_eat })) + "</b> · " +
+      '<p class="last-run"><span class="dot-live' + (O.state.offline ? " offline" : "") + '" aria-hidden="true"></span><b>' + esc(t("last_run", { t: meta.generated_at_eat })) + "</b>" + (O.state.offline ? '<span class="last-run-warning">' + esc(t(O.state.partial ? "partial_note" : "offline_note")) + "</span>" : "") + " · " +
       '<a href="data/meta.json">meta.json</a> · <a href="data/predictions.json">predictions.json</a></p>' +
       "</div>" +
       '<div class="hero-art" aria-hidden="true">' +

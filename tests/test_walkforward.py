@@ -1,0 +1,137 @@
+"""Regression tests for chronological walk-forward model updates."""
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+
+import numpy as np
+from omega.engine import _update_daily_model_losses
+
+
+class DailyModelLossUpdateTests(unittest.TestCase):
+    def setUp(self):
+        self.initial = np.array([0.95, 1.05, 1.15], dtype=float)
+        self.records = [
+            {"hg": 2, "ag": 0, "mp": [
+                [0.70, 0.20, 0.10], [0.55, 0.25, 0.20], [0.40, 0.35, 0.25],
+            ]},
+            {"hg": 0, "ag": 1, "mp": [
+                [0.60, 0.25, 0.15], [0.30, 0.30, 0.40], [0.20, 0.25, 0.55],
+            ]},
+            {"hg": 1, "ag": 1, "mp": [
+                [0.25, 0.50, 0.25], [0.30, 0.40, 0.30], [0.35, 0.35, 0.30],
+            ]},
+        ]
+
+    def test_same_day_row_order_does_not_change_next_day_losses(self):
+        forward = _update_daily_model_losses(self.initial, self.records)
+        reverse = _update_daily_model_losses(self.initial, list(reversed(self.records)))
+        np.testing.assert_allclose(forward, reverse, rtol=0, atol=1e-14)
+
+    def test_empty_day_leaves_losses_unchanged(self):
+        updated = _update_daily_model_losses(self.initial, [])
+        np.testing.assert_array_equal(updated, self.initial)
+        self.assertIsNot(updated, self.initial)
+
+    def test_daily_decay_matches_number_of_fixtures(self):
+        updated = _update_daily_model_losses(self.initial, self.records)
+        losses = []
+        for rec in self.records:
+            outcome = 0 if rec["hg"] > rec["ag"] else (1 if rec["hg"] == rec["ag"] else 2)
+            losses.append([-np.log(max(model[outcome], 1e-9)) for model in rec["mp"]])
+        expected_mean = np.mean(losses, axis=0)
+        decay = 0.997 ** len(self.records)
+        expected = decay * self.initial + (1 - decay) * expected_mean
+        np.testing.assert_allclose(updated, expected, rtol=0, atol=1e-14)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+
+class CalibrationClassBalanceTests(unittest.TestCase):
+    def test_sparse_outcome_classes_keep_identity_calibration(self):
+        from omega.engine import fit_calibration
+
+        raw = np.tile(np.array([0.55, 0.25, 0.20, 0.70, 0.45, 0.25, 0.35,
+                                0.80, 0.45, 0.75]), (250, 1))
+        buffer = [(row, 1, 0) for row in raw]
+        fitted = fit_calibration(buffer)
+        self.assertEqual(fitted["T"], 1.0)
+        self.assertEqual(fitted["platt"], [[1.0, 0.0] for _ in range(7)])
+
+    def test_class_balanced_calibration_returns_finite_parameters(self):
+        from omega.engine import fit_calibration
+
+        scores = [(2, 0), (1, 1), (0, 2), (2, 1), (1, 0), (0, 1)]
+        probs = np.array([0.52, 0.27, 0.21, 0.72, 0.48, 0.26, 0.38,
+                          0.79, 0.47, 0.74])
+        buffer = [(probs, hg, ag) for hg, ag in scores for _ in range(50)]
+        fitted = fit_calibration(buffer)
+        self.assertTrue(np.isfinite(fitted["T"]))
+        self.assertEqual(len(fitted["platt"]), 7)
+        self.assertTrue(all(np.isfinite(value) for pair in fitted["platt"] for value in pair))
+
+
+
+class MarketAggregationCountTests(unittest.TestCase):
+    def test_each_market_counts_one_forecast_per_match(self):
+        from omega.engine import aggregate, MARKET_ORDER, MODEL_NAMES
+
+        record = {
+            "d": "2026-12-20", "c": "E0", "h": "Home FC", "a": "Away FC",
+            "hg": 1, "ag": 0,
+            "p": [0.55, 0.25, 0.20, 0.70, 0.45, 0.25, 0.35, 0.80, 0.45, 0.75],
+            "mp": [[0.55, 0.25, 0.20] for _ in MODEL_NAMES],
+            "base": [0.40, 0.30, 0.30],
+            "cs": [["1-0", 0.20], ["2-0", 0.12], ["0-0", 0.10]],
+            "odds": [None, None, None, None, None],
+            "odds_max": [None, None, None],
+        }
+        result = aggregate([record], {})
+        for market in MARKET_ORDER:
+            expected = 0 if market == "dnb" and record["hg"] == record["ag"] else 1
+            self.assertEqual(result["markets"][market][1], expected, market)
+
+
+
+
+class HistoricalOddsBacktestSafetyTests(unittest.TestCase):
+    def test_aggregate_does_not_create_value_bets_without_verified_prices(self):
+        from omega.engine import aggregate, MODEL_NAMES
+
+        record = {
+            "d": "2026-12-20", "c": "E0", "h": "Home FC", "a": "Away FC",
+            "hg": 1, "ag": 0,
+            "p": [0.55, 0.25, 0.20, 0.70, 0.45, 0.25, 0.35, 0.80, 0.45, 0.75],
+            "mp": [[0.55, 0.25, 0.20] for _ in MODEL_NAMES],
+            "base": [0.40, 0.30, 0.30],
+            "cs": [["1-0", 0.20], ["2-0", 0.12], ["0-0", 0.10]],
+            "odds": [None, None, None, None, None],
+            "odds_max": [None, None, None],
+        }
+        value = aggregate([record], {})["value"]
+        self.assertEqual(value["n"], 0)
+        self.assertEqual(value["staked"], 0.0)
+        self.assertEqual(value["profit"], 0.0)
+        self.assertEqual(value["picks"], [])
+
+
+
+
+class CommittedPerformanceSnapshotSafetyTests(unittest.TestCase):
+    def test_committed_snapshot_does_not_publish_unverified_historical_roi(self):
+        import json
+        from pathlib import Path
+
+        snapshot_path = Path(__file__).resolve().parents[1] / "data" / "performance.json"
+        snapshot = json.loads(snapshot_path.read_text(encoding="utf-8"))
+        value = snapshot.get("value", {})
+        self.assertEqual(value.get("status"), "unavailable")
+        self.assertIsNone(value.get("roi"))
+        self.assertEqual(value.get("picks"), 0)
+        self.assertEqual(value.get("staked"), 0)
+        self.assertEqual(value.get("profit"), 0)
+        self.assertEqual(value.get("recent"), [])

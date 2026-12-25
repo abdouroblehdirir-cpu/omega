@@ -80,7 +80,7 @@ OPENFOOTBALL_SEASON = "2026-27"
 TSDB_KEY = "123"
 TSDB_DAYS_AHEAD = 2
 
-USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) OMEGA-Prediction-Engine/1.0"
+USER_AGENT = "OMEGA-Prediction-Engine/1.0 (+https://abdouroblehdirir-cpu.github.io/omega/)"
 EAT = "Africa/Nairobi"
 UK_TZ = "Europe/London"
 
