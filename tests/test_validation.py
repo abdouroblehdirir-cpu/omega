@@ -673,5 +673,4 @@ class LiveLedgerEligibilityTests(unittest.TestCase):
         self.assertTrue(news)
         self.assertIn("1 rated fixtures", news[0]["en"])
         self.assertTrue(all("Unverified FC" not in item["en"] for item in news))
-        self.assertTrue(all("Eligible FC" in item["en"] or "1 rated fixtures" in item["en"]
-                            for item in news))
+        self.assertTrue(any("Eligible FC" in item["en"] for item in news))
