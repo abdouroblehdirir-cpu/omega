@@ -61,3 +61,14 @@ def test_performance_settled_ledger_rows_require_result_provenance_and_metrics()
     assert 'typeof e.brier !== "number"' in source
     assert 'typeof e.logloss !== "number"' in source
     assert 'typeof e.top_hit !== "boolean"' in source
+
+
+def test_walkforward_history_rows_require_complete_out_of_sample_metrics():
+    source = (Path(__file__).parents[1] / "assets/js/performance.js").read_text(
+        encoding="utf-8"
+    )
+    assert "function validWalkforwardEntry(e)" in source
+    assert "typeof e.hit !== \"boolean\"" in source
+    assert "typeof e.brier !== \"number\"" in source
+    assert "typeof e.logloss !== \"number\"" in source
+    assert "filter(validWalkforwardEntry)" in source
