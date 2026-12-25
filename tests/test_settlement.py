@@ -208,3 +208,36 @@ class LiveLedgerScoringTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LiveLedgerMetricIntegrityTests(unittest.TestCase):
+    def valid_entry(self):
+        return {
+            "status": "settled", "selection_eligible": True,
+            "settlement_verification": "single_source", "date_eat": "2026-12-22",
+            "score": [2, 0], "p1x2": [0.7, 0.2, 0.1],
+            "top_hit": True, "safest_hit": True, "brier": 0.14,
+            "logloss": -math.log(0.7),
+        }
+
+    def test_live_record_counts_only_complete_provenance_labelled_settlements(self):
+        valid = self.valid_entry()
+        missing_provenance = dict(valid, settlement_verification=None)
+        invalid_score = dict(valid, score=[2, -1])
+        invalid_probability = dict(valid, p1x2=[0.7, 0.7, 0.1])
+        invalid_metric = dict(valid, logloss=float("nan"))
+        record = live_record(
+            [valid, missing_provenance, invalid_score, invalid_probability, invalid_metric],
+            date(2026, 12, 24),
+        )
+        self.assertEqual(record["settled"], 1)
+        self.assertEqual(record["hits"], 1)
+        self.assertAlmostEqual(record["logloss"], -math.log(0.7), places=4)
+
+    def test_live_record_returns_no_metrics_when_all_settlements_fail_integrity(self):
+        invalid = dict(self.valid_entry(), settlement_verification="conflict")
+        record = live_record([invalid], date(2026, 12, 24))
+        self.assertEqual(record["settled"], 0)
+        self.assertIsNone(record["hit_rate"])
+        self.assertIsNone(record["brier"])
+        self.assertIsNone(record["logloss"])
