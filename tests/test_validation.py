@@ -1194,3 +1194,9 @@ class PredictionCenterTimeWindowTests(unittest.TestCase):
         source = (Path(__file__).resolve().parents[1] / "assets/js/prediction.js").read_text()
         self.assertIn("const delta = new Date(f.kickoff_utc).getTime() - now;", source)
         self.assertIn("return Number.isFinite(delta) && delta >= 0 && delta <= hrs * 36e5;", source)
+
+    def test_elapsed_kickoff_is_not_misreported_as_live_without_status(self):
+        source = (Path(__file__).resolve().parents[1] / "assets/js/prediction.js").read_text()
+        self.assertIn('const status = String(f.status || "").trim().toLowerCase();', source)
+        self.assertIn('const live = status === "live" || status === "in_progress";', source)
+        self.assertNotIn("mins <= 0 && mins >= -115", source)
