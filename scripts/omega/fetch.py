@@ -746,13 +746,19 @@ def fetch_fd_fixtures() -> list[dict]:
     return parse_fd_fixtures(txt)
 
 
-def fetch_openfootball() -> list[dict]:
+def fetch_openfootball(audit: dict | None = None) -> list[dict]:
     out = []
+    stats = {"attempted": 0, "succeeded": 0, "failed": 0}
     for fname, (comp, tz) in C.OPENFOOTBALL.items():
         url = f"https://raw.githubusercontent.com/openfootball/football.json/master/{C.OPENFOOTBALL_SEASON}/{fname}.json"
+        stats["attempted"] += 1
         try:
             d = json.loads(http_get(url))
+            if not isinstance(d, (dict, list)):
+                raise ValueError("invalid feed document")
+            stats["succeeded"] += 1
         except Exception:  # noqa: BLE001
+            stats["failed"] += 1
             continue
         if isinstance(d, list):
             d = d[0] if d else {}
@@ -770,6 +776,8 @@ def fetch_openfootball() -> list[dict]:
                 "raw_home": (m.get("team1") or "").strip(), "raw_away": (m.get("team2") or "").strip(),
                 "source": "openfootball", "time_tbc": kick is None, "bookmakers": {}, "ou25": {}, "ah": {},
             })
+    if audit is not None:
+        audit.update(stats)
     return out
 
 
@@ -781,15 +789,19 @@ FIXTUREDOWNLOAD = {
 TSDB_NEXT_LEAGUES = {"4328": "E0", "4329": "E1", "4335": "SP1", "4332": "I1", "4331": "D1", "4334": "F1", "4337": "N1", "4344": "P1"}
 
 
-def fetch_fixturedownload(year: int = 2026) -> list[dict]:
+def fetch_fixturedownload(year: int = 2026, audit: dict | None = None) -> list[dict]:
     """fixturedownload.com public JSON feeds (free, no key)."""
     out = []
+    stats = {"attempted": 0, "succeeded": 0, "failed": 0}
     for slug_, comp in FIXTUREDOWNLOAD.items():
+        stats["attempted"] += 1
         try:
             d = json.loads(http_get(f"https://fixturedownload.com/feed/json/{slug_}-{year}"))
+            if not isinstance(d, list):
+                raise ValueError("feed is not a JSON list")
+            stats["succeeded"] += 1
         except Exception:  # noqa: BLE001
-            continue
-        if not isinstance(d, list):
+            stats["failed"] += 1
             continue
         for m in d:
             if m.get("HomeTeamScore") not in (None, "") or m.get("Winner"):
@@ -804,16 +816,24 @@ def fetch_fixturedownload(year: int = 2026) -> list[dict]:
                 "raw_home": (m.get("HomeTeam") or "").strip(), "raw_away": (m.get("AwayTeam") or "").strip(),
                 "source": "fixturedownload", "time_tbc": tbc, "bookmakers": {}, "ou25": {}, "ah": {},
             })
+    if audit is not None:
+        audit.update(stats)
     return out
 
 
-def fetch_tsdb_next() -> list[dict]:
+def fetch_tsdb_next(audit: dict | None = None) -> list[dict]:
     """TheSportsDB free tier: next listed event for 8 tracked leagues (verification)."""
     out = []
+    stats = {"attempted": 0, "succeeded": 0, "failed": 0}
     for lid, comp in TSDB_NEXT_LEAGUES.items():
+        stats["attempted"] += 1
         try:
             d = json.loads(http_get(f"https://www.thesportsdb.com/api/v1/json/{C.TSDB_KEY}/eventsnextleague.php?id={lid}"))
+            if not isinstance(d, dict):
+                raise ValueError("feed is not a JSON object")
+            stats["succeeded"] += 1
         except Exception:  # noqa: BLE001
+            stats["failed"] += 1
             continue
         for e in d.get("events") or []:
             home, away = (e.get("strHomeTeam") or "").strip(), (e.get("strAwayTeam") or "").strip()
@@ -825,18 +845,26 @@ def fetch_tsdb_next() -> list[dict]:
                 "raw_home": home, "raw_away": away, "source": "thesportsdb", "time_tbc": False,
                 "bookmakers": {}, "ou25": {}, "ah": {},
             })
+    if audit is not None:
+        audit.update(stats)
     return out
 
 
-def fetch_tsdb(today_eat: datetime) -> list[dict]:
+def fetch_tsdb(today_eat: datetime, audit: dict | None = None) -> list[dict]:
     """TheSportsDB free tier: daily soccer events for other competitions (unrated)."""
     out = []
+    stats = {"attempted": 0, "succeeded": 0, "failed": 0}
     for i in range(0, C.TSDB_DAYS_AHEAD + 1):
         day = (today_eat + timedelta(days=i)).strftime("%Y-%m-%d")
         url = f"https://www.thesportsdb.com/api/v1/json/{C.TSDB_KEY}/eventsday.php?d={day}&s=Soccer"
+        stats["attempted"] += 1
         try:
             d = json.loads(http_get(url))
+            if not isinstance(d, dict):
+                raise ValueError("feed is not a JSON object")
+            stats["succeeded"] += 1
         except Exception:  # noqa: BLE001
+            stats["failed"] += 1
             continue
         for e in d.get("events") or []:
             league = (e.get("strLeague") or "").strip()
@@ -854,6 +882,8 @@ def fetch_tsdb(today_eat: datetime) -> list[dict]:
                 "raw_home": home, "raw_away": away, "source": "thesportsdb",
                 "league": league, "time_tbc": kick is None, "bookmakers": {}, "ou25": {}, "ah": {},
             })
+    if audit is not None:
+        audit.update(stats)
     return out
 
 
