@@ -15,9 +15,9 @@ class SourceFreshnessAuditTests(unittest.TestCase):
         self.assertTrue(result["checked_at"].endswith("Z"))
         self.assertNotIn("max_cache_age_hours", result)
 
-    def test_cached_source_exposes_policy_without_claiming_upstream_freshness(self):
+    def test_cache_policy_does_not_claim_upstream_freshness(self):
         result = source_audit_fields(12)
-        self.assertEqual(result["freshness"], "fresh")
+        self.assertEqual(result["freshness"], "unknown")
         self.assertEqual(result["freshness_basis"], "cache_policy")
         self.assertEqual(result["max_cache_age_hours"], 12)
 
