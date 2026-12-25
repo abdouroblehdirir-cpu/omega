@@ -134,6 +134,51 @@ class MarketAggregationCountTests(unittest.TestCase):
 
 
 
+class WalkforwardHistoricalOddsIsolationTests(unittest.TestCase):
+    def test_walkforward_discards_historical_prices_even_when_rows_contain_them(self):
+        from unittest.mock import patch
+        from omega.engine import run_walkforward
+
+        class StubEngine:
+            def __init__(self):
+                self.rows = [{
+                    "date": "2026-12-20", "home": "Home FC", "away": "Away FC",
+                    "hg": 1, "ag": 0,
+                    "odd_h": 2.1, "odd_d": 3.2, "odd_a": 3.5,
+                    "max_h": 2.2, "max_d": 3.3, "max_a": 3.6,
+                    "odd_over": 1.9, "odd_under": 1.9,
+                }]
+                self.arr_ord = np.array([date(2026, 12, 20).toordinal()])
+                self.idx = 0
+
+            def advance_until(self, ordinal):
+                self.idx = sum(1 for value in self.arr_ord if value < ordinal)
+
+            def fit_for(self, ordinal):
+                return True
+
+            def total_goals(self, ordinal):
+                return 2.6
+
+            def base_probs(self):
+                return [0.4, 0.3, 0.3]
+
+        matrix = np.full((3, 3), 1 / 9, dtype=float)
+        raw = np.array([0.4, 0.3, 0.3, 0.7, 0.45, 0.25, 0.35, 0.8, 0.45, 0.75])
+        mats = [matrix.copy() for _ in range(10)]
+        with patch("omega.engine.make_prediction",
+                   return_value=(matrix, raw, raw, {}, 2.6, mats)):
+            records, _, _, _ = run_walkforward(
+                {"TEST": StubEngine()},
+                {"TEST": date(2026, 12, 20).toordinal()},
+                log=lambda *_: None,
+            )
+
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["odds"], [None, None, None, None, None])
+        self.assertEqual(records[0]["odds_max"], [None, None, None])
+
+
 class HistoricalOddsBacktestSafetyTests(unittest.TestCase):
     def test_aggregate_does_not_create_value_bets_without_verified_prices(self):
         from omega.engine import aggregate, MODEL_NAMES
