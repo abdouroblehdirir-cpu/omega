@@ -1,12 +1,48 @@
 """Regression tests for chronological walk-forward model updates."""
 import sys
 import unittest
+from datetime import date
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 import numpy as np
 from omega.engine import _update_daily_model_losses
+
+
+class TeamHistoricalCoverageTests(unittest.TestCase):
+    def test_team_history_counts_only_completed_matches_before_forecast_day(self):
+        from datetime import date
+        from omega.engine import CompEngine
+
+        rows = [
+            {"date": f"2026-12-{day:02d}", "home": "Home FC", "away": "Other FC",
+             "hg": 1, "ag": 0}
+            for day in range(1, 6)
+        ]
+        rows += [
+            {"date": "2026-12-06", "home": "Away FC", "away": "Other FC",
+             "hg": 0, "ag": 0}
+        ]
+        engine = CompEngine("TEST", rows)
+        engine.advance_until(date(2026, 12, 6).toordinal())
+
+        self.assertEqual(engine.team_history_count("Home FC"), 5)
+        self.assertEqual(engine.team_history_count("Away FC"), 0)
+        self.assertTrue(engine.has_minimum_team_history("Home FC", "Home FC"))
+        self.assertFalse(engine.has_minimum_team_history("Home FC", "Away FC"))
+
+    def test_newly_promoted_or_unseen_team_has_zero_history(self):
+        from omega.engine import CompEngine
+
+        rows = [
+            {"date": "2026-12-01", "home": "Established FC", "away": "Other FC",
+             "hg": 2, "ag": 1}
+        ]
+        engine = CompEngine("TEST", rows)
+        engine.advance_until( date(2026, 12, 2).toordinal() )
+        self.assertEqual(engine.team_history_count("Newly Promoted FC"), 0)
+        self.assertFalse(engine.has_minimum_team_history("Established FC", "Newly Promoted FC"))
 
 
 class DailyModelLossUpdateTests(unittest.TestCase):
