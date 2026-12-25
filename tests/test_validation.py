@@ -245,6 +245,14 @@ class ResultProvenanceTests(unittest.TestCase):
         self.assertEqual(summary["status"], "single_source")
         self.assertEqual(summary["providers"], ["football-data.co.uk"])
 
+    def test_empty_result_provenance_is_unavailable(self):
+        summary = result_provenance_summary([])
+        self.assertEqual(summary["total"], 0)
+        self.assertEqual(summary["model_eligible"], 0)
+        self.assertEqual(summary["excluded_from_model_use"], 0)
+        self.assertIsNone(summary["coverage_pct"])
+        self.assertEqual(summary["status"], "unavailable")
+
     def test_unknown_provenance_is_reported_not_assumed_verified(self):
         summary = result_provenance_summary([{"hg": 2, "ag": 1}])
         self.assertEqual(summary["unclassified"], 1)
