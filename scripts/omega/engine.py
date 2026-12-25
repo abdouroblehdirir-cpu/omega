@@ -556,7 +556,9 @@ def fixture_payload(fx: dict, eng: CompEngine | None, meta: dict, weights: np.nd
                     and not fx.get("source_conflicts"),
         "selection_eligible": bool(fx.get("verified", len(fx.get("sources", [])) >= 2))
                               and not fx.get("source_conflicts")
-                              and fx.get("identity_status", "resolved" if fx.get("home") and fx.get("away") else "unresolved") == "resolved",
+                              and fx.get("identity_status", "resolved" if fx.get("home") and fx.get("away") else "unresolved") == "resolved"
+                              and bool(fx.get("kickoff_utc"))
+                              and not fx.get("time_tbc", False),
         "rated": False,
     }
     bks = fx.get("bookmakers") or {}
