@@ -82,6 +82,19 @@ class HomepageSafestQualificationTests(unittest.TestCase):
 
 
 class HistoricalDuplicateScoreTests(unittest.TestCase):
+    def test_matching_malformed_duplicate_scores_are_not_verified(self):
+        rows = [
+            {"comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
+             "away": "RB Leipzig", "hg": 1.5, "ag": 0,
+             "_result_source": "football-data.co.uk", "_result_verification": "single_source"},
+            {"comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
+             "away": "RB Leipzig", "hg": 1.5, "ag": 0,
+             "_result_source": "OpenLigaDB", "_result_verification": "secondary_candidate"},
+        ]
+        result = _deduplicate_history_records(rows)
+        self.assertEqual(result[0]["_result_verification"], "conflict")
+        self.assertEqual(result[0]["_result_conflict_reason"], "invalid_duplicate_score")
+
     def test_conflicting_scores_are_quarantined_not_first_wins(self):
         rows = [
             {"comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
@@ -508,6 +521,21 @@ class ReversedFixtureDuplicateTests(unittest.TestCase):
         self.assertEqual(reversed_fixture_duplicate_candidates(rows), [])
 
 class ResultProvenanceTests(unittest.TestCase):
+    def test_invalid_scores_are_excluded_from_model_eligibility(self):
+        from omega.validation import eligible_result_records, result_provenance_summary
+        rows = [
+            {"hg": 2, "ag": 1, "_result_verification": "single_source"},
+            {"hg": 1.5, "ag": 0, "_result_verification": "independently_verified"},
+            {"hg": True, "ag": 0, "_result_verification": "single_source"},
+            {"hg": "2", "ag": "0", "_result_verification": "single_source"},
+        ]
+        eligible = eligible_result_records(rows)
+        self.assertEqual(eligible, [rows[0], rows[3]])
+        summary = result_provenance_summary(rows)
+        self.assertEqual(summary["model_eligible"], 2)
+        self.assertEqual(summary["excluded_from_model_use"], 2)
+        self.assertEqual(summary["invalid_score_records"], 2)
+
     def test_single_provider_results_are_not_claimed_as_verified(self):
         rows = [
             {"_result_source": "football-data.co.uk", "_result_verification": "single_source"},
