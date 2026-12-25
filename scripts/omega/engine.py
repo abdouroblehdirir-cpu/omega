@@ -521,7 +521,12 @@ def fixture_payload(fx: dict, eng: CompEngine | None, meta: dict, weights: np.nd
         "date_eat": fx.get("date_eat"), "time_tbc": fx.get("time_tbc", False),
         "home": fx.get("home") or fx.get("raw_home"), "away": fx.get("away") or fx.get("raw_away"),
         "raw_home": fx.get("raw_home"), "raw_away": fx.get("raw_away"),
-        "sources": sorted(fx.get("sources", [])), "verified": len(fx.get("sources", [])) >= 2,
+        "sources": sorted(fx.get("sources", [])),
+        "source_evidence": fx.get("source_evidence", []),
+        "source_conflicts": fx.get("source_conflicts", []),
+        "verified": bool(fx.get("verified", len(fx.get("sources", [])) >= 2)),
+        "selection_eligible": bool(fx.get("verified", len(fx.get("sources", [])) >= 2))
+                              and not fx.get("source_conflicts"),
         "rated": False,
     }
     bks = fx.get("bookmakers") or {}
