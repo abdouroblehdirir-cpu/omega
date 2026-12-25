@@ -1022,7 +1022,7 @@ def fetch_tsdb_next(audit: dict | None = None) -> list[dict]:
                 continue
             out.append({
                 "comp": comp, "date": ts[:10], "kickoff_utc": kickoff,
-                "raw_home": home, "raw_away": away, "source": "thesportsdb", "time_tbc": False,
+                "raw_home": home, "raw_away": away, "source": "thesportsdb", "provider_event_id": str(e.get("idEvent") or "").strip() or None, "time_tbc": False,
                 "bookmakers": {}, "ou25": {}, "ah": {},
             })
             stats["fixtures_emitted"] += 1
@@ -1065,6 +1065,7 @@ def fetch_tsdb(today_eat: datetime, audit: dict | None = None) -> list[dict]:
             out.append({
                 "comp": f"TS-{slug(league)}", "date": ts[:10], "kickoff_utc": kick,
                 "raw_home": home, "raw_away": away, "source": "thesportsdb",
+                "provider_event_id": str(e.get("idEvent") or "").strip() or None,
                 "league": league, "time_tbc": kick is None, "bookmakers": {}, "ou25": {}, "ah": {},
             })
             stats["fixtures_emitted"] += 1
@@ -1108,5 +1109,6 @@ def fetch_openligadb() -> list[dict]:
             if not t1 or not t2 or not utc:
                 continue
             out.append({"comp": "D1", "kickoff_utc": utc, "date": utc[:10],
-                        "raw_home": t1, "raw_away": t2, "source": "openligadb"})
+                        "raw_home": t1, "raw_away": t2, "source": "openligadb",
+                        "provider_event_id": str(m.get("matchID") or "").strip() or None})
     return out
