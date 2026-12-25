@@ -663,8 +663,8 @@ class LiveLedgerEligibilityTests(unittest.TestCase):
         legacy = dict(eligible)
         legacy.pop("selection_eligible")
         news = build_news(
-            [ineligible, legacy, eligible], {}, {},
-            {"today_eat": "2026-12-25"}
+            [ineligible, legacy, eligible], {},
+            {"today_eat": "2026-12-25"}, {}
         )
         self.assertTrue(news)
         self.assertIn("1 rated fixtures", news[0]["en"])
