@@ -337,6 +337,7 @@
     src_feeds_partial: ["Partial feed coverage", "Couverture partielle des flux"],
     src_feeds_unavailable: ["No feed succeeded", "Aucun flux disponible"],
     src_feed_counts: ["Feeds: {ok}/{total} succeeded · {failed} failed", "Flux : {ok}/{total} réussis · {failed} échecs"],
+    src_fixture_yield: ["Fixture records: {emitted} emitted / {seen} received", "Matchs : {emitted} retenus / {seen} reçus"],
     hist_status: ["Historical results", "Résultats historiques"],
     ledger_note: ["Each forecast is stored before kick-off with its probabilities. Results settle the ledger automatically. The raw files behind every page are public.",
       "Chaque prévision est stockée avant le coup d'envoi avec ses probabilités. Les résultats règlent le registre automatiquement. Les fichiers bruts derrière chaque page sont publics."],
