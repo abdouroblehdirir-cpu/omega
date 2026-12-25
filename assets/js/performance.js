@@ -183,14 +183,22 @@
       return tbl([{ label: t("col_band") }, { label: t("col_matches"), num: true }, { label: t("col_avg_pred"), num: true }, { label: t("col_actual"), num: true }, { label: t("col_gap"), num: true }, { label: "" }],
         rows.map((b) => '<tr><td class="name">' + esc(Math.round(parseFloat(b.band) * 100) + "–" + (Math.round(parseFloat(b.band) * 100) + 10)) + "%</td><td class=\"num\">" + O.int(b.n) + '</td><td class="num cyan">' + O.pct(b.avg_pred) + '</td><td class="num lime">' + O.pct(b.hit_rate) + '</td><td class="num">' + gapCell(b.hit_rate, b.avg_pred) + "</td><td>" + O.pbar(b.hit_rate, "cyan") + "</td></tr>"), 480);
     }
-    const safestMarketTables = (perf.bands_safest_by_market || []).map((m) =>
-      '<h4 class="pixel" style="font-size:10px;color:var(--gold);margin:16px 0 6px">' +
-      esc(m.market.toUpperCase()) + ' · ECE ' + esc(O.pct(m.ece)) + "</h4>" + bandTable(m.bands || [])
-    ).join("");
+    const safestMarketSource = Array.isArray(perf.bands_safest_by_market) ? perf.bands_safest_by_market : [];
+    const safestMarketTables = safestMarketSource.length
+      ? safestMarketSource.filter((m) => m && typeof m.market === "string" && Array.isArray(m.bands) && m.bands.length)
+        .map((m) => '<h4 class="pixel" style="font-size:10px;color:var(--gold);margin:16px 0 6px">' +
+          esc(m.market.toUpperCase()) + ' · ECE ' + esc(O.pct(m.ece)) + "</h4>" + bandTable(m.bands)).join("")
+      : '<p class="disclaimer">' + esc(lang === "fr"
+          ? "Calibration par marché indisponible dans cet instantané historique."
+          : "By-market calibration is unavailable in this historical snapshot.") + "</p>";
     const candidateAudit = perf.candidate_market_audit || {};
     const candidateMarkets = candidateAudit.markets || {};
     const candidateLabels = { en: { "1x2": "1X2", dc: "Double chance", ou15: "Over/Under 1.5", ou25: "Over/Under 2.5", ou35: "Over/Under 3.5", btts: "Both teams to score" }, fr: { "1x2": "1N2", dc: "Double chance", ou15: "Plus/Moins 1,5", ou25: "Plus/Moins 2,5", ou35: "Plus/Moins 3,5", btts: "Les deux équipes marquent" } };
     const auditKeys = ["1x2", "dc", "ou15", "ou25", "ou35", "btts"];
+    const candidateAuditAvailable = auditKeys.some((key) => {
+      const item = candidateMarkets[key];
+      return item && Number.isInteger(item.n) && item.n > 0;
+    });
     const candidateAuditRows = auditKeys.map((key) => {
       const item = candidateMarkets[key] || {};
       const interval = Array.isArray(item.hit_rate_wilson_95) && item.hit_rate_wilson_95.length === 2
@@ -203,7 +211,11 @@
     }).join("");
     const candidateAuditBody = '<h4 class="pixel" style="font-size:10px;color:var(--gold);margin:16px 0 8px">' + (lang === "fr" ? "AUDIT COMPARATIF DES MARCHÉS" : "CANDIDATE-MARKET COMPARISON") + "</h4>" +
       '<p class="sec-sub">' + (lang === "fr" ? "Diagnostic hors échantillon. Les marchés ont des événements cibles différents : les écarts Brier et intervalles entre marchés sont exploratoires, pas des tests de supériorité. IC de Wilson à 95 % ; intervalle descriptif apparié affiché à partir de 30 matchs. Aucune règle de sélection en direct." : "Out-of-sample diagnostics. Markets have different target events: cross-market Brier differences and intervals are exploratory, not tests of superiority. 95% Wilson interval; descriptive paired interval shown from 30 matches. No live selection rule.") + "</p>" +
-      tbl([{ label: t("col_market") }, { label: t("col_matches"), num: true }, { label: t("hit_rate"), num: true }, { label: "95% CI", num: true }, { label: lang === "fr" ? "Prob. moy." : "Mean prob.", num: true }, { label: t("col_brier"), num: true }, { label: lang === "fr" ? "Δ Brier vs 1N2 (IC 95 %)" : "Paired Δ Brier vs 1X2 (95% CI)", num: true }, { label: lang === "fr" ? "Écart" : "Gap", num: true }], candidateAuditRows, 900);
+      (candidateAuditAvailable
+        ? tbl([{ label: t("col_market") }, { label: t("col_matches"), num: true }, { label: t("hit_rate"), num: true }, { label: "95% CI", num: true }, { label: lang === "fr" ? "Prob. moy." : "Mean prob.", num: true }, { label: t("col_brier"), num: true }, { label: lang === "fr" ? "Δ Brier vs 1N2 (IC 95 %)" : "Paired Δ Brier vs 1X2 (95% CI)", num: true }, { label: lang === "fr" ? "Écart" : "Gap", num: true }], candidateAuditRows, 900)
+        : '<p class="disclaimer">' + esc(lang === "fr"
+            ? "Audit comparatif des marchés indisponible dans cet instantané historique ; aucun échantillon vérifié n’est fourni."
+            : "Candidate-market comparison is unavailable in this historical snapshot; no verified sample is supplied.") + "</p>");
     const bandsBody = '<p class="sec-sub">' + esc(t("bands_note")) + "</p>" +
       '<h4 class="pixel" style="font-size:10px;color:var(--cyan);margin:4px 0 8px">' + esc(t("bands_teams")) + "</h4>" + bandTable(perf.bands || []) +
       '<h4 class="pixel" style="font-size:10px;color:var(--cyan);margin:16px 0 8px">' + esc(t("bands_safest")) + "</h4>" + bandTable(perf.bands_safest || []) +
