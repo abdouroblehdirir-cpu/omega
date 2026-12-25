@@ -722,7 +722,7 @@ def main() -> int:
     # Walk-forward ledger (latest 320 settled forecasts). Preserve all candidate
     # market forecasts so future strategy comparisons can be run out-of-sample.
     wf_ledger = [walkforward_record(r) for r in records[-320:]]
-        wf_ledger.reverse()
+    wf_ledger.reverse()
     write_json(ledger_path, {"generated_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "live": live, "walkforward": wf_ledger})
 
     # 6) performance
