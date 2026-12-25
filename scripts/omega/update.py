@@ -133,6 +133,8 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
     sources = {}
     merged: dict[tuple, dict] = {}
 
+    # Date is part of fixture identity: same teams in the same competition
+    # on different dates are separate events, never merged by team tuple alone.
     def ensure(key, comp, home, away, raw_home, raw_away):
         if key not in merged:
             merged[key] = {
@@ -164,7 +166,7 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
             ("home", resolver.resolve_detail(comp, raw_home)),
             ("away", resolver.resolve_detail(comp, raw_away)),
         )
-        key = (comp, "?" + F.norm_team(raw_home), "?" + F.norm_team(raw_away))
+        key = (comp, fixture["date"], "?" + F.norm_team(raw_home), "?" + F.norm_team(raw_away))
         entry = ensure(key, comp, None, None, raw_home, raw_away)
         entry["identity_status"] = (
             "ambiguous" if any(item["status"] == "ambiguous" for _, item in details)
@@ -185,7 +187,7 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
         for f in fds:
             if not f["kickoff_utc"]:
                 continue
-            k = (f["comp"], f["home"], f["away"])
+            k = (f["comp"], f["date"], f["home"], f["away"])
             e = ensure(k, f["comp"], f["home"], f["away"], f["home"], f["away"])
             add_source(e, "football-data", f["date"], f["kickoff_utc"], f["home"], f["away"])
             if f["bookmakers"] and not e["bookmakers"]:
@@ -207,7 +209,7 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
             home = resolver.resolve(f["comp"], f["raw_home"])
             away = resolver.resolve(f["comp"], f["raw_away"])
             if home and away:
-                k = (f["comp"], home, away)
+                k = (f["comp"], f["date"], home, away)
                 e = ensure(k, f["comp"], home, away, f["raw_home"], f["raw_away"])
                 add_source(e, "fixturedownload", f["date"], f["kickoff_utc"], f["raw_home"], f["raw_away"])
                 if not f["kickoff_utc"]:
@@ -229,7 +231,7 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
             home = resolver.resolve(f["comp"], f["raw_home"])
             away = resolver.resolve(f["comp"], f["raw_away"])
             if home and away:
-                k = (f["comp"], home, away)
+                k = (f["comp"], f["date"], home, away)
                 e = ensure(k, f["comp"], home, away, f["raw_home"], f["raw_away"])
                 add_source(e, "openfootball", f["date"], f["kickoff_utc"], f["raw_home"], f["raw_away"])
                 if not f["kickoff_utc"]:
@@ -238,7 +240,7 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
             else:
                 home_detail = resolver.resolve_detail(f["comp"], f["raw_home"])
                 away_detail = resolver.resolve_detail(f["comp"], f["raw_away"])
-                k = (f["comp"], "?" + F.norm_team(f["raw_home"]), "?" + F.norm_team(f["raw_away"]))
+                k = (f["comp"], f["date"], "?" + F.norm_team(f["raw_home"]), "?" + F.norm_team(f["raw_away"]))
                 e = ensure(k, f["comp"], None, None, f["raw_home"], f["raw_away"])
                 details = (("home", home_detail), ("away", away_detail))
                 e["identity_status"] = (
@@ -265,7 +267,7 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
             home = resolver.resolve(f["comp"], f["raw_home"])
             away = resolver.resolve(f["comp"], f["raw_away"])
             if home and away:
-                k = (f["comp"], home, away)
+                k = (f["comp"], f["date"], home, away)
                 e = ensure(k, f["comp"], home, away, f["raw_home"], f["raw_away"])
                 add_source(e, "thesportsdb", f["date"], f["kickoff_utc"], f["raw_home"], f["raw_away"])
                 n_ok += 1
@@ -286,7 +288,7 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
             if not (home and away):
                 add_unresolved_fixture("openligadb", {"comp": "D1", **f})
                 continue
-            k = ("D1", home, away)
+            k = ("D1", f["date"], home, away)
             if k in merged:
                 add_source(merged[k], "openligadb", f["date"], f["kickoff_utc"], f["raw_home"], f["raw_away"])
                 n_add += 1
@@ -305,7 +307,7 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
         feed_stats = {}
         tss = F.fetch_tsdb(now.astimezone(EAT), audit=feed_stats)
         for f in tss:
-            k = (f["comp"], "?" + F.norm_team(f["raw_home"]), "?" + F.norm_team(f["raw_away"]))
+            k = (f["comp"], f["date"], "?" + F.norm_team(f["raw_home"]), "?" + F.norm_team(f["raw_away"]))
             e = ensure(k, f["comp"], None, None, f["raw_home"], f["raw_away"])
             e["identity_status"] = "unresolved"
             e["identity_issues"] = [
