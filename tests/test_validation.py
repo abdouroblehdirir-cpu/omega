@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from omega.fetch import TeamResolver, _parse_openfootball_result_season, _parse_openligadb_season, reconcile_openligadb_history
 from omega.validation import agreeing_sources, exclude_conflicted_provider_sources, independent_source_count, provider_observation_conflicts, reconcile_fixture_sources, reconcile_result_records, result_provenance_summary, reversed_fixture_duplicate_candidates, source_contributed, wilson_interval
 from omega.engine import fixture_payload
-from omega.update import live_record
+from omega.update import build_news, live_record
 
 
 class SourceContributionTests(unittest.TestCase):
@@ -639,3 +639,11 @@ class LiveLedgerEligibilityTests(unittest.TestCase):
         self.assertEqual(result["settled"], 0)
         self.assertIsNone(result["hit_rate"])
         self.assertEqual(result["pending"], 0)
+
+
+    def test_unverified_rated_fixture_does_not_create_public_news(self):
+        news = build_news(
+            [{"rated": True, "selection_eligible": False}],
+            {}, {}, {}
+        )
+        self.assertEqual(news, [])
