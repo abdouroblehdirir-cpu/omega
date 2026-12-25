@@ -3,8 +3,23 @@ from __future__ import annotations
 
 from datetime import date
 from collections import defaultdict
+import re
 
 from .fetch import TeamResolver
+
+
+_SCORE_TEXT = re.compile(r"(?:0|[1-9][0-9]*)\\Z", re.ASCII)
+
+
+def _validated_score(value):
+    """Accept non-negative integer scores, never truncate floats or coerce booleans."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if value >= 0 else None
+    if isinstance(value, str) and _SCORE_TEXT.fullmatch(value):
+        return int(value)
+    return None
 
 
 def build_result_index(matches: list[dict]) -> dict:
@@ -23,10 +38,10 @@ def build_result_index(matches: list[dict]) -> dict:
             continue
         try:
             date.fromisoformat(str(row["date"]))
-            hg, ag = int(row["hg"]), int(row["ag"])
         except (TypeError, ValueError):
             continue
-        if hg < 0 or ag < 0:
+        hg, ag = _validated_score(row["hg"]), _validated_score(row["ag"])
+        if hg is None or ag is None:
             continue
         index[str(row["comp"])].append(row)
     return dict(index)
