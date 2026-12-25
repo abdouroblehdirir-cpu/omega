@@ -8,7 +8,7 @@ import re
 from .fetch import TeamResolver
 
 
-_SCORE_TEXT = re.compile(r"(?:0|[1-9][0-9]*)\\Z", re.ASCII)
+_SCORE_TEXT = re.compile(r"(?:0|[1-9][0-9]*)\Z", re.ASCII)
 
 
 def _validated_score(value):
