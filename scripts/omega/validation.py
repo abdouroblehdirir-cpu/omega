@@ -165,6 +165,15 @@ def reconcile_fixture_sources(source_values: dict[str, str], max_date_days: int 
     return result
 
 
+def fixture_identity_status_after_conflicts(identity_status: str,
+                                            conflicts: list[dict]) -> str:
+    """Quarantine fixture identity when one provider reports multiple event IDs."""
+    if any(item.get("reason") == "provider_internal_event_id_conflict"
+           for item in conflicts or []):
+        return "ambiguous"
+    return identity_status
+
+
 def provider_observation_conflicts(observations: list[dict], max_date_days: int = 1,
                                    max_kickoff_hours: int = 6) -> list[dict]:
     """Flag contradictory dates/times published by the same upstream provider.
