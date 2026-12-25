@@ -368,7 +368,8 @@ class CommittedPerformanceSnapshotSafetyTests(unittest.TestCase):
         if value is not None:
             self.assertNotEqual(value.get("status"), "verified")
         performance_js = (root / "assets" / "js" / "performance.js").read_text(encoding="utf-8")
-        self.assertIn('const valueBody = v.status === "verified"', performance_js)
+        self.assertIn('const valueVerified = v.status === "verified"', performance_js)
+        self.assertIn('valueVerified && v.roi != null', performance_js)
         self.assertIn(': \'<p class="disclaimer">\' + esc(t("value_note"))', performance_js)
 
 
