@@ -25,7 +25,8 @@ class SafestPresentationIntegrityTests(unittest.TestCase):
         self.assertIn('"candidate_market_audit": {', update)
         self.assertIn('agg["candidate_market_audit"]', update)
         self.assertIn('perf.candidate_market_audit', performance)
-        self.assertIn('Descriptive only: this table does not determine live pick selection.', performance)
+        self.assertIn('95% Wilson confidence interval for hit rate', performance)
+        self.assertIn('hit_rate_wilson_95', performance)
 
     def test_prediction_center_does_not_render_star_rating(self):
         source = (Path(__file__).resolve().parents[1] / "assets/js/prediction.js").read_text()
