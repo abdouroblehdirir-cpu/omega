@@ -111,6 +111,18 @@ def to_utc(date_str: str, time_str: str | None, tz_name: str) -> str | None:
 
 
 # --------------------------------------------------------------- history -----
+def _validate_fd_csv_schema(text: str, required: tuple[str, ...], source: str) -> None:
+    """Reject HTTP-success payloads that are not the expected football-data CSV schema."""
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError(f"{source}: empty CSV response")
+    reader = csv.DictReader(io.StringIO(text.lstrip(chr(0xFEFF))))
+    headers = [str(name).strip() for name in (reader.fieldnames or []) if name is not None]
+    if not headers:
+        raise ValueError(f"{source}: missing CSV header")
+    missing = [name for name in required if name not in headers]
+    if missing:
+        raise ValueError(f"{source}: invalid CSV schema; missing columns: {', '.join(missing)}")
+
 def _parse_fd_season(text: str, code: str) -> list[dict]:
     name_en, name_fr, c_en, c_fr = C.MAIN_LEAGUES[code]
     out = []
@@ -448,9 +460,11 @@ def fetch_history(force_fresh: bool = False, log=print):
         if kind == "main":
             url = f"https://football-data.co.uk/mmz4281/{season}/{code}.csv"
             txt = cached_get(url, f"hist_{season}_{code}.csv", max_age_h=10, fresh=force_fresh)
+            _validate_fd_csv_schema(txt, ("Date", "HomeTeam", "AwayTeam", "FTHG", "FTAG"), f"football-data.co.uk {season}/{code}")
             return _parse_fd_season(txt, code)
         url = f"https://football-data.co.uk/new/{code}.csv"
         txt = cached_get(url, f"extra_{code}.csv", max_age_h=10, fresh=force_fresh)
+        _validate_fd_csv_schema(txt, ("Date", "Home", "Away", "HG", "AG", "League"), f"football-data.co.uk extra/{code}")
         return _parse_fd_extra(txt, code)
 
     matches, errors, comps_seen = [], [], {}
