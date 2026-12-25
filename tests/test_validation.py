@@ -187,8 +187,8 @@ class HistoricalOptionalStatisticParsingTests(unittest.TestCase):
 
     def test_malformed_shot_statistics_do_not_discard_valid_historical_result(self):
         payload = (
-            "Date,HomeTeam,AwayTeam,FTHG,FTAG,HS,AS,HST,AST\\n"
-            "01/08/2026,Valid Home,Valid Away,2,0,not-a-number,-1,3.5,1e2\\n"
+            "Date,HomeTeam,AwayTeam,FTHG,FTAG,HS,AS,HST,AST\n"
+            "01/08/2026,Valid Home,Valid Away,2,0,not-a-number,-1,3.5,1e2\n"
         )
         rows = _parse_fd_season(payload, "E0")
         self.assertEqual(len(rows), 1)
