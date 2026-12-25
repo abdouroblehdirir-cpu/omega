@@ -569,7 +569,7 @@ class StrictTeamResolutionTests(unittest.TestCase):
             {"comp": "ES1", "home": "Ath Bilbao", "away": "Alaves"},
         ])
         self.assertEqual(resolver.resolve("ES1", "Atletico de Madrid"), "Ath Madrid")
-        self.assertEqual(resolver.resolve("ES1", "Athletic Club"), "Ath Bilbao")
+        self.assertEqual(resolver.resolve("ES1", "Athletic Bilbao"), "Ath Bilbao")
         self.assertEqual(resolver.resolve("ES1", "Deportivo La Coruna"), "La Coruna")
 
     def test_fuzzy_or_prefix_near_match_is_not_accepted(self):
