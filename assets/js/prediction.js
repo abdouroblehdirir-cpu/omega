@@ -54,7 +54,11 @@
     if (st.win !== "all") {
       const hrs = WINDOWS[st.win];
       const now = Date.now();
-      list = list.filter((f) => f.kickoff_utc && new Date(f.kickoff_utc).getTime() - now <= hrs * 36e5);
+      list = list.filter((f) => {
+        if (!f.kickoff_utc) return false;
+        const delta = new Date(f.kickoff_utc).getTime() - now;
+        return Number.isFinite(delta) && delta >= 0 && delta <= hrs * 36e5;
+      });
     }
     return list.slice().sort((a, b) => String(a.kickoff_utc || a.date_eat + "T23:59").localeCompare(String(b.kickoff_utc || b.date_eat + "T23:59")));
   }
