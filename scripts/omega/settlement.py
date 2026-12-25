@@ -127,6 +127,8 @@ def build_settlement_diagnostics(live: list[dict], index: dict, resolver: TeamRe
             lifecycle = "overdue"
         if status == "ambiguous":
             lifecycle = "ambiguous_review"
+        elif reason == "team_identity_unresolved":
+            lifecycle = "identity_review"
         lifecycle_counts[lifecycle] += 1
 
         candidates = []
@@ -174,7 +176,9 @@ def build_settlement_diagnostics(live: list[dict], index: dict, resolver: TeamRe
         "not_found": status_counts.get("not_found", 0),
         "lifecycle_counts": dict(sorted(lifecycle_counts.items())),
         "delayed_or_overdue": lifecycle_counts.get("delayed", 0) + lifecycle_counts.get("overdue", 0),
-        "needs_review": lifecycle_counts.get("ambiguous_review", 0) + lifecycle_counts.get("invalid_date", 0),
+        "needs_review": (lifecycle_counts.get("ambiguous_review", 0)
+                         + lifecycle_counts.get("identity_review", 0)
+                         + lifecycle_counts.get("invalid_date", 0)),
         "reason_counts": dict(sorted(reason_counts.items())),
         "entries": entries,
         "warning": "Diagnostic only. Scores are candidates from the current historical dataset; no score is asserted unless the settlement resolver uniquely accepts it.",
