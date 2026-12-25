@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from omega.fetch import TeamResolver, _parse_fd_extra, _parse_fd_season, _parse_openfootball_result_season, _parse_openligadb_season, reconcile_openligadb_history, _deduplicate_history_records
 from omega.validation import confirmed_fixture_kickoff, agreeing_sources, exclude_conflicted_provider_sources, independent_source_count, provider_observation_conflicts, reconcile_fixture_sources, reconcile_result_records, result_provenance_summary, reversed_fixture_duplicate_candidates, source_contributed, wilson_interval
 from omega.engine import fixture_payload
-from omega.update import build_news, live_record
+from omega.update import build_news, live_record, walkforward_record
 
 
 class SafestPresentationIntegrityTests(unittest.TestCase):
@@ -34,6 +34,28 @@ class SafestPresentationIntegrityTests(unittest.TestCase):
             'eligible.filter((f) => f.safest && f.safest.qualified === true).slice().sort((a, b) => b.safest.p - a.safest.p)',
             prediction,
         )
+
+
+class WalkforwardCandidateAuditTests(unittest.TestCase):
+    def test_ledger_preserves_all_candidate_market_forecasts_and_outcomes(self):
+        record = walkforward_record({
+            "d": "2026-12-20", "c": "E0", "h": "Home", "a": "Away",
+            "hg": 2, "ag": 1,
+            "p": [0.45, 0.25, 0.30, 0.78, 0.56, 0.31, 0.52, 0.70, 0.55, 0.75],
+            "cs": [["2-1", 0.18]],
+        })
+        candidates = record["candidate_picks"]
+        self.assertEqual(
+            [item["market"] for item in candidates],
+            ["1x2", "dc", "ou15", "ou25", "ou35", "btts"],
+        )
+        self.assertTrue(all(isinstance(item["p"], float) for item in candidates))
+        self.assertTrue(all(isinstance(item["hit"], bool) for item in candidates))
+        self.assertEqual(record["safest_market"], "ou15")
+        selected = next(item for item in candidates if item["market"] == record["safest_market"])
+        self.assertEqual(selected["pick"], record["safest"])
+        self.assertEqual(selected["p"], record["p_safest"])
+        self.assertEqual(selected["hit"], record["safest_hit"])
 
 
 class HomepageSafestQualificationTests(unittest.TestCase):
