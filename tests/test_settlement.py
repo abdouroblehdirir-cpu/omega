@@ -241,3 +241,9 @@ class LiveLedgerMetricIntegrityTests(unittest.TestCase):
         self.assertIsNone(record["hit_rate"])
         self.assertIsNone(record["brier"])
         self.assertIsNone(record["logloss"])
+
+
+class LiveMetricValidationFlagTests(unittest.TestCase):
+    def test_live_record_marks_its_aggregates_as_validated(self):
+        record = live_record([], date(2026, 12, 25))
+        self.assertIs(record["metrics_validated"], True)
