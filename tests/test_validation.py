@@ -8,7 +8,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from omega.fetch import TeamResolver, _parse_fd_extra, _parse_fd_season, _parse_openfootball_result_season, _parse_openligadb_season, reconcile_openligadb_history, _deduplicate_history_records, _num
-from omega.validation import confirmed_fixture_kickoff, agreeing_sources, exclude_conflicted_provider_sources, independent_source_count, provider_observation_conflicts, reconcile_fixture_sources, reconcile_result_records, result_provenance_summary, reversed_fixture_duplicate_candidates, source_contributed, wilson_interval
+from omega.validation import confirmed_fixture_kickoff, agreeing_sources, exclude_conflicted_provider_sources, independent_source_count, provider_observation_conflicts, reconcile_fixture_sources, reconcile_result_records, result_provenance_summary, reversed_fixture_duplicate_candidates, source_contributed, wilson_interval, fixture_identity_key
 from omega.engine import fixture_payload
 from omega.update import build_news, live_record, walkforward_record
 
