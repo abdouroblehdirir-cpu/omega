@@ -225,7 +225,7 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
 
 
 # ---------------------------------------------------------- ledger ----------
-LEDGER_EXPIRE_DAYS = 7  # pending entries with no result after this many days become void
+LEDGER_EXPIRE_DAYS = 14  # only unmatched results age out; ambiguity and identity failures require review
 
 
 def settle_ledger(live: list[dict], results_index: dict, resolver, today_eat: date, now: datetime) -> list[dict]:
@@ -234,16 +234,25 @@ def settle_ledger(live: list[dict], results_index: dict, resolver, today_eat: da
         if entry.get("status") != "pending":
             continue
         outcome = resolve_result(entry, results_index, resolver)
+        try:
+            forecast_date = date.fromisoformat(str(entry.get("date_eat", "")))
+            age_days = (today_eat - forecast_date).days
+        except (TypeError, ValueError):
+            age_days = None
         entry["settlement_audit"] = {
             "checked_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
             "status": outcome["status"],
             "reason": outcome.get("reason"),
             "candidate_count": outcome.get("candidate_count", 0),
+            "age_days": age_days,
         }
         if outcome["status"] != "settled":
-            if (today_eat - date.fromisoformat(entry["date_eat"])).days > LEDGER_EXPIRE_DAYS:
+            # Never auto-void ambiguous scores or unresolved team identities:
+            # those require explicit data review, not silent removal.
+            if (outcome.get("reason") == "no_matching_result"
+                    and age_days is not None and age_days > LEDGER_EXPIRE_DAYS):
                 entry["status"] = "void"
-                entry["void_reason"] = outcome.get("reason", "no_result_found")
+                entry["void_reason"] = "no_result_after_14_days"
                 entry["settled_utc"] = now.strftime("%Y-%m-%dT%H:%M:%SZ")
             continue
         entry["status"] = "settled"
@@ -495,11 +504,12 @@ def main() -> int:
     results_index = build_result_index(matches)
     settlement_resolver = F.TeamResolver(matches)
     settlement_diagnostics = build_settlement_diagnostics(
-        live, results_index, settlement_resolver
+        live, results_index, settlement_resolver, today_eat=today_eat.date()
     )
     log(
         "[settlement-audit] pending={total_pending_checked} "
-        "would_settle={would_settle} ambiguous={ambiguous} not_found={not_found}".format(
+        "would_settle={would_settle} ambiguous={ambiguous} not_found={not_found} "
+        "delayed_or_overdue={delayed_or_overdue} needs_review={needs_review}".format(
             **settlement_diagnostics
         )
     )
