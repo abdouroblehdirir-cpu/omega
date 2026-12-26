@@ -48,14 +48,17 @@ def build_result_index(matches: list[dict]) -> dict:
 
 
 def resolve_result(entry: dict, index: dict, resolver: TeamResolver,
-                   max_date_days: int = 2) -> dict:
-    """Return settled/ambiguous/not_found; never choose between conflicting candidates."""
+                   max_date_days: int = 2,
+                   today_eat: date | None = None) -> dict:
+    """Resolve only results that could have occurred by today; never settle future forecasts."""
     comp = str(entry.get("comp", ""))
     target_text = entry.get("date_eat")
     try:
         target = date.fromisoformat(str(target_text))
     except (TypeError, ValueError):
         return {"status": "not_found", "reason": "invalid_forecast_date"}
+    if today_eat is not None and target > today_eat:
+        return {"status": "not_found", "reason": "forecast_not_due"}
     home = resolver.resolve(comp, str(entry.get("home", "")))
     away = resolver.resolve(comp, str(entry.get("away", "")))
     if not home or not away:
@@ -69,6 +72,8 @@ def resolve_result(entry: dict, index: dict, resolver: TeamResolver,
         try:
             match_date = date.fromisoformat(str(row["date"]))
         except (TypeError, ValueError):
+            continue
+        if today_eat is not None and match_date > today_eat:
             continue
         if abs((match_date - target).days) <= max_date_days:
             candidates.append(row)
@@ -116,7 +121,10 @@ def build_settlement_diagnostics(live: list[dict], index: dict, resolver: TeamRe
     for entry in live:
         if entry.get("status") != "pending":
             continue
-        outcome = resolve_result(entry, index, resolver, max_date_days=max_date_days)
+        outcome = resolve_result(
+            entry, index, resolver, max_date_days=max_date_days,
+            today_eat=today_eat,
+        )
         status = outcome.get("status", "not_found")
         reason = outcome.get("reason", "unknown")
         status_counts[status] += 1
@@ -152,7 +160,7 @@ def build_settlement_diagnostics(live: list[dict], index: dict, resolver: TeamRe
         lifecycle_counts[lifecycle] += 1
 
         candidates = []
-        if home and away and target:
+        if home and away and target and not (today_eat is not None and target > today_eat):
             for row in index.get(comp, []):
                 if resolver.resolve(comp, str(row.get("home", ""))) != home:
                     continue
@@ -162,6 +170,8 @@ def build_settlement_diagnostics(live: list[dict], index: dict, resolver: TeamRe
                     result_date = date.fromisoformat(str(row.get("date", "")))
                     delta = (result_date - target).days
                 except (TypeError, ValueError):
+                    continue
+                if today_eat is not None and result_date > today_eat:
                     continue
                 if abs(delta) <= max_date_days:
                     candidates.append({
