@@ -373,6 +373,18 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
             e["kickoff_eat"] = None
             e["date_eat"] = e["date"]
             e["time_tbc"] = True
+        # Canonicalize raw evidence before conflict evaluation and serialization.
+        # Feed row order must not change audit output or provider-conflict ordering.
+        e["source_observations"] = sorted(
+            e.get("source_observations", []),
+            key=lambda item: (
+                str(item.get("source") or ""),
+                str(item.get("observed") or ""),
+                str(item.get("raw_home") or ""),
+                str(item.get("raw_away") or ""),
+                str(item.get("provider_event_id") or ""),
+            ),
+        )
         # First reject providers whose own repeated observations disagree.
         # A provider contributes at most one independent vote per fixture.
         internal_conflicts = provider_observation_conflicts(e.get("source_observations", []))
@@ -382,7 +394,7 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
         # Verification then requires independent providers to agree on date and,
         # when both publish them, compatible UTC kick-off times.
         reconciliation = reconcile_fixture_sources(source_values)
-        agree = reconciliation["agreeing"]
+        agree = sorted(reconciliation["agreeing"])
         e["source_evidence"] = [
             {"source": item["source"], "provider": item["source"].removesuffix("_next"),
              "observed": item["observed"], "raw_home": item.get("raw_home"),
@@ -390,6 +402,13 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
              "provider_event_id": item.get("provider_event_id")}
             for item in e.get("source_observations", [])
         ]
+        e["source_evidence"].sort(key=lambda item: (
+            str(item.get("provider") or ""),
+            str(item.get("observed") or ""),
+            str(item.get("raw_home") or ""),
+            str(item.get("raw_away") or ""),
+            str(item.get("provider_event_id") or ""),
+        ))
         e["source_conflicts"] = internal_conflicts + reconciliation["conflicts"]
         e["identity_status"] = fixture_identity_status_after_conflicts(
             e.get("identity_status", "unresolved"), internal_conflicts
