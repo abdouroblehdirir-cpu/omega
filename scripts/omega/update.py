@@ -264,7 +264,7 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
             if home and away:
                 k = fixture_identity_key(f["comp"], f["date"], home, away)
                 e = ensure_observation(f["comp"], f["date"], home, away, f["raw_home"], f["raw_away"], "fixturedownload", f["kickoff_utc"], f.get("provider_event_id"))
-                add_source(e, "fixturedownload", f["date"], f["kickoff_utc"], f["raw_home"], f["raw_away"])
+                add_source(e, "fixturedownload", f["date"], f["kickoff_utc"], f["raw_home"], f["raw_away"], f.get("provider_event_id"))
                 if not f["kickoff_utc"]:
                     e["time_tbc"] = True
                 n_ok += 1
@@ -286,7 +286,7 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
             if home and away:
                 k = fixture_identity_key(f["comp"], f["date"], home, away)
                 e = ensure_observation(f["comp"], f["date"], home, away, f["raw_home"], f["raw_away"], "openfootball", f["kickoff_utc"], f.get("provider_event_id"))
-                add_source(e, "openfootball", f["date"], f["kickoff_utc"], f["raw_home"], f["raw_away"])
+                add_source(e, "openfootball", f["date"], f["kickoff_utc"], f["raw_home"], f["raw_away"], f.get("provider_event_id"))
                 if not f["kickoff_utc"]:
                     e["time_tbc"] = True
                 n_ok += 1
@@ -341,15 +341,10 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
             if not (home and away):
                 add_unresolved_fixture("openligadb", {"comp": "D1", **f})
                 continue
-            k = fixture_identity_key("D1", f["date"], home, away)
-            if k in merged:
-                add_source(merged[k], "openligadb", f["date"], f["kickoff_utc"], f["raw_home"], f["raw_away"], f.get("provider_event_id"))
-                n_add += 1
-            else:
-                e = ensure_observation("D1", f["date"], home, away, f["raw_home"], f["raw_away"], "openligadb", f["kickoff_utc"], f.get("provider_event_id"))
-                add_source(e, "openligadb", f["date"], f["kickoff_utc"], f["raw_home"], f["raw_away"], f.get("provider_event_id"))
-                e["time_tbc"] = False
-                n_add += 1
+            e = ensure_observation("D1", f["date"], home, away, f["raw_home"], f["raw_away"], "openligadb", f["kickoff_utc"], f.get("provider_event_id"))
+            add_source(e, "openligadb", f["date"], f["kickoff_utc"], f["raw_home"], f["raw_away"], f.get("provider_event_id"))
+            e["time_tbc"] = f["kickoff_utc"] is None
+            n_add += 1
         sources["openligadb"] = {"ok": True, "fixtures": len(ols), "matched": n_add, **source_audit_fields(12)}
     except Exception as exc:  # noqa: BLE001
         sources["openligadb"] = {"ok": False, "fixtures": 0, "error": str(exc)[:160], **source_audit_fields(available=False)}
