@@ -92,5 +92,53 @@ class FixtureCollectorAssociationTests(unittest.TestCase):
                             for fixture in fixtures))
 
 
+    def test_same_provider_double_header_is_order_independent(self):
+        kickoff_one = "2026-12-27T15:00:00Z"
+        kickoff_two = "2026-12-27T19:00:00Z"
+        feed = [
+            {"comp": "E0", "date": "2026-12-27", "home": "Home FC",
+             "away": "Away FC", "kickoff_utc": kickoff_one, "bookmakers": {},
+             "ou25": {}, "ah": {}},
+            {"comp": "E0", "date": "2026-12-27", "home": "Home FC",
+             "away": "Away FC", "kickoff_utc": kickoff_two, "bookmakers": {},
+             "ou25": {}, "ah": {}},
+        ]
+        empty_feed = lambda *args, **kwargs: []
+
+        def collect(rows):
+            with (
+                patch.object(update.F, "fetch_fd_fixtures", return_value=rows),
+                patch.object(update.F, "fetch_fixturedownload", side_effect=empty_feed),
+                patch.object(update.F, "fetch_openfootball", side_effect=empty_feed),
+                patch.object(update.F, "fetch_tsdb_next", side_effect=empty_feed),
+                patch.object(update.F, "fetch_openligadb", side_effect=empty_feed),
+                patch.object(update.F, "fetch_tsdb", side_effect=empty_feed),
+            ):
+                fixtures, _ = update.collect_fixtures(
+                    [{"comp": "E0", "home": "Home FC", "away": "Away FC"}],
+                    datetime(2026, 12, 26, 10, 0, tzinfo=timezone.utc),
+                    log=lambda *args: None,
+                )
+            normalized = {
+                (fixture.get("kickoff_utc"), fixture.get("identity_status"),
+                 fixture.get("verified"), tuple(sorted(fixture.get("sources", {}).keys())))
+                for fixture in fixtures
+            }
+            return normalized, fixtures
+
+        forward, forward_rows = collect(feed)
+        reverse, reverse_rows = collect(list(reversed(feed)))
+
+        self.assertEqual(forward, reverse)
+        self.assertEqual(len(forward), 2)
+        self.assertTrue(all(row["identity_status"] == "ambiguous"
+                            and row["verified"] is False
+                            for row in forward_rows + reverse_rows))
+        self.assertEqual(
+            {row["kickoff_utc"] for row in forward_rows},
+            {kickoff_one, kickoff_two},
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
