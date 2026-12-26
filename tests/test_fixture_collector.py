@@ -186,5 +186,44 @@ class FixtureCollectorAssociationTests(unittest.TestCase):
         self.assertTrue(all(fixture["verified"] is False
                             for fixture in fixtures))
 
+
+    def test_unresolved_team_observation_never_attaches_to_resolved_fixture(self):
+        primary = {
+            "comp": "E0", "date": "2026-12-27",
+            "home": "Home FC", "away": "Away FC",
+            "kickoff_utc": "2026-12-27T17:00:00Z", "bookmakers": {},
+            "ou25": {}, "ah": {},
+        }
+        unresolved = {
+            "comp": "E0", "date": "2026-12-27",
+            "raw_home": "Unmapped Mystery Club", "raw_away": "Away FC",
+            "kickoff_utc": "2026-12-27T17:00:00Z",
+        }
+        empty_feed = lambda *args, **kwargs: []
+
+        with (
+            patch.object(update.F, "fetch_fd_fixtures", return_value=[primary]),
+            patch.object(update.F, "fetch_fixturedownload", side_effect=empty_feed),
+            patch.object(update.F, "fetch_openfootball", return_value=[unresolved]),
+            patch.object(update.F, "fetch_tsdb_next", side_effect=empty_feed),
+            patch.object(update.F, "fetch_openligadb", side_effect=empty_feed),
+            patch.object(update.F, "fetch_tsdb", side_effect=empty_feed),
+        ):
+            fixtures, _ = update.collect_fixtures(
+                [{"comp": "E0", "home": "Home FC", "away": "Away FC"}],
+                datetime(2026, 12, 26, 10, 0, tzinfo=timezone.utc),
+                log=lambda *args: None,
+            )
+
+        self.assertEqual(len(fixtures), 2)
+        resolved = next(row for row in fixtures if row.get("home") == "Home FC")
+        unresolved_row = next(row for row in fixtures if row.get("home") is None)
+        self.assertEqual(resolved["identity_status"], "resolved")
+        self.assertEqual(unresolved_row["identity_status"], "unresolved")
+        self.assertIn("football-data", resolved["sources"])
+        self.assertNotIn("openfootball", resolved["sources"])
+        self.assertIn("openfootball", unresolved_row["sources"])
+        self.assertFalse(unresolved_row["verified"])
+
 if __name__ == "__main__":
     unittest.main()
