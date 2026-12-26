@@ -420,7 +420,10 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
             str(item.get("raw_away") or ""),
             str(item.get("provider_event_id") or ""),
         ))
-        e["source_conflicts"] = internal_conflicts + reconciliation["conflicts"]
+        e["source_conflicts"] = sorted(
+            internal_conflicts + reconciliation["conflicts"],
+            key=lambda item: json.dumps(item, ensure_ascii=False, sort_keys=True, default=str),
+        )
         e["identity_status"] = fixture_identity_status_after_conflicts(
             e.get("identity_status", "unresolved"), internal_conflicts
         )
@@ -433,6 +436,10 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
                 "reason": "provider_internal_event_id_conflict",
                 "detail": "One provider assigned multiple event IDs to observations grouped as one fixture.",
             })
+        e["identity_issues"] = sorted(
+            e.get("identity_issues", []),
+            key=lambda item: json.dumps(item, ensure_ascii=False, sort_keys=True, default=str),
+        )
         e["sources"] = agree
         # Never retain a kickoff copied from a provider that failed reconciliation.
         # Date-only evidence can corroborate the fixture date, not its kickoff.
@@ -445,6 +452,18 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
         )
         e["date"] = e["date_eat"]
         out.append(e)
+    # Establish canonical fixture indices before recording cross-fixture references.
+    # Otherwise counterpart_index would depend on the order providers were processed.
+    out.sort(key=lambda x: (
+        x.get("kickoff_utc") or (x.get("date_eat") or "") + "T23:59:59Z",
+        str(x.get("comp") or ""),
+        str(x.get("home") or ""),
+        str(x.get("away") or ""),
+        str(x.get("raw_home") or ""),
+        str(x.get("raw_away") or ""),
+        str(x.get("identity_status") or ""),
+        json.dumps(x.get("source_evidence", []), ensure_ascii=False, sort_keys=True, default=str),
+    ))
     # Flag reversed home/away duplicates without merging or suppressing either row.
     for candidate in reversed_fixture_duplicate_candidates(out):
         for index in (candidate["left_index"], candidate["right_index"]):
@@ -460,8 +479,11 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
                 ),
             })
             fixture["verified"] = False
-
-    out.sort(key=lambda x: (x.get("kickoff_utc") or (x["date_eat"] + "T23:59:59Z"), x["comp"], x["raw_home"]))
+    for fixture in out:
+        fixture["source_conflicts"] = sorted(
+            fixture.get("source_conflicts", []),
+            key=lambda item: json.dumps(item, ensure_ascii=False, sort_keys=True, default=str),
+        )
     log(f"[fixtures] {len(out)} upcoming fixtures, {sum(1 for x in out if x['verified'])} verified")
     return out, sources
 
