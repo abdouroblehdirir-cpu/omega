@@ -34,6 +34,7 @@ def fixture_association_decision(observation: dict, fixtures: list[dict],
     incoming_kickoff = _parse_kickoff(observation.get("kickoff_utc"))
     candidates = []
     uncertain = []
+    quarantined = []
 
     for index, fixture in enumerate(fixtures or []):
         if (str(fixture.get("comp") or "") != str(observation.get("comp") or "")
@@ -49,7 +50,7 @@ def fixture_association_decision(observation: dict, fixtures: list[dict],
 
         if fixture.get("identity_status", "resolved") != "resolved":
             # Never attach new observations to an identity already quarantined.
-            uncertain.append(index)
+            quarantined.append(index)
             continue
 
         fixture_kickoff = _parse_kickoff(fixture.get("kickoff_utc"))
@@ -80,6 +81,10 @@ def fixture_association_decision(observation: dict, fixtures: list[dict],
 
         candidates.append(index)
 
+    if quarantined:
+        return {"status": "ambiguous",
+                "candidate_indices": sorted(set(candidates + uncertain + quarantined)),
+                "reason": "candidate_identity_already_ambiguous"}
     plausible = sorted(set(candidates + uncertain))
     if uncertain:
         return {"status": "ambiguous", "candidate_indices": plausible,
