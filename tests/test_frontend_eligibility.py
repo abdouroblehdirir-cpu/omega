@@ -128,3 +128,14 @@ def test_calibration_and_threshold_groups_validate_denominators():
     assert "function validThresholdRows(rows)" in source
     assert "Math.abs(item.hit_rate - item.hits / item.n) > 0.001" in source
     assert "thresholdsMetricsValid ? perf.thresholds : []" in source
+
+def test_performance_ledger_rows_require_render_safe_pick_summaries():
+    source = (Path(__file__).parents[1] / "assets/js/performance.js").read_text(
+        encoding="utf-8"
+    )
+    assert "function validPickSummary(pick)" in source
+    assert 'typeof pick.pick === "string" && pick.pick.length > 0' in source
+    assert 'typeof pick.p === "number" && Number.isFinite(pick.p)' in source
+    assert "function validLiveEntry(e)" in source
+    assert "validPickSummary(e.top_pick) && validPickSummary(e.safest)" in source
+    assert ".filter((e) => validLiveEntry(e) && (e.status !== \"settled\" || validSettledEntry(e)))" in source
