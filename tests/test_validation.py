@@ -92,7 +92,7 @@ class FixtureAssociationDecisionTests(unittest.TestCase):
         )
         self.assertEqual(result["status"], "ambiguous")
         self.assertEqual(result["candidate_indices"], [0])
-        self.assertEqual(result["reason"], "same_provider_event_identity_unproven")
+        self.assertEqual(result["reason"], "candidate_identity_already_ambiguous")
 
     def test_missing_same_provider_event_id_is_ambiguous(self):
         existing = self.fixture(observations=[{
