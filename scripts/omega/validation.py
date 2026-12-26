@@ -287,7 +287,15 @@ def provider_observation_conflicts(observations: list[dict], max_date_days: int 
             grouped.setdefault(provider, []).append(item)
 
     conflicts = []
-    for provider, rows in grouped.items():
+    for provider in sorted(grouped):
+        rows = sorted(
+            grouped[provider],
+            key=lambda row: (
+                str(row.get("observed") or ""),
+                str(row.get("source") or ""),
+                str(row.get("provider_event_id") or ""),
+            ),
+        )
         valid = []
         for row in rows:
             observed = str(row.get("observed") or "")
@@ -308,6 +316,15 @@ def provider_observation_conflicts(observations: list[dict], max_date_days: int 
                 continue
             valid.append((row, day, kickoff))
 
+        # Canonical order makes diagnostics stable even when feed rows arrive
+        # in a different order. Date consistency is a range check, not an
+        # anchor-row comparison: every pair must be within the allowed span.
+        valid.sort(key=lambda item: (
+            item[1], item[2] or datetime.min.replace(tzinfo=timezone.utc),
+            str(item[0].get("source") or ""),
+            str(item[0].get("provider_event_id") or ""),
+        ))
+
         # Provider event IDs are namespaced to their upstream provider. If
         # one grouped fixture contains multiple distinct IDs from that provider,
         # do not let the provider cast a corroboration vote for this row.
@@ -326,10 +343,8 @@ def provider_observation_conflicts(observations: list[dict], max_date_days: int 
 
         if len(valid) < 2:
             continue
-        anchor_day = valid[0][1]
         kickoffs = [item[2] for item in valid if item[2] is not None]
-        date_conflict = any(abs((day - anchor_day).days) > max_date_days
-                            for _, day, _ in valid[1:])
+        date_conflict = (valid[-1][1] - valid[0][1]).days > max_date_days
         kickoff_conflict = any(
             abs(left - right) > timedelta(hours=max_kickoff_hours)
             for index, left in enumerate(kickoffs)
@@ -342,7 +357,12 @@ def provider_observation_conflicts(observations: list[dict], max_date_days: int 
                     "source": row.get("source"), "provider": provider,
                     "reason": reason, "observed": row.get("observed"),
                 })
-    return conflicts
+    return sorted(conflicts, key=lambda item: (
+        str(item.get("provider") or ""),
+        str(item.get("source") or ""),
+        str(item.get("reason") or ""),
+        str(item.get("observed") or ""),
+    ))
 
 
 def reversed_fixture_duplicate_candidates(fixtures: list[dict],
