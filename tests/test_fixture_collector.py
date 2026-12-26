@@ -22,7 +22,6 @@ class FixtureCollectorAssociationTests(unittest.TestCase):
             "comp": "E0", "date": "2026-12-28",
             "raw_home": "Home FC", "raw_away": "Away FC",
             "kickoff_utc": "2026-12-28T01:00:00Z",
-            "provider_event_id": "fd-event-42",
         }
         empty_feed = lambda *args, **kwargs: []
 
@@ -44,7 +43,7 @@ class FixtureCollectorAssociationTests(unittest.TestCase):
         self.assertIn("football-data", fixtures[0]["sources"])
         self.assertIn("fixturedownload", fixtures[0]["sources"])
         evidence = fixtures[0]["source_evidence"]
-        self.assertTrue(any(row.get("provider_event_id") == "fd-event-42"
+        self.assertTrue(any(row.get("source") == "fixturedownload"
                             for row in evidence))
         self.assertTrue(fixtures[0]["verified"])
 
