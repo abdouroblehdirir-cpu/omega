@@ -96,3 +96,12 @@ class PipelineQualityTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class DeploymentWorkflowSafetyTests(unittest.TestCase):
+    def test_pages_deployment_is_restricted_to_main(self):
+        from pathlib import Path
+
+        workflow = Path(".github/workflows/omega.yml").read_text(encoding="utf-8")
+        deploy_job = workflow.split("\n  deploy:\n", 1)[1]
+        self.assertIn("if: github.ref == 'refs/heads/main'", deploy_job)
+
