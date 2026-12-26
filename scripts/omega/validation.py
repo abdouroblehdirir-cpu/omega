@@ -34,6 +34,7 @@ def fixture_association_decision(observation: dict, fixtures: list[dict],
     incoming_kickoff = _parse_kickoff(observation.get("kickoff_utc"))
     candidates = []
     uncertain = []
+    schedule_conflicts = []
     quarantined = []
 
     for index, fixture in enumerate(fixtures or []):
@@ -41,6 +42,50 @@ def fixture_association_decision(observation: dict, fixtures: list[dict],
                 or str(fixture.get("home") or "") != str(observation.get("home") or "")
                 or str(fixture.get("away") or "") != str(observation.get("away") or "")):
             continue
+
+        if fixture.get("identity_status", "resolved") != "resolved":
+            # Never attach new observations to an identity already quarantined.
+            try:
+                fixture_day = date.fromisoformat(str(fixture.get("date") or ""))
+            except ValueError:
+                continue
+            if abs((fixture_day - incoming_day).days) <= max_date_days:
+                quarantined.append(index)
+            continue
+
+        same_provider_rows = [
+            row for row in fixture.get("source_observations", [])
+            if provider_key(row.get("source")) == provider
+        ]
+        existing_ids = {
+            str(row.get("provider_event_id") or "").strip()
+            for row in same_provider_rows
+            if str(row.get("provider_event_id") or "").strip()
+        }
+
+        # A provider-scoped event ID is stronger identity evidence than a
+        # changed schedule. Preserve the association as ambiguous when the
+        # same event ID reappears outside the ordinary date/time tolerance;
+        # otherwise a rescheduled event could become a second resolved fixture.
+        if same_provider_rows and event_id and existing_ids == {event_id}:
+            try:
+                fixture_day = date.fromisoformat(str(fixture.get("date") or ""))
+            except ValueError:
+                schedule_conflicts.append(index)
+                continue
+            fixture_kickoff = _parse_kickoff(fixture.get("kickoff_utc"))
+            date_mismatch = abs((fixture_day - incoming_day).days) > max_date_days
+            kickoff_mismatch = (
+                incoming_kickoff and fixture_kickoff
+                and abs(incoming_kickoff - fixture_kickoff)
+                > timedelta(hours=max_kickoff_hours)
+            )
+            if date_mismatch or kickoff_mismatch:
+                schedule_conflicts.append(index)
+            else:
+                candidates.append(index)
+            continue
+
         try:
             fixture_day = date.fromisoformat(str(fixture.get("date") or ""))
         except ValueError:
@@ -48,43 +93,30 @@ def fixture_association_decision(observation: dict, fixtures: list[dict],
         if abs((fixture_day - incoming_day).days) > max_date_days:
             continue
 
-        if fixture.get("identity_status", "resolved") != "resolved":
-            # Never attach new observations to an identity already quarantined.
-            quarantined.append(index)
-            continue
-
         fixture_kickoff = _parse_kickoff(fixture.get("kickoff_utc"))
         if (incoming_kickoff and fixture_kickoff
                 and abs(incoming_kickoff - fixture_kickoff) > timedelta(hours=max_kickoff_hours)):
             continue
 
-        same_provider_rows = [
-            row for row in fixture.get("source_observations", [])
-            if provider_key(row.get("source")) == provider
-        ]
         if same_provider_rows:
-            existing_ids = {
-                str(row.get("provider_event_id") or "").strip()
-                for row in same_provider_rows
-                if str(row.get("provider_event_id") or "").strip()
-            }
-            if event_id and existing_ids == {event_id}:
-                candidates.append(index)
-            elif existing_ids and event_id and event_id not in existing_ids:
+            if existing_ids and event_id and event_id not in existing_ids:
                 # Different IDs from the same provider are distinct event evidence.
                 continue
-            else:
-                # Missing IDs cannot establish whether this is a repeated feed
-                # row or a second event. Quarantine rather than guess.
-                uncertain.append(index)
+            # Missing IDs cannot establish whether this is a repeated feed
+            # row or a second event. Quarantine rather than guess.
+            uncertain.append(index)
             continue
 
         candidates.append(index)
 
     if quarantined:
         return {"status": "ambiguous",
-                "candidate_indices": sorted(set(candidates + uncertain + quarantined)),
+                "candidate_indices": sorted(set(candidates + uncertain + schedule_conflicts + quarantined)),
                 "reason": "candidate_identity_already_ambiguous"}
+    if schedule_conflicts:
+        return {"status": "ambiguous",
+                "candidate_indices": sorted(set(candidates + uncertain + schedule_conflicts)),
+                "reason": "same_provider_event_schedule_conflict"}
     plausible = sorted(set(candidates + uncertain))
     if uncertain:
         return {"status": "ambiguous", "candidate_indices": plausible,
