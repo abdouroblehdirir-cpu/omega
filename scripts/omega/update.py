@@ -133,6 +133,17 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
     sources = {}
     merged: dict[tuple, dict] = {}
 
+    def observation_order(fixture):
+        """Canonicalize feed-row processing so provider row order cannot decide associations."""
+        return (
+            str(fixture.get("comp") or ""),
+            str(fixture.get("date") or ""),
+            F.norm_team(fixture.get("raw_home") or fixture.get("home") or ""),
+            F.norm_team(fixture.get("raw_away") or fixture.get("away") or ""),
+            str(fixture.get("kickoff_utc") or ""),
+            str(fixture.get("provider_event_id") or ""),
+        )
+
     # Date is part of fixture identity: same teams in the same competition
     # on different dates are separate events, never merged by team tuple alone.
     def ensure(key, comp, home, away, raw_home, raw_away):
@@ -237,7 +248,7 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
     # 1) football-data.co.uk fixtures (primary: bookmaker odds + kick-off times)
     try:
         fds = F.fetch_fd_fixtures()
-        for f in fds:
+        for f in sorted(fds, key=observation_order):
             if not f["kickoff_utc"]:
                 continue
             k = fixture_identity_key(f["comp"], f["date"], f["home"], f["away"])
@@ -258,7 +269,7 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
         feed_stats = {}
         fdl = F.fetch_fixturedownload(int(C.OPENFOOTBALL_SEASON[:4]), audit=feed_stats)
         n_ok = 0
-        for f in fdl:
+        for f in sorted(fdl, key=observation_order):
             home = resolver.resolve(f["comp"], f["raw_home"])
             away = resolver.resolve(f["comp"], f["raw_away"])
             if home and away:
@@ -280,7 +291,7 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
         feed_stats = {}
         ofs = F.fetch_openfootball(audit=feed_stats)
         n_ok = 0
-        for f in ofs:
+        for f in sorted(ofs, key=observation_order):
             home = resolver.resolve(f["comp"], f["raw_home"])
             away = resolver.resolve(f["comp"], f["raw_away"])
             if home and away:
@@ -302,7 +313,7 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
         feed_stats = {}
         tnx = F.fetch_tsdb_next(audit=feed_stats)
         n_ok = 0
-        for f in tnx:
+        for f in sorted(tnx, key=observation_order):
             home = resolver.resolve(f["comp"], f["raw_home"])
             away = resolver.resolve(f["comp"], f["raw_away"])
             if home and away:
@@ -321,7 +332,7 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
     try:
         ols = F.fetch_openligadb()
         n_add = 0
-        for f in ols:
+        for f in sorted(ols, key=observation_order):
             home = resolver.resolve("D1", f["raw_home"])
             away = resolver.resolve("D1", f["raw_away"])
             if not (home and away):
@@ -340,7 +351,7 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
     try:
         feed_stats = {}
         tss = F.fetch_tsdb(now.astimezone(EAT), audit=feed_stats)
-        for f in tss:
+        for f in sorted(tss, key=observation_order):
             k = fixture_identity_key(f["comp"], f["date"], "?" + F.norm_team(f["raw_home"]), "?" + F.norm_team(f["raw_away"]))
             e = ensure(k, f["comp"], None, None, f["raw_home"], f["raw_away"])
             e["identity_status"] = "unresolved"
