@@ -280,5 +280,58 @@ class FixtureCollectorAssociationTests(unittest.TestCase):
         self.assertTrue(all(row["verified"] is False
                             for row in fixtures))
 
+    def test_reversed_fixture_review_indices_are_stable_across_feed_row_order(self):
+        first = {
+            "comp": "E0", "date": "2026-12-27",
+            "home": "Alpha FC", "away": "Beta FC",
+            "kickoff_utc": "2026-12-27T17:00:00Z", "bookmakers": {},
+            "ou25": {}, "ah": {},
+        }
+        reversed_pair = {
+            "comp": "E0", "date": "2026-12-27",
+            "home": "Beta FC", "away": "Alpha FC",
+            "kickoff_utc": "2026-12-27T17:30:00Z", "bookmakers": {},
+            "ou25": {}, "ah": {},
+        }
+        empty_feed = lambda *args, **kwargs: []
+
+        def collect(rows):
+            with (
+                patch.object(update.F, "fetch_fd_fixtures", return_value=rows),
+                patch.object(update.F, "fetch_fixturedownload", side_effect=empty_feed),
+                patch.object(update.F, "fetch_openfootball", side_effect=empty_feed),
+                patch.object(update.F, "fetch_tsdb_next", side_effect=empty_feed),
+                patch.object(update.F, "fetch_openligadb", side_effect=empty_feed),
+                patch.object(update.F, "fetch_tsdb", side_effect=empty_feed),
+            ):
+                fixtures, _ = update.collect_fixtures(
+                    [{"comp": "E0", "home": "Alpha FC", "away": "Beta FC"}],
+                    datetime(2026, 12, 26, 10, 0, tzinfo=timezone.utc),
+                    log=lambda *args: None,
+                )
+            return [
+                (row["home"], row["away"], row["source_conflicts"], row["verified"])
+                for row in fixtures
+            ]
+
+        forward = collect([first, reversed_pair])
+        reverse = collect([reversed_pair, first])
+
+        self.assertEqual(forward, reverse)
+        self.assertEqual(len(forward), 2)
+        self.assertTrue(all(not row[3] for row in forward))
+        self.assertTrue(all(
+            any(conflict.get("reason") == "reversed_home_away_duplicate_review"
+                for conflict in row[2])
+            for row in forward
+        ))
+        self.assertEqual(
+            {conflict["counterpart_index"]
+             for row in forward for conflict in row[2]
+             if conflict.get("reason") == "reversed_home_away_duplicate_review"},
+            {0, 1},
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
