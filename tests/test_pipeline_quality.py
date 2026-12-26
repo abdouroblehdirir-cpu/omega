@@ -1,0 +1,98 @@
+"""Regression tests for OMEGA source and pipeline quality classification."""
+from __future__ import annotations
+
+import unittest
+
+from omega.update import feed_audit_fields, pipeline_quality, source_audit_fields
+
+
+class FeedAuditFieldsTests(unittest.TestCase):
+    def test_no_attempted_requests_are_unavailable(self):
+        result = feed_audit_fields({
+            "attempted": 0, "succeeded": 0, "failed": 0,
+            "records_seen": 0, "fixtures_emitted": 0,
+        })
+        self.assertEqual(result["feed_status"], "unavailable")
+        self.assertEqual(result["feeds_attempted"], 0)
+
+    def test_mixed_success_and_failure_is_partial(self):
+        result = feed_audit_fields({
+            "attempted": 3, "succeeded": 2, "failed": 1,
+            "records_seen": 12, "fixtures_emitted": 8,
+        })
+        self.assertEqual(result["feed_status"], "partial")
+        self.assertEqual(result["feeds_succeeded"], 2)
+        self.assertEqual(result["feeds_failed"], 1)
+        self.assertEqual(result["records_seen"], 12)
+        self.assertEqual(result["fixtures_emitted"], 8)
+
+    def test_all_successful_requests_are_complete(self):
+        result = feed_audit_fields({
+            "attempted": 2, "succeeded": 2, "failed": 0,
+            "records_seen": 5, "fixtures_emitted": 4,
+        })
+        self.assertEqual(result["feed_status"], "complete")
+
+
+class SourceFreshnessAuditTests(unittest.TestCase):
+    def test_network_success_does_not_claim_upstream_freshness(self):
+        result = source_audit_fields()
+        self.assertEqual(result["freshness"], "unknown")
+        self.assertEqual(result["freshness_basis"], "network_request")
+        self.assertTrue(result["checked_at"].endswith("Z"))
+
+    def test_cache_policy_does_not_claim_upstream_freshness(self):
+        result = source_audit_fields(cache_max_age_hours=12)
+        self.assertEqual(result["freshness"], "unknown")
+        self.assertEqual(result["freshness_basis"], "cache_policy")
+        self.assertEqual(result["max_cache_age_hours"], 12)
+
+    def test_failed_request_is_unavailable(self):
+        result = source_audit_fields(available=False)
+        self.assertEqual(result["freshness"], "unavailable")
+        self.assertEqual(result["freshness_basis"], "request_failed")
+
+
+class PipelineQualityTests(unittest.TestCase):
+    def test_complete_feeds_and_passing_gate_are_healthy(self):
+        result = pipeline_quality(
+            {"ok": 4, "total": 4, "errors": []},
+            {"football-data": {"ok": True, "feed_status": "complete"}},
+            True,
+        )
+        self.assertEqual(result, {"pipeline_status": "healthy", "pipeline_issues": []})
+
+    def test_partial_fixture_feed_degrades_pipeline(self):
+        result = pipeline_quality(
+            {"ok": 4, "total": 4, "errors": []},
+            {"openfootball": {"ok": True, "feed_status": "partial"}},
+            True,
+        )
+        self.assertEqual(result["pipeline_status"], "degraded")
+        self.assertIn("fixture_source:openfootball", result["pipeline_issues"])
+
+    def test_failed_history_and_model_gate_are_both_reported(self):
+        result = pipeline_quality(
+            {"ok": 2, "total": 3, "errors": ["feed unavailable"]},
+            {"football-data": {"ok": True, "feed_status": "complete"}},
+            False,
+        )
+        self.assertEqual(result["pipeline_status"], "degraded")
+        self.assertEqual(
+            result["pipeline_issues"],
+            ["historical_feed_errors", "historical_feeds_incomplete",
+             "model_or_fixture_gate_failed"],
+        )
+
+    def test_unavailable_fixture_source_is_reported(self):
+        result = pipeline_quality(
+            {"ok": 1, "total": 1, "errors": []},
+            {"thesportsdb": {"ok": False, "feed_status": "unavailable"}},
+            True,
+        )
+        self.assertEqual(result["pipeline_status"], "degraded")
+        self.assertEqual(result["pipeline_issues"], ["fixture_source:thesportsdb"])
+
+
+if __name__ == "__main__":
+    unittest.main()
