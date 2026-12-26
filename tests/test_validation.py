@@ -43,7 +43,7 @@ class FixtureAssociationDecisionTests(unittest.TestCase):
         result = fixture_association_decision(
             self.observation(),
             [self.fixture(), self.fixture(day="2026-12-26",
-                                          kickoff="2026-12-26T15:30:00Z")],
+                                          kickoff="2026-12-25T15:30:00Z")],
         )
         self.assertEqual(result["status"], "ambiguous")
         self.assertEqual(result["candidate_indices"], [0, 1])
