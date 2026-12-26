@@ -204,7 +204,7 @@ function predictionRenderableValidator() {
   const end = source.indexOf("function pred()", start);
   assert.ok(start >= 0 && end > start, "prediction renderability guard must be present");
   return vm.runInNewContext(
-    source.slice(start, end) + "\\n isRenderableRatedFixture",
+    source.slice(start, end) + "\n isRenderableRatedFixture",
     { Number, Array }
   );
 }
