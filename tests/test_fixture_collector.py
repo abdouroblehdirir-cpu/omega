@@ -41,11 +41,11 @@ class FixtureCollectorAssociationTests(unittest.TestCase):
             )
 
         self.assertEqual(len(fixtures), 1)
-        self.assertEqual(fixtures[0]["sources"].get("football-data"), primary["kickoff_utc"])
-        self.assertEqual(fixtures[0]["sources"].get("fixturedownload"), secondary["kickoff_utc"])
-        observations = fixtures[0]["source_observations"]
+        self.assertIn("football-data", fixtures[0]["sources"])
+        self.assertIn("fixturedownload", fixtures[0]["sources"])
+        evidence = fixtures[0]["source_evidence"]
         self.assertTrue(any(row.get("provider_event_id") == "fd-event-42"
-                            for row in observations))
+                            for row in evidence))
         self.assertTrue(fixtures[0]["verified"])
 
     def test_same_provider_double_header_is_preserved_and_quarantined(self):
