@@ -1189,12 +1189,26 @@ class FixtureAgreementTests(unittest.TestCase):
         }
         self.assertEqual(agreeing_sources(sources), ["primary", "secondary"])
 
+    def test_kickoff_difference_at_six_hour_boundary_is_accepted(self):
+        sources = {
+            "primary": "2026-12-24T08:00:00Z",
+            "secondary": "2026-12-24T14:00:00Z",
+        }
+        self.assertEqual(agreeing_sources(sources), ["primary", "secondary"])
+
     def test_kickoff_difference_over_six_hours_is_rejected(self):
         sources = {
             "primary": "2026-12-24T08:00:00Z",
             "secondary": "2026-12-24T16:30:00Z",
         }
         self.assertEqual(agreeing_sources(sources), ["primary"])
+
+    def test_date_difference_at_one_day_boundary_is_accepted(self):
+        sources = {
+            "primary": "2026-12-24T08:00:00Z",
+            "secondary": "2026-12-25T08:00:00Z",
+        }
+        self.assertEqual(agreeing_sources(sources), ["primary", "secondary"])
 
     def test_date_difference_over_one_day_is_rejected(self):
         sources = {
