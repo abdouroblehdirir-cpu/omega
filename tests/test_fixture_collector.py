@@ -223,6 +223,9 @@ class FixtureCollectorAssociationTests(unittest.TestCase):
         self.assertIn("football-data", resolved["sources"])
         self.assertNotIn("openfootball", resolved["sources"])
         self.assertIn("openfootball", unresolved_row["sources"])
+        evidence = unresolved_row["source_evidence"]
+        self.assertEqual(evidence[0]["raw_home"], "Unmapped Mystery Club")
+        self.assertEqual(evidence[0]["raw_away"], "Away FC")
         self.assertFalse(unresolved_row["verified"])
 
 
