@@ -42,9 +42,11 @@
     return ds.find((d) => d >= today) || ds[ds.length - 1] || today;
   }
   function liveState(f) {
-    if (!f.kickoff_utc) return { live: false, soon: false };
+    const status = String(f.status || "").trim().toLowerCase();
+    const live = status === "live" || status === "in_progress";
+    if (!f.kickoff_utc) return { live: live, soon: false };
     const mins = (new Date(f.kickoff_utc).getTime() - Date.now()) / 60000;
-    return { live: mins <= 0 && mins >= -115, soon: mins > 0 && mins <= 60, mins: mins };
+    return { live: live, soon: !live && mins > 0 && mins <= 60, mins: mins };
   }
   function filtered() {
     const p = pred();
@@ -54,7 +56,11 @@
     if (st.win !== "all") {
       const hrs = WINDOWS[st.win];
       const now = Date.now();
-      list = list.filter((f) => f.kickoff_utc && new Date(f.kickoff_utc).getTime() - now <= hrs * 36e5);
+      list = list.filter((f) => {
+        if (!f.kickoff_utc) return false;
+        const delta = new Date(f.kickoff_utc).getTime() - now;
+        return Number.isFinite(delta) && delta >= 0 && delta <= hrs * 36e5;
+      });
     }
     return list.slice().sort((a, b) => String(a.kickoff_utc || a.date_eat + "T23:59").localeCompare(String(b.kickoff_utc || b.date_eat + "T23:59")));
   }
@@ -67,7 +73,7 @@
     (p.fixtures || []).forEach((f) => {
       if (!f.date_eat || f.date_eat <= (st.date || "")) return;
       anyBy[f.date_eat] = (anyBy[f.date_eat] || 0) + 1;
-      if (f.rated) ratedBy[f.date_eat] = (ratedBy[f.date_eat] || 0) + 1;
+      if (f.rated && f.selection_eligible === true) ratedBy[f.date_eat] = (ratedBy[f.date_eat] || 0) + 1;
     });
     const ds = Object.keys(mode === "rated" ? ratedBy : anyBy).sort();
     if (mode !== "rated") return ds[0] || null;
@@ -75,7 +81,7 @@
   }
 
   function sparseHTML(list) {
-    const ratedN = list.filter((f) => f.rated).length;
+    const ratedN = list.filter((f) => f.rated && f.selection_eligible === true).length;
     const unratedN = list.length - ratedN;
     if (list.length === 0) {
       const filteredActive = st.comp !== "all" || st.win !== "all";
@@ -149,11 +155,11 @@
       const nm = key === "b365" ? "Bet365" : (key === "avg" ? t("col_book") + " · avg" : t("col_book") + " · max");
       return "<tr><td class=\"name\">" + esc(nm) + '</td><td class="num">' + O.num(b.odds[0]) + " (" + O.pct(b.implied[0]) + ')</td><td class="num">' + O.num(b.odds[1]) + " (" + O.pct(b.implied[1]) + ')</td><td class="num orange">' + O.pct(b.overround) + "</td></tr>";
     }).join("");
-    const vals = (f.value || []).map((v) => '<span class="chip"><b>' + esc(O.pickLabel(v.pick)) + "</b> @ " + O.num(v.odds) + " · " + esc(v.book) + " · " + esc(t("ev_label")) + " +" + O.pct(v.ev) + " · " + esc(t("col_prob")) + " " + O.pct(v.p) + " (" + esc(t("fair")) + " " + O.num(v.fair) + ")</span>").join("");
+    const vals = (f.selection_eligible === true ? (f.value || []) : []).map((v) => '<span class="chip"><b>' + esc(O.pickLabel(v.pick)) + "</b> @ " + O.num(v.odds) + " · " + esc(v.book) + " · " + esc(t("ev_label")) + " +" + O.pct(v.ev) + " · " + esc(t("col_prob")) + " " + O.pct(v.p) + " (" + esc(t("fair")) + " " + O.num(v.fair) + ")</span>").join("");
     return '<div class="fx-drawer' + (st.openOdds.has(f.id) ? " open" : "") + '" id="od-' + esc(f.id) + '">' +
       '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>' + esc(t("col_book")) + '</th><th class="num">1</th><th class="num">X</th><th class="num">2</th><th class="num">' + esc(t("col_implied")) + " 1</th><th class=\"num\">" + esc(t("col_implied")) + ' X</th><th class="num">' + esc(t("col_implied")) + ' 2</th><th class="num">' + esc(t("col_margin")) + "</th></tr></thead><tbody>" + bookRows + "</tbody></table></div>" +
       (ouRows ? '<div class="tbl-wrap" style="margin-top:10px"><table class="tbl"><thead><tr><th>O/U 2.5</th><th class="num">' + esc(t("pick_O2_5")) + '</th><th class="num">' + esc(t("pick_U2_5")) + '</th><th class="num">' + esc(t("col_margin")) + "</th></tr></thead><tbody>" + ouRows + "</tbody></table></div>" : "") +
-      '<div class="value-strip">' + (vals || '<span class="chip">' + esc(t("no_value")) + "</span>") + "</div>" +
+      '<div class="value-strip">' + (vals || '<span class="chip">' + esc(t(f.books && f.books.length ? "no_value" : "odds_unavailable")) + "</span>") + "</div>" +
       '<p class="tiny dim" style="margin:6px 0 0">' + esc(t("best_price")) + " · " + esc(t("ev_label")) + " = " + esc(t("col_prob")) + " × " + esc(t("col_odds")) + " − 1</p></div>";
   }
 
@@ -164,7 +170,11 @@
     const badges = [];
     if (f.verified) badges.push('<span class="badge ok" title="' + esc(t("b_verification_note")) + '"><span class="dot"></span>' + esc(t("b_verified")) + "</span>");
     else badges.push('<span class="badge warn"><span class="dot"></span>' + esc(t("b_single")) + "</span>");
+    if (f.source_conflicts && f.source_conflicts.length) badges.push('<span class="badge bad" title="' + esc(t("b_source_conflict_note")) + '"><span class="dot"></span>' + esc(t("b_source_conflict")) + " · " + f.source_conflicts.length + "</span>");
+    if (rated && f.selection_eligible !== true) badges.push('<span class="badge bad" title="' + esc(t("b_not_eligible_note")) + '"><span class="dot"></span>' + esc(t("b_not_eligible")) + "</span>");
+    if (f.identity_status && f.identity_status !== "resolved") badges.push('<span class="badge bad" title="' + esc(t("b_identity_note")) + '"><span class="dot"></span>' + esc(t("b_identity_unresolved")) + "</span>");
     if (f.books && f.books.length) badges.push('<span class="badge info"><span class="dot"></span>' + esc(t("b_odds")) + "</span>");
+    else badges.push('<span class="badge warn"><span class="dot"></span>' + esc(t("b_no_odds")) + "</span>");
     if (ls.live) badges.push('<span class="badge hot"><span class="dot"></span>' + esc(t("b_live")) + "</span>");
     else if (ls.soon) badges.push('<span class="badge hot"><span class="dot"></span>' + esc(t("b_soon")) + "</span>");
     if (f.time_tbc) badges.push('<span class="badge warn"><span class="dot"></span>' + esc(t("b_tbc")) + "</span>");
@@ -173,18 +183,21 @@
     let body = "";
     if (rated) {
       const p = f.probs, s = f.safest, tp = f.top_pick;
-      const vals = (f.value || []).map((v) => '<span class="chip"><b>' + esc(O.pickLabel(v.pick)) + "</b> @ " + O.num(v.odds) + " · EV +" + O.pct(v.ev) + "</span>").join("");
-      const xgRow = '<div class="xg-line"><span>xG <b>' + O.num(f.xg.home) + " – " + O.num(f.xg.away) + '</b></span><span>Total <b>' + O.num(f.xg.total) + '</b></span><span>Elo Δ <b>' + (f.ratings.elo_diff > 0 ? "+" : "") + O.num(f.ratings.elo_diff, 0) + "</b></span><span>" + O.stars(f.stars) + "</span></div>";
+      const eligible = f.selection_eligible === true;
+      const vals = (eligible ? (f.value || []) : []).map((v) => '<span class="chip"><b>' + esc(O.pickLabel(v.pick)) + "</b> @ " + O.num(v.odds) + " · EV +" + O.pct(v.ev) + "</span>").join("");
+      const xgRow = '<div class="xg-line"><span>xG <b>' + O.num(f.xg.home) + " – " + O.num(f.xg.away) + '</b></span><span>Total <b>' + O.num(f.xg.total) + '</b></span><span>Elo Δ <b>' + (f.ratings.elo_diff > 0 ? "+" : "") + O.num(f.ratings.elo_diff, 0) + "</b></span></div>";
       const chipsRow = '<div class="chips">' + f.top_scores.slice(0, 3).map((x) => '<span class="chip">' + esc(x[0]) + " <b>" + O.pct(x[1]) + "</b></span>").join("") + "</div>";
       body = '' +
         probRow(O.pickLabel("1"), p["1x2"][0], "cyan") + probRow(O.pickLabel("X"), p["1x2"][1], "violet") + probRow(O.pickLabel("2"), p["1x2"][2], "magenta") +
         '<div class="fx-secondary">' + xgRow + chipsRow + "</div>" +
         '<details class="fx-more"><summary>' + esc(t("xg_label") + " · " + t("top_scores")) + '</summary><div class="fx-more-body">' + xgRow + chipsRow + "</div></details>" +
-        '<div class="picks-row">' +
-        '<div class="pick-box"><span class="pb-lab">' + esc(t("top_pick")) + '</span><span class="pb-pick">' + esc(O.pickLabel(tp.pick)) + '</span><div class="pb-meta">' + O.pct(tp.p) + " · " + esc(t("fair_odds")) + " " + O.num(tp.fair) + "</div></div>" +
-        '<div class="pick-box safest"><span class="pb-lab">' + esc(t("safest_pick")) + '</span><span class="pb-pick">' + esc(O.pickLabel(s.pick)) + '</span><div class="pb-meta">' + O.pct(s.p) + " · " + esc(t("fair_odds")) + " " + O.num(s.fair) + " · " + esc(t("mkt_" + s.market).split(" (")[0]) + "</div></div>" +
-        "</div>" +
-        '<div class="value-strip">' + vals + "</div>" +
+        (eligible
+          ? '<div class="picks-row">' +
+            '<div class="pick-box"><span class="pb-lab">' + esc(t("top_pick")) + '</span><span class="pb-pick">' + esc(O.pickLabel(tp.pick)) + '</span><div class="pb-meta">' + O.pct(tp.p) + " · " + esc(t("fair_odds")) + " " + O.num(tp.fair) + "</div></div>" +
+            '<div class="pick-box safest"><span class="pb-lab">' + esc(t("safest_pick")) + '</span><span class="pb-pick">' + esc(O.pickLabel(s.pick)) + '</span><div class="pb-meta">' + O.pct(s.p) + " · " + esc(t("fair_odds")) + " " + O.num(s.fair) + " · " + esc(t("mkt_" + s.market).split(" (")[0]) + "</div></div>" +
+            "</div>"
+          : '<p class="tiny dim">' + esc(t("b_not_eligible")) + "</p>") +
+        '<div class="value-strip">' + (vals || '<span class="chip">' + esc(eligible ? t("no_value") : t("b_not_eligible")) + "</span>") + "</div>" +
         '<div class="fx-actions">' +
         '<button type="button" class="btn small ghost" data-act="markets" data-id="' + esc(f.id) + '" aria-expanded="' + (st.open.has(f.id) ? "true" : "false") + '" aria-controls="mk-' + esc(f.id) + '">' + esc(st.open.has(f.id) ? t("hide_markets") : t("all_markets")) + " ▾</button>" +
         (f.books && f.books.length ? '<button type="button" class="btn small ghost" data-act="odds" data-id="' + esc(f.id) + '" aria-expanded="' + (st.openOdds.has(f.id) ? "true" : "false") + '" aria-controls="od-' + esc(f.id) + '">' + esc(st.openOdds.has(f.id) ? t("hide_odds") : t("odds_value")) + " ▾</button>" : "") +
@@ -206,6 +219,7 @@
     const rows = list.map((f) => {
       const ko = f.kickoff_eat ? f.kickoff_eat.slice(11) + " EAT" : t("tbc");
       const when = O.fmtDateShort(f.date_eat) + " · " + ko;
+      const eligible = f.selection_eligible === true;
       if (!f.rated) {
         return '<div class="fx-row unrated" role="listitem"><span class="fr-time">' + esc(when) + '</span><span class="fr-match"><b>' + esc(f.home || f.raw_home) + " vs " + esc(f.away || f.raw_away) + "</b><small>" + O.flag(f.country_en) + " " + esc(O.lname(f, "league")) + '</small></span><span class="fr-pick"><span class="badge bad"><span class="dot"></span>' + esc(t("b_unrated")) + '</span></span><span class="fr-value"></span><span class="fr-go"></span></div>';
       }
@@ -215,8 +229,10 @@
       return '<div class="fx-row" role="listitem">' +
         '<span class="fr-time">' + esc(when) + liveBadge + "</span>" +
         '<span class="fr-match"><b>' + esc(f.home) + " vs " + esc(f.away) + "</b><small>" + O.flag(f.country_en) + " " + esc(O.lname(f, "league")) + " · " + esc(f.verified ? t("b_verified") : t("b_single")) + "</small></span>" +
-        '<span class="fr-pick"><b class="lime">' + esc(O.pickLabel(s.pick)) + "</b><small>" + O.pct(s.p) + " · " + esc(t("fair_odds")) + " <b>" + O.num(s.fair) + "</b>" + (isShort(s) ? ' · <span class="orange">' + esc(t("short_price")) + "</span>" : "") + "</small></span>" +
-        '<span class="fr-value">' + (best ? '<span class="chip"><b>' + esc(O.pickLabel(best.pick)) + "</b> @ " + O.num(best.odds) + " · EV +" + O.pct(best.ev) + "</span>" : "") + "</span>" +
+        (eligible
+          ? '<span class="fr-pick"><b class="lime">' + esc(O.pickLabel(s.pick)) + "</b><small>" + O.pct(s.p) + " · " + esc(t("fair_odds")) + " <b>" + O.num(s.fair) + "</b>" + (isShort(s) ? ' · <span class="orange">' + esc(t("short_price")) + "</span>" : "") + "</small></span>"
+          : '<span class="fr-pick"><span class="badge bad">' + esc(t("b_not_eligible")) + "</span></span>") +
+        '<span class="fr-value">' + (eligible && best ? '<span class="chip"><b>' + esc(O.pickLabel(best.pick)) + "</b> @ " + O.num(best.odds) + " · EV +" + O.pct(best.ev) + "</span>" : "") + "</span>" +
         '<span class="fr-go"><button type="button" class="btn small ghost" data-open-match="' + esc(f.id) + '">' + esc(t("view_details")) + " ▸</button></span></div>";
     }).join("");
     return note + '<div class="simple-list" role="list" aria-label="' + esc(t("nav_pred")) + '">' + rows + "</div>";
@@ -239,13 +255,11 @@
   function boardHTML(list) {
     let html = "";
     const rated = list.filter((f) => f.rated);
+    const eligible = rated.filter((f) => f.selection_eligible === true);
     if (st.safest) {
-      const safe = rated.slice().sort((a, b) => {
-        const sa = isShort(a.safest) ? 1 : 0, sb = isShort(b.safest) ? 1 : 0;
-        return sa - sb || b.safest.p - a.safest.p;
-      }).slice(0, 8);
+      const safe = eligible.filter((f) => f.safest && f.safest.qualified === true).slice().sort((a, b) => b.safest.p - a.safest.p).slice(0, 8);
       const allVals = [];
-      rated.forEach((f) => (f.value || []).forEach((v) => allVals.push({ f: f, v: v })));
+      eligible.forEach((f) => (f.value || []).forEach((v) => allVals.push({ f: f, v: v })));
       allVals.sort((a, b) => b.v.ev - a.v.ev);
       const evMin = parseFloat(st.valEv || "0");
       const pMin = parseFloat(st.valMinP || "0");
@@ -270,7 +284,7 @@
         : "";
       const safeTable = safe.length
         ? '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>#</th><th>' + esc(t("col_match")) + '</th><th>' + esc(t("col_comp")) + '</th><th>' + esc(t("col_kickoff")) + '</th><th>' + esc(t("col_pick")) + '</th><th>' + esc(t("col_conf")) + '</th><th class="num">' + esc(t("col_fair")) + "</th><th></th></tr></thead><tbody>" +
-          safe.map((f, i) => "<tr><td class=\"num\">" + (i + 1) + '</td><td class="name">' + esc(f.home) + " vs " + esc(f.away) + '</td><td>' + esc(O.lname(f, "league")) + '</td><td class="nowrap">' + esc(f.kickoff_eat ? f.kickoff_eat.slice(11) : "TBC") + '</td><td class="lime">' + esc(O.pickLabel(f.safest.pick)) + '</td><td class="nowrap">' + O.pct(f.safest.p) + " " + O.asciiBar(f.safest.p, 8) + '</td><td class="num nowrap">' + O.num(f.safest.fair) + (isShort(f.safest) ? ' <span class="chip short-chip">' + esc(t("short_price")) + "</span>" : "") + '</td><td class="nowrap">' + O.stars(f.stars) + "</td></tr>").join("") + "</tbody></table></div>"
+          safe.map((f, i) => "<tr><td class=\"num\">" + (i + 1) + '</td><td class="name">' + esc(f.home) + " vs " + esc(f.away) + '</td><td>' + esc(O.lname(f, "league")) + '</td><td class="nowrap">' + esc(f.kickoff_eat ? f.kickoff_eat.slice(11) : "TBC") + '</td><td class="lime">' + esc(O.pickLabel(f.safest.pick)) + '</td><td class="nowrap">' + O.pct(f.safest.p) + " " + O.asciiBar(f.safest.p, 8) + '</td><td class="num nowrap">' + O.num(f.safest.fair) + (isShort(f.safest) ? ' <span class="chip short-chip">' + esc(t("short_price")) + "</span>" : "") + "</td></tr>").join("") + "</tbody></table></div>"
         : '<div class="empty">' + esc(t("empty_filtered")) + "</div>";
       html += '<div class="card panel-lime tilt"><div class="sec-head"><h3 class="sec-title" style="font-size:14px">' + esc(t("board_safest_title")) + '</h3><span class="badge ok"><span class="dot"></span>TOP ' + safe.length + "</span></div>" +
         '<p class="sec-sub" style="margin-bottom:8px">' + esc(t("board_safest_sub")) + "</p>" +
@@ -281,7 +295,7 @@
         "</div>";
     }
     if (st.live) {
-      const liveOnes = rated.filter((f) => { const ls = liveState(f); return ls.live || ls.soon; });
+      const liveOnes = rated.filter((f) => f.selection_eligible === true && (() => { const ls = liveState(f); return ls.live || ls.soon; })());
       html += '<div class="card panel-hot tilt"><div class="sec-head"><h3 class="sec-title" style="font-size:14px">' + esc(t("board_live_title")) + '</h3><span class="badge hot"><span class="dot"></span>' + liveOnes.length + "</span></div>" +
         '<p class="sec-sub" style="margin-bottom:8px">' + esc(t("board_live_sub")) + "</p>" +
         (liveOnes.length ? '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>' + esc(t("col_match")) + '</th><th>' + esc(t("col_comp")) + '</th><th>' + esc(t("col_kickoff")) + '</th><th>' + esc(t("col_pick")) + '</th><th>' + esc(t("col_conf")) + '</th><th>' + esc(t("col_status_r")) + "</th></tr></thead><tbody>" +

@@ -1,0 +1,490 @@
+"""Regression tests for chronological walk-forward model updates."""
+import sys
+import unittest
+from datetime import date
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+
+import numpy as np
+from omega.engine import _update_daily_model_losses
+
+
+class TeamHistoricalCoverageTests(unittest.TestCase):
+    def test_team_history_counts_only_completed_matches_before_forecast_day(self):
+        from datetime import date
+        from omega.engine import CompEngine
+
+        rows = [
+            {"date": f"2026-12-{day:02d}", "home": "Home FC", "away": "Other FC",
+             "hg": 1, "ag": 0}
+            for day in range(1, 6)
+        ]
+        rows += [
+            {"date": "2026-12-06", "home": "Away FC", "away": "Other FC",
+             "hg": 0, "ag": 0}
+        ]
+        engine = CompEngine("TEST", rows)
+        engine.advance_until(date(2026, 12, 6).toordinal())
+
+        self.assertEqual(engine.team_history_count("Home FC"), 5)
+        self.assertEqual(engine.team_history_count("Away FC"), 0)
+        self.assertTrue(engine.has_minimum_team_history("Home FC", "Home FC"))
+        self.assertFalse(engine.has_minimum_team_history("Home FC", "Away FC"))
+
+    def test_newly_promoted_or_unseen_team_has_zero_history(self):
+        from omega.engine import CompEngine
+
+        rows = [
+            {"date": "2026-12-01", "home": "Established FC", "away": "Other FC",
+             "hg": 2, "ag": 1}
+        ]
+        engine = CompEngine("TEST", rows)
+        engine.advance_until( date(2026, 12, 2).toordinal() )
+        self.assertEqual(engine.team_history_count("Newly Promoted FC"), 0)
+        self.assertFalse(engine.has_minimum_team_history("Established FC", "Newly Promoted FC"))
+
+    def test_same_team_name_in_another_competition_does_not_share_history(self):
+        from omega.engine import CompEngine
+
+        league_one = CompEngine("E0", [
+            {"date": "2026-12-01", "home": "Shared FC", "away": "North FC",
+             "hg": 2, "ag": 0},
+            {"date": "2026-12-02", "home": "Shared FC", "away": "North FC",
+             "hg": 1, "ag": 0},
+        ])
+        league_two = CompEngine("D1", [
+            {"date": "2026-12-01", "home": "Shared FC", "away": "South FC",
+             "hg": 0, "ag": 3},
+        ])
+        league_one.advance_until(date(2026, 12, 3).toordinal())
+        league_two.advance_until(date(2026, 12, 2).toordinal())
+
+        self.assertEqual(league_one.team_history_count("Shared FC"), 2)
+        self.assertEqual(league_two.team_history_count("Shared FC"), 1)
+        self.assertNotIn("South FC", league_one.tidx)
+        self.assertNotIn("North FC", league_two.tidx)
+        self.assertIsNot(league_one.base_counts, league_two.base_counts)
+        self.assertNotEqual(league_one.base_probs(), league_two.base_probs())
+
+
+class DailyModelLossUpdateTests(unittest.TestCase):
+    def setUp(self):
+        self.initial = np.array([0.95, 1.05, 1.15], dtype=float)
+        self.records = [
+            {"hg": 2, "ag": 0, "mp": [
+                [0.70, 0.20, 0.10], [0.55, 0.25, 0.20], [0.40, 0.35, 0.25],
+            ]},
+            {"hg": 0, "ag": 1, "mp": [
+                [0.60, 0.25, 0.15], [0.30, 0.30, 0.40], [0.20, 0.25, 0.55],
+            ]},
+            {"hg": 1, "ag": 1, "mp": [
+                [0.25, 0.50, 0.25], [0.30, 0.40, 0.30], [0.35, 0.35, 0.30],
+            ]},
+        ]
+
+    def test_same_day_row_order_does_not_change_next_day_losses(self):
+        forward = _update_daily_model_losses(self.initial, self.records)
+        reverse = _update_daily_model_losses(self.initial, list(reversed(self.records)))
+        np.testing.assert_allclose(forward, reverse, rtol=0, atol=1e-14)
+
+    def test_empty_day_leaves_losses_unchanged(self):
+        updated = _update_daily_model_losses(self.initial, [])
+        np.testing.assert_array_equal(updated, self.initial)
+        self.assertIsNot(updated, self.initial)
+
+    def test_daily_decay_matches_number_of_fixtures(self):
+        updated = _update_daily_model_losses(self.initial, self.records)
+        losses = []
+        for rec in self.records:
+            outcome = 0 if rec["hg"] > rec["ag"] else (1 if rec["hg"] == rec["ag"] else 2)
+            losses.append([-np.log(max(model[outcome], 1e-9)) for model in rec["mp"]])
+        expected_mean = np.mean(losses, axis=0)
+        decay = 0.997 ** len(self.records)
+        expected = decay * self.initial + (1 - decay) * expected_mean
+        np.testing.assert_allclose(updated, expected, rtol=0, atol=1e-14)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+
+class CalibrationCoherenceTests(unittest.TestCase):
+    def test_double_chance_probabilities_are_derived_from_calibrated_1x2(self):
+        from omega.engine import calibrate
+
+        raw = np.array([0.50, 0.30, 0.20, 0.65, 0.45, 0.25, 0.40,
+                        0.80, 0.50, 0.70])
+        fitted = {
+            "T": 0.8,
+            "platt": [[1.2, -0.1], [0.9, 0.05], [1.1, 0.0], [0.8, 0.1]],
+        }
+        p = calibrate(raw, fitted)
+        self.assertAlmostEqual(p[7], p[0] + p[1], places=12)
+        self.assertAlmostEqual(p[8], p[1] + p[2], places=12)
+        self.assertAlmostEqual(p[9], p[0] + p[2], places=12)
+        self.assertAlmostEqual(float(p[:3].sum()), 1.0, places=12)
+
+    def test_calibration_fits_only_independent_binary_markets(self):
+        from omega.engine import fit_calibration
+
+        scores = [(2, 0), (1, 1), (0, 2), (2, 1), (1, 0), (0, 1)]
+        probs = np.array([0.52, 0.27, 0.21, 0.72, 0.48, 0.26, 0.38,
+                          0.79, 0.47, 0.74])
+        buffer = [(probs, hg, ag) for hg, ag in scores for _ in range(50)]
+        fitted = fit_calibration(buffer)
+        self.assertEqual(len(fitted["platt"]), 4)
+
+
+class CalibrationClassBalanceTests(unittest.TestCase):
+    def test_sparse_outcome_classes_keep_identity_calibration(self):
+        from omega.engine import fit_calibration
+
+        raw = np.tile(np.array([0.55, 0.25, 0.20, 0.70, 0.45, 0.25, 0.35,
+                                0.80, 0.45, 0.75]), (250, 1))
+        buffer = [(row, 1, 0) for row in raw]
+        fitted = fit_calibration(buffer)
+        self.assertEqual(fitted["T"], 1.0)
+        self.assertEqual(fitted["platt"], [[1.0, 0.0] for _ in range(4)])
+
+    def test_class_balanced_calibration_returns_finite_parameters(self):
+        from omega.engine import fit_calibration
+
+        scores = [(2, 0), (1, 1), (0, 2), (2, 1), (1, 0), (0, 1)]
+        probs = np.array([0.52, 0.27, 0.21, 0.72, 0.48, 0.26, 0.38,
+                          0.79, 0.47, 0.74])
+        buffer = [(probs, hg, ag) for hg, ag in scores for _ in range(50)]
+        fitted = fit_calibration(buffer)
+        self.assertTrue(np.isfinite(fitted["T"]))
+        self.assertEqual(len(fitted["platt"]), 4)
+        self.assertTrue(all(np.isfinite(value) for pair in fitted["platt"] for value in pair))
+
+
+
+class MarketAggregationCountTests(unittest.TestCase):
+    def test_safest_reliability_is_separated_by_selected_market(self):
+        from omega.engine import aggregate, MODEL_NAMES
+
+        def record(probabilities, home_goals, away_goals):
+            return {
+                "d": "2026-12-20", "c": "E0", "h": "Home FC", "a": "Away FC",
+                "hg": home_goals, "ag": away_goals, "p": probabilities,
+                "mp": [[0.40, 0.30, 0.30] for _ in MODEL_NAMES],
+                "base": [0.40, 0.30, 0.30],
+                "cs": [["1-0", 0.20], ["2-0", 0.12], ["0-0", 0.10]],
+                "odds": [None, None, None, None, None],
+                "odds_max": [None, None, None],
+            }
+
+        # Both safest selections are 80%, but one is double chance (a win)
+        # and the other is Over 1.5 (a loss).
+        dc = record([0.40, 0.40, 0.20, 0.70, 0.40, 0.30, 0.40,
+                     0.80, 0.60, 0.60], 1, 0)
+        ou15 = record([0.35, 0.35, 0.30, 0.80, 0.40, 0.30, 0.40,
+                       0.70, 0.65, 0.65], 0, 0)
+        result = aggregate([dc, ou15], {})
+
+        self.assertEqual(result["bands_safest"]["0.8"], [1, 2, 1.6])
+        self.assertEqual(result["bands_safest_by_market"]["dc"]["0.8"], [1, 1, 0.8])
+        self.assertEqual(result["bands_safest_by_market"]["ou15"]["0.8"], [0, 1, 0.8])
+        self.assertAlmostEqual(result["ece_safest_by_market"]["dc"], 0.2)
+        self.assertAlmostEqual(result["ece_safest_by_market"]["ou15"], 0.8)
+        self.assertEqual(result["thresholds_safest_by_market"]["dc"]["0.80"], [1, 1])
+        self.assertEqual(result["thresholds_safest_by_market"]["ou15"]["0.80"], [0, 1])
+
+    def test_empty_walkforward_has_empty_market_calibration(self):
+        from omega.engine import aggregate
+        result = aggregate([], {})
+        self.assertEqual(result["bands_safest_by_market"], {})
+        self.assertEqual(result["thresholds_safest_by_market"], {})
+        self.assertEqual(result["ece_safest_by_market"], {})
+
+    def test_each_market_counts_one_forecast_per_match(self):
+        from omega.engine import aggregate, MARKET_ORDER, MODEL_NAMES
+
+        record = {
+            "d": "2026-12-20", "c": "E0", "h": "Home FC", "a": "Away FC",
+            "hg": 1, "ag": 0,
+            "p": [0.55, 0.25, 0.20, 0.70, 0.45, 0.25, 0.35, 0.80, 0.45, 0.75],
+            "mp": [[0.55, 0.25, 0.20] for _ in MODEL_NAMES],
+            "base": [0.40, 0.30, 0.30],
+            "cs": [["1-0", 0.20], ["2-0", 0.12], ["0-0", 0.10]],
+            "odds": [None, None, None, None, None],
+            "odds_max": [None, None, None],
+        }
+        result = aggregate([record], {})
+        for market in MARKET_ORDER:
+            expected = 0 if market == "dnb" and record["hg"] == record["ag"] else 1
+            self.assertEqual(result["markets"][market][1], expected, market)
+
+
+
+
+class CandidateMarketAuditTests(unittest.TestCase):
+    def test_all_six_markets_are_compared_on_same_oos_records(self):
+        from omega.engine import candidate_market_audit
+
+        records = [
+            {"p": [0.45, 0.25, 0.30, 0.78, 0.56, 0.31, 0.52, 0.70, 0.55, 0.75],
+             "cs": [["2-1", 0.18]], "hg": 2, "ag": 1},
+            {"p": [0.25, 0.35, 0.40, 0.62, 0.48, 0.22, 0.44, 0.60, 0.75, 0.65],
+             "cs": [["1-0", 0.16]], "hg": 0, "ag": 2},
+        ]
+        audit = candidate_market_audit(records)
+        self.assertEqual(set(audit), {"1x2", "dc", "ou15", "ou25", "ou35", "btts"})
+        self.assertTrue(all(item["n"] == 2 for item in audit.values()))
+        self.assertTrue(all(item["hit_rate"] is not None for item in audit.values()))
+        self.assertTrue(all(len(item["hit_rate_wilson_95"]) == 2 for item in audit.values()))
+        self.assertTrue(all(0 <= item["hit_rate_wilson_95"][0] <= item["hit_rate"] <= item["hit_rate_wilson_95"][1] <= 1
+                            for item in audit.values()))
+        self.assertTrue(all(item["brier"] is not None for item in audit.values()))
+        for market in ("dc", "ou15", "ou25", "ou35", "btts"):
+            paired = audit[market]["paired_brier_vs_1x2"]
+            self.assertEqual(paired["n"], 2)
+            self.assertIsNotNone(paired["mean_delta"])
+            self.assertIsNone(paired["ci95"], "two fixtures are too few for a stable interval")
+        self.assertIsNone(audit["1x2"]["paired_brier_vs_1x2"])
+
+    def test_paired_interval_is_suppressed_below_minimum_sample(self):
+        from omega.engine import candidate_market_audit
+
+        record = {"p": [0.45, 0.25, 0.30, 0.78, 0.56, 0.31, 0.52, 0.70, 0.55, 0.75],
+                  "cs": [["2-1", 0.18]], "hg": 2, "ag": 1}
+        audit = candidate_market_audit([record] * 29)
+        self.assertEqual(audit["dc"]["paired_brier_vs_1x2"]["n"], 29)
+        self.assertIsNotNone(audit["dc"]["paired_brier_vs_1x2"]["mean_delta"])
+        self.assertIsNone(audit["dc"]["paired_brier_vs_1x2"]["ci95"])
+
+    def test_paired_interval_is_reported_at_minimum_sample(self):
+        from omega.engine import candidate_market_audit
+
+        record = {"p": [0.45, 0.25, 0.30, 0.78, 0.56, 0.31, 0.52, 0.70, 0.55, 0.75],
+                  "cs": [["2-1", 0.18]], "hg": 2, "ag": 1}
+        audit = candidate_market_audit([record] * 30)
+        interval = audit["dc"]["paired_brier_vs_1x2"]["ci95"]
+        self.assertEqual(len(interval), 2)
+        self.assertLessEqual(interval[0], audit["dc"]["paired_brier_vs_1x2"]["mean_delta"])
+        self.assertGreaterEqual(interval[1], audit["dc"]["paired_brier_vs_1x2"]["mean_delta"])
+
+    def test_empty_audit_reports_null_metrics_not_zero_accuracy(self):
+        from omega.engine import candidate_market_audit
+
+        audit = candidate_market_audit([])
+        self.assertTrue(all(item["n"] == 0 for item in audit.values()))
+        self.assertTrue(all(item["hit_rate"] is None for item in audit.values()))
+        self.assertTrue(all(item["hit_rate_wilson_95"] is None for item in audit.values()))
+        self.assertTrue(all(item["brier"] is None for item in audit.values()))
+        self.assertTrue(all(item["paired_brier_vs_1x2"] is None or
+                            item["paired_brier_vs_1x2"]["ci95"] is None
+                            for item in audit.values()))
+
+    def test_aggregate_exposes_descriptive_candidate_audit(self):
+        from omega.engine import aggregate, candidate_market_audit
+
+        result = aggregate([], {})
+        self.assertEqual(result["candidate_market_audit"], candidate_market_audit([]))
+
+
+class WalkforwardHistoricalOddsIsolationTests(unittest.TestCase):
+    def test_walkforward_discards_historical_prices_even_when_rows_contain_them(self):
+        from unittest.mock import patch
+        from omega.engine import run_walkforward
+
+        class StubEngine:
+            def __init__(self):
+                self.rows = [{
+                    "date": "2026-12-20", "home": "Home FC", "away": "Away FC",
+                    "hg": 1, "ag": 0,
+                    "odd_h": 2.1, "odd_d": 3.2, "odd_a": 3.5,
+                    "max_h": 2.2, "max_d": 3.3, "max_a": 3.6,
+                    "odd_over": 1.9, "odd_under": 1.9,
+                }]
+                self.arr_ord = np.array([date(2026, 12, 20).toordinal()])
+                self.idx = 0
+
+            def advance_until(self, ordinal):
+                self.idx = sum(1 for value in self.arr_ord if value < ordinal)
+
+            def fit_for(self, ordinal):
+                return True
+
+            def total_goals(self, ordinal):
+                return 2.6
+
+            def base_probs(self):
+                return [0.4, 0.3, 0.3]
+
+        matrix = np.full((3, 3), 1 / 9, dtype=float)
+        raw = np.array([0.4, 0.3, 0.3, 0.7, 0.45, 0.25, 0.35, 0.8, 0.45, 0.75])
+        mats = [matrix.copy() for _ in range(6)]
+        with patch("omega.engine.make_prediction",
+                   return_value=(matrix, raw, raw, {}, 2.6, mats)):
+            records, _, _, _ = run_walkforward(
+                {"TEST": StubEngine()},
+                {"TEST": date(2026, 12, 20).toordinal()},
+                log=lambda *_: None,
+            )
+
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["odds"], [None, None, None, None, None])
+        self.assertEqual(records[0]["odds_max"], [None, None, None])
+
+
+class HistoricalOddsBacktestSafetyTests(unittest.TestCase):
+    def test_aggregate_does_not_create_value_bets_without_verified_prices(self):
+        from omega.engine import aggregate, MODEL_NAMES
+
+        record = {
+            "d": "2026-12-20", "c": "E0", "h": "Home FC", "a": "Away FC",
+            "hg": 1, "ag": 0,
+            "p": [0.55, 0.25, 0.20, 0.70, 0.45, 0.25, 0.35, 0.80, 0.45, 0.75],
+            "mp": [[0.55, 0.25, 0.20] for _ in MODEL_NAMES],
+            "base": [0.40, 0.30, 0.30],
+            "cs": [["1-0", 0.20], ["2-0", 0.12], ["0-0", 0.10]],
+            "odds": [None, None, None, None, None],
+            "odds_max": [None, None, None],
+        }
+        value = aggregate([record], {})["value"]
+        self.assertEqual(value["n"], 0)
+        self.assertEqual(value["staked"], 0.0)
+        self.assertEqual(value["profit"], 0.0)
+        self.assertEqual(value["picks"], [])
+
+
+
+
+class CommittedPerformanceSnapshotSafetyTests(unittest.TestCase):
+    def test_legacy_snapshot_roi_is_not_marked_verified_and_ui_fails_closed(self):
+        import json
+        from pathlib import Path
+
+        root = Path(__file__).resolve().parents[1]
+        snapshot_path = root / "data" / "performance.json"
+        snapshot = json.loads(snapshot_path.read_text(encoding="utf-8"))
+        value = snapshot.get("value")
+        # Preserve production-generated snapshots byte-for-byte. Legacy value
+        # metrics may remain in the file, but they are not verified evidence.
+        if value is not None:
+            self.assertNotEqual(value.get("status"), "verified")
+        performance_js = (root / "assets" / "js" / "performance.js").read_text(encoding="utf-8")
+        self.assertIn('const valueVerified = v.status === "verified"', performance_js)
+        self.assertIn('valueVerified && v.roi != null', performance_js)
+        self.assertIn(': \'<p class="disclaimer">\' + esc(t("value_note"))', performance_js)
+
+
+
+class WalkforwardLedgerCandidateRetentionTests(unittest.TestCase):
+    def test_serialized_walkforward_record_retains_all_six_candidate_markets(self):
+        from omega.update import walkforward_record
+
+        record = {
+            "d": "2026-12-20", "c": "E0", "h": "Home FC", "a": "Away FC",
+            "hg": 2, "ag": 1,
+            "p": [0.45, 0.25, 0.30, 0.78, 0.56, 0.31, 0.52, 0.70, 0.55, 0.75],
+            "cs": [["2-1", 0.18], ["1-0", 0.12], ["2-0", 0.10]],
+        }
+        serialized = walkforward_record(record)
+        candidates = serialized["candidate_picks"]
+
+        self.assertEqual(
+            [item["market"] for item in candidates],
+            ["1x2", "dc", "ou15", "ou25", "ou35", "btts"],
+        )
+        self.assertTrue(all(set(item) == {"market", "pick", "p", "hit"} for item in candidates))
+        self.assertTrue(all(isinstance(item["hit"], bool) for item in candidates))
+        self.assertEqual(serialized["score"], "2-1")
+
+    def test_serialized_candidate_probabilities_and_outcomes_match_engine(self):
+        from omega.update import walkforward_record
+        from omega.engine import pick_set, pick_hits
+
+        probabilities = np.array(
+            [0.45, 0.25, 0.30, 0.78, 0.56, 0.31, 0.52, 0.70, 0.55, 0.75]
+        )
+        scores = [["2-1", 0.18], ["1-0", 0.12], ["2-0", 0.10]]
+        record = {
+            "d": "2026-12-20", "c": "E0", "h": "Home FC", "a": "Away FC",
+            "hg": 2, "ag": 1, "p": probabilities.tolist(), "cs": scores,
+        }
+        serialized = walkforward_record(record)
+        expected = pick_set(probabilities, scores)
+
+        for item in serialized["candidate_picks"]:
+            pick, probability = expected[item["market"]]
+            self.assertEqual(item["pick"], pick)
+            self.assertAlmostEqual(item["p"], round(float(probability), 4))
+            self.assertEqual(item["hit"], bool(pick_hits(pick, 2, 1)))
+
+
+
+class WalkforwardTemporalBoundaryTests(unittest.TestCase):
+    def test_advance_until_excludes_every_result_on_the_forecast_date(self):
+        from omega.engine import CompEngine
+
+        rows = [
+            {"date": "2026-12-01", "home": "Alpha", "away": "Beta", "hg": 2, "ag": 0},
+            {"date": "2026-12-02", "home": "Beta", "away": "Gamma", "hg": 1, "ag": 1},
+            {"date": "2026-12-03", "home": "Alpha", "away": "Gamma", "hg": 0, "ag": 3},
+            {"date": "2026-12-03", "home": "Gamma", "away": "Alpha", "hg": 4, "ag": 0},
+        ]
+        engine = CompEngine("TEST", rows)
+        forecast_day = date(2026, 12, 3).toordinal()
+
+        engine.advance_until(forecast_day)
+
+        self.assertEqual(engine.idx, 2)
+        self.assertEqual(engine.team_history_count("Alpha"), 1)
+        self.assertEqual(engine.team_history_count("Beta"), 2)
+        self.assertEqual(engine.team_history_count("Gamma"), 1)
+        self.assertEqual(engine.total_days, [
+            date(2026, 12, 1).toordinal(),
+            date(2026, 12, 2).toordinal(),
+        ])
+
+    def test_model_fit_slices_only_the_pre_forecast_prefix(self):
+        from unittest.mock import patch
+        from omega.engine import CompEngine
+
+        start = date(2026, 1, 1).toordinal()
+        rows = [
+            {"date": date.fromordinal(start + day).isoformat(), "home": "Alpha", "away": "Beta",
+             "hg": day % 3, "ag": (day + 1) % 2}
+            for day in range(31)
+        ]
+        forecast_day = start + 30
+        engine = CompEngine("TEST", rows)
+        engine.advance_until(forecast_day)
+        captured = []
+
+        def capture_fit(*args, **kwargs):
+            captured.append(tuple(len(arg) for arg in args[:5]))
+            return None
+
+        engine.pois.fitted = True
+        engine.dc.fitted = True
+        engine.bp.fitted = True
+        with (
+            patch.object(engine.pois, "fit", side_effect=capture_fit),
+            patch.object(engine.dc, "fit", side_effect=capture_fit),
+            patch.object(engine.bp, "fit", side_effect=capture_fit),
+            patch.object(engine.elo, "fit_mapping", return_value=None),
+        ):
+            self.assertTrue(engine.fit_for(forecast_day))
+
+        self.assertEqual(captured, [(30, 30, 30, 30, 30)] * 3)
+        self.assertEqual(engine.idx, 30)
+
+    def test_walkforward_settles_daily_results_after_generating_that_days_forecasts(self):
+        source = (Path(__file__).parents[1] / "scripts/omega/engine.py").read_text(
+            encoding="utf-8"
+        )
+        prediction = source.index("make_prediction(eng, r[\"home\"], r[\"away\"], day")
+        settlement = source.index("engines[comp].advance_until(day + 1)", prediction)
+        buffer_update = source.index("buffer.append((np.array(rec[\"raw\"]), rec[\"hg\"], rec[\"ag\"]))", settlement)
+        weight_update = source.index("dloss = _update_daily_model_losses(dloss, day_recs)", buffer_update)
+
+        self.assertLess(prediction, settlement)
+        self.assertLess(settlement, buffer_update)
+        self.assertLess(buffer_update, weight_update)
+        self.assertIn("while self.idx < len(self.rows) and self.arr_ord[self.idx] < ordinal:", source)

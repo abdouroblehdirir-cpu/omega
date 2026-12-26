@@ -1,0 +1,130 @@
+from pathlib import Path
+
+
+def test_ineligible_fixture_detail_hides_actionable_picks_and_value_edges():
+    source = (Path(__file__).parents[1] / "assets/js/prediction.js").read_text(
+        encoding="utf-8"
+    )
+    card_start = source.index("function card(f)")
+    card_end = source.index("\n  function ", card_start + 1)
+    card = source[card_start:card_end]
+
+    assert "const eligible = f.selection_eligible === true;" in card
+    assert '(eligible ? (f.value || []) : [])' in card
+    assert '(eligible\n          ? \'<div class="picks-row">\'' in card
+    assert 'esc(eligible ? t("no_value") : t("b_not_eligible"))' in card
+    assert 't("b_not_eligible")' in card
+
+
+def test_unverified_rated_fixtures_can_still_show_model_probabilities_as_analysis():
+    source = (Path(__file__).parents[1] / "assets/js/prediction.js").read_text(
+        encoding="utf-8"
+    )
+    card_start = source.index("function card(f)")
+    card_end = source.index("\n  function ", card_start + 1)
+    card = source[card_start:card_end]
+
+    # Probabilities remain visible as model analysis; recommendation-like picks
+    # and value edges are separately gated by explicit selection eligibility.
+    assert 'probRow(O.pickLabel("1"), p["1x2"][0]' in card
+    assert 'const eligible = f.selection_eligible === true;' in card
+    assert '(eligible ? (f.value || []) : [])' in card
+
+
+def test_legacy_live_performance_snapshot_fails_closed_until_validated():
+    source = (Path(__file__).parents[1] / "assets/js/performance.js").read_text(
+        encoding="utf-8"
+    )
+    assert "lr.metrics_validated === true" in source
+    assert "liveIntegrityNote +" in source
+    assert "const roll = liveMetricsValid ? (lr.rolling || {}) : {};" in source
+    assert "const settleBox = liveSettled" in source
+    assert '(livePending ? "warn" : "ok")' in source
+
+
+def test_performance_hides_unverified_roi_and_legacy_ledger_counts():
+    source = (Path(__file__).parents[1] / "assets/js/performance.js").read_text(
+        encoding="utf-8"
+    )
+    assert 'const valueVerified = v.status === "verified";' in source
+    assert 'valueVerified && v.roi != null' in source
+    assert 'liveMetricsValid ? liveSettled : "—"' in source
+    assert 'liveMetricsValid ? O.int(livePending) : "—"' in source
+    assert 'e.status !== "settled" || validSettledEntry(e)' in source
+
+
+def test_performance_settled_ledger_rows_require_result_provenance_and_metrics():
+    source = (Path(__file__).parents[1] / "assets/js/performance.js").read_text(
+        encoding="utf-8"
+    )
+    assert '["single_source", "independently_verified"].includes(e.settlement_verification)' in source
+    assert 'typeof e.brier !== "number"' in source
+    assert 'typeof e.logloss !== "number"' in source
+    assert 'typeof e.top_hit !== "boolean"' in source
+
+
+def test_walkforward_history_rows_require_complete_out_of_sample_metrics():
+    source = (Path(__file__).parents[1] / "assets/js/performance.js").read_text(
+        encoding="utf-8"
+    )
+    assert "function validWalkforwardEntry(e)" in source
+    assert "typeof e.hit !== \"boolean\"" in source
+    assert "typeof e.brier !== \"number\"" in source
+    assert "typeof e.logloss !== \"number\"" in source
+    assert "filter(validWalkforwardEntry)" in source
+
+
+def test_market_metrics_hide_when_denominators_exceed_oos_sample():
+    source = (Path(__file__).parents[1] / "assets/js/performance.js").read_text(
+        encoding="utf-8"
+    )
+    assert "const marketSample = Number(o.matches);" in source
+    assert "m.picks > marketSample" in source
+    assert "m.hits > m.picks" in source
+    assert "Math.abs(m.hit_rate - m.hits / m.picks) <= 0.001" in source
+    assert "Market statistics are hidden because their denominators do not match the evaluation sample size." in source
+    assert "marketMetricsValid ? marketSource.find" in source
+
+
+def test_missing_historical_market_diagnostics_are_labelled_unavailable():
+    source = (Path(__file__).parents[1] / "assets/js/performance.js").read_text(
+        encoding="utf-8"
+    )
+    assert "const candidateAuditAvailable = auditKeys.some" in source
+    assert "Candidate-market comparison is unavailable in this historical snapshot" in source
+    assert "By-market calibration is unavailable in this historical snapshot." in source
+    assert "candidateAuditAvailable" in source
+
+
+def test_partial_market_audit_omits_unavailable_market_rows():
+    source = (Path(__file__).parents[1] / "assets/js/performance.js").read_text(
+        encoding="utf-8"
+    )
+    assert "const candidateAuditRows = auditKeys.filter((key) =>" in source
+    assert "return item && Number.isInteger(item.n) && item.n > 0;" in source
+    assert "const validSafestMarketSource = safestMarketSource.filter" in source
+
+
+
+def test_historical_aggregate_tables_require_reconciled_sample_counts():
+    source = (Path(__file__).parents[1] / "assets/js/performance.js").read_text(
+        encoding="utf-8"
+    )
+    assert "function validRateRows(rows, requireFullSample)" in source
+    assert "const seasonMetricsValid = validRateRows(seasonSource, true);" in source
+    assert "const leagueMetricsValid = validRateRows(leagueSource, true);" in source
+    assert "const monthMetricsValid = validRateRows(monthSource, false)" in source
+    assert "monthSource[index - 1].month < item.month" in source
+    assert "seasonRecordValid = seasonMetricsValid && currentSeasonRow" in source
+
+
+def test_calibration_and_threshold_groups_validate_denominators():
+    source = (Path(__file__).parents[1] / "assets/js/performance.js").read_text(
+        encoding="utf-8"
+    )
+    assert "function validBandRows(rows, expectedSample)" in source
+    assert "const bandsMetricsValid = validBandRows(perf.bands, metricSample);" in source
+    assert "const safestBandsMetricsValid = validBandRows(perf.bands_safest, metricSample);" in source
+    assert "function validThresholdRows(rows)" in source
+    assert "Math.abs(item.hit_rate - item.hits / item.n) > 0.001" in source
+    assert "thresholdsMetricsValid ? perf.thresholds : []" in source

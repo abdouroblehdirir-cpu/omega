@@ -10,6 +10,7 @@ import numpy as np
 from . import config as C
 from .models import (KMAX, MODEL_NAMES, EloState, FormState, GaussianState, PoissonFit,
                      implied_1x2, matrix_bp, matrix_dc, matrix_poisson)
+from .validation import wilson_interval
 
 TOT_GRID = np.add.outer(np.arange(KMAX + 1), np.arange(KMAX + 1))
 PROB_NAMES = ["h", "d", "a", "o15", "o25", "o35", "btts", "dc1x", "dcx2", "dc12"]
@@ -37,7 +38,9 @@ def raw_probs(m: np.ndarray) -> np.ndarray:
 
 
 def identity_calib() -> dict:
-    return {"T": 1.0, "platt": [[1.0, 0.0] for _ in range(7)]}
+    # Only four independent binary markets are calibrated. Double-chance
+    # probabilities are derived from calibrated 1X2 to preserve coherence.
+    return {"T": 1.0, "platt": [[1.0, 0.0] for _ in range(4)]}
 
 
 def calibrate(raw: np.ndarray, calib: dict) -> np.ndarray:
@@ -45,10 +48,15 @@ def calibrate(raw: np.ndarray, calib: dict) -> np.ndarray:
     T = float(calib.get("T", 1.0))
     x = np.clip(p[:3], 1e-9, 1.0) ** (1.0 / T)
     p[:3] = x / x.sum()
-    for j, (a, b) in zip(range(3, 10), calib.get("platt", [])):
+    for j, (a, b) in zip(range(3, 7), calib.get("platt", [])):
         q = min(max(float(p[j]), 1e-6), 1 - 1e-6)
         z = math.log(q / (1 - q))
         p[j] = float(sigmoid(a * z + b))
+    # Double-chance markets are not independent events. Derive them from
+    # the calibrated mutually-exclusive 1X2 distribution.
+    p[7] = p[0] + p[1]
+    p[8] = p[1] + p[2]
+    p[9] = p[0] + p[2]
     return p
 
 
@@ -57,9 +65,6 @@ _BIN_Y = {
     4: lambda hg, ag: hg + ag > 2.5,
     5: lambda hg, ag: hg + ag > 3.5,
     6: lambda hg, ag: hg > 0 and ag > 0,
-    7: lambda hg, ag: hg >= ag,
-    8: lambda hg, ag: ag >= hg,
-    9: lambda hg, ag: hg != ag,
 }
 
 
@@ -93,17 +98,26 @@ def fit_calibration(buffer: list) -> dict:
     ag = np.array([b[2] for b in buffer], dtype=float)
     y = np.where(hg > ag, 0, np.where(hg == ag, 1, 2))
     n = len(y)
+    min_class_samples = 20
     best_T, best_ll = 1.0, 1e18
-    for T in np.arange(0.55, 1.95, 0.025):
-        x = np.clip(raws[:, :3], 1e-9, 1.0) ** (1.0 / T)
-        x = x / x.sum(axis=1, keepdims=True)
-        ll = -float(np.log(np.clip(x[np.arange(n), y], 1e-12, 1)).mean())
-        if ll < best_ll:
-            best_T, best_ll = float(T), ll
+    # Do not tune multiclass calibration unless every outcome is represented
+    # by a minimally useful number of prior out-of-sample examples.
+    if int(np.bincount(y, minlength=3).min()) >= min_class_samples:
+        for T in np.arange(0.55, 1.95, 0.025):
+            x = np.clip(raws[:, :3], 1e-9, 1.0) ** (1.0 / T)
+            x = x / x.sum(axis=1, keepdims=True)
+            ll = -float(np.log(np.clip(x[np.arange(n), y], 1e-12, 1)).mean())
+            if ll < best_ll:
+                best_T, best_ll = float(T), ll
     platt = []
-    for j in range(3, 10):
+    for j in range(3, 7):
         yj = np.array([1.0 if _BIN_Y[j](int(a), int(b)) else 0.0 for a, b in zip(hg, ag)])
-        platt.append(list(_fit_platt(raws[:, j], yj)))
+        # Sparse positive or negative classes are not enough to estimate a
+        # stable market-specific calibration curve; retain identity scaling.
+        if int(yj.sum()) < min_class_samples or int(n - yj.sum()) < min_class_samples:
+            platt.append([1.0, 0.0])
+        else:
+            platt.append(list(_fit_platt(raws[:, j], yj)))
     return {"T": round(best_T, 4), "platt": [[round(a, 5), round(b, 5)] for a, b in platt]}
 
 
@@ -211,6 +225,23 @@ class CompEngine:
             self._learn(self.idx)
             self.idx += 1
 
+    def team_history_count(self, team: str) -> int:
+        """Count this team's completed league matches available before the forecast."""
+        team_idx = self.tidx.get(team)
+        if team_idx is None or self.idx <= 0:
+            return 0
+        return int(
+            np.count_nonzero(self.arr_hi[:self.idx] == team_idx)
+            + np.count_nonzero(self.arr_ai[:self.idx] == team_idx)
+        )
+
+    def has_minimum_team_history(self, home: str, away: str) -> bool:
+        minimum = C.MIN_TEAM_HISTORY_MATCHES
+        return (
+            self.team_history_count(home) >= minimum
+            and self.team_history_count(away) >= minimum
+        )
+
     def base_probs(self) -> list[float]:
         s = float(self.base_counts.sum())
         return [round(float(x / s), 6) for x in self.base_counts]
@@ -292,6 +323,23 @@ def make_prediction(eng: CompEngine, home: str, away: str, ordinal: int, weights
 
 
 # ------------------------------------------------------------ backtest ------
+def _update_daily_model_losses(dloss: np.ndarray, day_records: list[dict]) -> np.ndarray:
+    """Update online model losses once per day, independent of row ordering."""
+    if not day_records:
+        return np.array(dloss, dtype=float, copy=True)
+    daily_losses = []
+    for rec in day_records:
+        hg, ag = int(rec["hg"]), int(rec["ag"])
+        outcome = 0 if hg > ag else (1 if hg == ag else 2)
+        daily_losses.append([
+            -math.log(max(float(model_probs[outcome]), 1e-9))
+            for model_probs in rec["mp"]
+        ])
+    mean_daily_loss = np.mean(np.asarray(daily_losses, dtype=float), axis=0)
+    decay = 0.997 ** len(day_records)
+    return decay * np.asarray(dloss, dtype=float) + (1.0 - decay) * mean_daily_loss
+
+
 def run_walkforward(engines: dict[str, CompEngine], starts: dict[str, int], log=print):
     from .models import implied_1x2 as i12
 
@@ -342,20 +390,18 @@ def run_walkforward(engines: dict[str, CompEngine], starts: dict[str, int], log=
                     "d": r["date"], "c": comp, "h": r["home"], "a": r["away"], "hg": int(r["hg"]), "ag": int(r["ag"]),
                     "p": [round(float(x), 6) for x in p], "raw": [round(float(x), 6) for x in raw],
                     "mp": mp, "base": base, "cs": cs,
-                    "odds": [r.get("odd_h"), r.get("odd_d"), r.get("odd_a"), r.get("odd_over"), r.get("odd_under")],
-                    "odds_max": [r.get("max_h") or r.get("odd_h"), r.get("max_d") or r.get("odd_d"), r.get("max_a") or r.get("odd_a")],
+                    # Historical odds have no per-selection capture timestamp or
+                    # verified pre-kickoff availability. Keep them out of ROI backtests.
+                    "odds": [None, None, None, None, None],
+                    "odds_max": [None, None, None],
                 }
                 records.append(rec); day_recs.append(rec)
         # settle the day: learn results, update buffers and online weights
         for comp in sorted(cal[day]):
             engines[comp].advance_until(day + 1)
         for rec in day_recs:
-            hg, ag = rec["hg"], rec["ag"]
-            y = 0 if hg > ag else (1 if hg == ag else 2)
-            buffer.append((np.array(rec["raw"]), hg, ag))
-            for i in range(len(MODEL_NAMES)):
-                pr = max(rec["mp"][i][y], 1e-9)
-                dloss[i] = 0.997 * dloss[i] + 0.003 * (-math.log(pr))
+            buffer.append((np.array(rec["raw"]), rec["hg"], rec["ag"]))
+        dloss = _update_daily_model_losses(dloss, day_recs)
         z = -C.HEDGE_ETA * (dloss - dloss.min())
         w = np.exp(np.clip(z, -30, 0))
         weights = w / w.sum()
@@ -368,6 +414,67 @@ def _season_of(d: str) -> str:
     return f"{y}/{str(y + 1)[-2:]}" if m >= 7 else f"{y - 1}/{str(y)[-2:]}"
 
 
+def candidate_market_audit(records: list[dict]) -> dict:
+    """Descriptive OOS comparison of all six candidate markets; never selects a live pick."""
+    markets = ("1x2", "dc", "ou15", "ou25", "ou35", "btts")
+    totals = {market: {"n": 0, "hits": 0, "probability_sum": 0.0, "brier_sum": 0.0}
+              for market in markets}
+    paired_deltas = {market: [] for market in markets if market != "1x2"}
+    for record in records:
+        picks = pick_set(np.array(record["p"], dtype=float), record["cs"])
+        outcomes = {}
+        losses = {}
+        for market in markets:
+            pick, probability = picks[market]
+            outcome = pick_hits(pick, int(record["hg"]), int(record["ag"]))
+            if outcome is None:
+                continue
+            item = totals[market]
+            hit = bool(outcome)
+            prob = float(probability)
+            loss = (prob - float(hit)) ** 2
+            outcomes[market] = hit
+            losses[market] = loss
+            item["n"] += 1
+            item["hits"] += int(hit)
+            item["probability_sum"] += prob
+            item["brier_sum"] += loss
+        # Same-match paired loss differences reduce between-match noise.
+        if "1x2" in losses:
+            for market in paired_deltas:
+                if market in losses:
+                    paired_deltas[market].append(losses[market] - losses["1x2"])
+    result = {}
+    for market, item in totals.items():
+        n = item["n"]
+        if market == "1x2":
+            paired = None
+        else:
+            deltas = paired_deltas[market]
+            dn = len(deltas)
+            mean_delta = float(np.mean(deltas)) if dn else None
+            if dn >= 30:
+                # Suppress a fragile normal-approximation interval for small samples.
+                se = float(np.std(deltas, ddof=1) / math.sqrt(dn))
+                interval = [round(mean_delta - 1.96 * se, 6), round(mean_delta + 1.96 * se, 6)]
+            else:
+                interval = None
+            paired = {"n": dn, "mean_delta": round(mean_delta, 6) if mean_delta is not None else None,
+                      "ci95": interval}
+        result[market] = {
+            "n": n,
+            "hits": item["hits"],
+            "hit_rate": round(item["hits"] / n, 6) if n else None,
+            "hit_rate_wilson_95": ([round(value, 6) for value in wilson_interval(item["hits"], n)]
+                                   if n else None),
+            "mean_predicted_probability": round(item["probability_sum"] / n, 6) if n else None,
+            "brier": round(item["brier_sum"] / n, 6) if n else None,
+            "calibration_gap": round(abs(item["hits"] / n - item["probability_sum"] / n), 6) if n else None,
+            "paired_brier_vs_1x2": paired,
+        }
+    return result
+
+
 def aggregate(records: list[dict], comps_meta: dict) -> dict:
     agg = {
         "n": 0, "brier": 0.0, "logloss": 0.0, "hit1x2": 0, "cs_hits": 0,
@@ -375,6 +482,8 @@ def aggregate(records: list[dict], comps_meta: dict) -> dict:
         "prev12_brier": 0.0, "prev12_ll": 0.0, "base_brier": 0.0, "base_ll": 0.0, "base_hit": 0,
         "markets": {k: [0, 0] for k in MARKET_ORDER},
         "league": {}, "season": {}, "month": {}, "bands": {}, "bands_safest": {},
+        "bands_safest_by_market": {}, "thresholds_safest_by_market": {},
+        "ece_safest_by_market": {},
         "value": {"n": 0, "wins": 0, "profit": 0.0, "staked": 0.0, "ev_sum": 0.0, "picks": [], "by_market": {},
                   "by_ev": {k: [0, 0, 0.0] for k in ("0.05", "0.08", "0.12", "0.20")},
                   "by_conf": {k: [0, 0, 0.0] for k in ("lt35", "35to50", "ge50")}},
@@ -383,6 +492,7 @@ def aggregate(records: list[dict], comps_meta: dict) -> dict:
     }
     n = len(records)
     if n == 0:
+        agg["candidate_market_audit"] = candidate_market_audit(records)
         return agg
     y_all = np.zeros(n, dtype=int)
     p_all = np.zeros((n, 3))
@@ -431,10 +541,10 @@ def aggregate(records: list[dict], comps_meta: dict) -> dict:
             if h is None:
                 continue
             pred_hit = 1 if h else 0
-            m_ = agg["markets"][key]
-            if mk != "safest":
-                m_[0] += pred_hit; m_[1] += 1
-            agg["markets"][mk][0] += pred_hit; agg["markets"][mk][1] += 1
+            # Count each market forecast exactly once. The selected market
+            # for "safest" is recorded under the separate safest key below.
+            agg["markets"][mk][0] += pred_hit
+            agg["markets"][mk][1] += 1
         # confidence band for 1X2 top pick, safest pick
         cp, ch = picks["1x2"][1], 1 if hit12 else 0
         b = min(int(cp * 10), 9)
@@ -444,9 +554,22 @@ def aggregate(records: list[dict], comps_meta: dict) -> dict:
         b = min(int(sp * 10), 9)
         band = agg["bands_safest"].setdefault(f"{b/10:.1f}", [0, 0, 0.0])
         band[0] += sh; band[1] += 1; band[2] += sp
+        # Safest selections span different market families. Keep a separate
+        # reliability distribution for each selected family as well as the
+        # legacy pooled view, so one market cannot conceal another's errors.
+        safest_market = picks["safest"][0]
+        market_bands = agg["bands_safest_by_market"].setdefault(safest_market, {})
+        market_band = market_bands.setdefault(f"{b/10:.1f}", [0, 0, 0.0])
+        market_band[0] += sh; market_band[1] += 1; market_band[2] += sp
         for t in agg["thresholds"]:
             if sp >= float(t):
                 agg["thresholds"][t][0] += sh; agg["thresholds"][t][1] += 1
+        market_thresholds = agg["thresholds_safest_by_market"].setdefault(
+            safest_market, {f"{t:.2f}": [0, 0] for t in (0.60, 0.65, 0.70, 0.75, 0.80, 0.85)}
+        )
+        for t, counts in market_thresholds.items():
+            if sp >= float(t):
+                counts[0] += sh; counts[1] += 1
         # league
         c = agg["league"].setdefault(r["c"], [0, 0, 0.0, 0.0, 0, 0])
         c[0] += 1; c[1] += int(bool(hit12)); c[2] += brier; c[3] += ll; c[4] += sh; c[5] += 1
@@ -502,6 +625,16 @@ def aggregate(records: list[dict], comps_meta: dict) -> dict:
         if cnt > 0:
             ece += cnt / n * abs(hits / cnt - psum / cnt)
     agg["ece_1x2"] = ece
+    ece_by_market = {}
+    for market, market_bands in agg["bands_safest_by_market"].items():
+        market_n = sum(band[1] for band in market_bands.values())
+        market_ece = 0.0
+        for hits, cnt, psum in market_bands.values():
+            if cnt:
+                market_ece += cnt / market_n * abs(hits / cnt - psum / cnt)
+        ece_by_market[market] = market_ece if market_n else None
+    agg["ece_safest_by_market"] = ece_by_market
+    agg["candidate_market_audit"] = candidate_market_audit(records)
     return agg
 
 
@@ -521,7 +654,22 @@ def fixture_payload(fx: dict, eng: CompEngine | None, meta: dict, weights: np.nd
         "date_eat": fx.get("date_eat"), "time_tbc": fx.get("time_tbc", False),
         "home": fx.get("home") or fx.get("raw_home"), "away": fx.get("away") or fx.get("raw_away"),
         "raw_home": fx.get("raw_home"), "raw_away": fx.get("raw_away"),
-        "sources": sorted(fx.get("sources", [])), "verified": len(fx.get("sources", [])) >= 2,
+        "sources": sorted(fx.get("sources", [])),
+        "source_evidence": fx.get("source_evidence", []),
+        "source_conflicts": fx.get("source_conflicts", []),
+        "identity_status": fx.get("identity_status", "resolved" if fx.get("home") and fx.get("away") else "unresolved"),
+        "identity_issues": fx.get("identity_issues", []),
+        # Source count is descriptive evidence only; it must never recreate
+        # verification when the reconciliation stage did not explicitly grant it.
+        "source_agreement": bool(fx.get("verified") is True or len(fx.get("sources", [])) >= 2),
+        "verified": fx.get("verified") is True
+                    and fx.get("identity_status", "resolved" if fx.get("home") and fx.get("away") else "unresolved") == "resolved"
+                    and not fx.get("source_conflicts"),
+        "selection_eligible": fx.get("verified") is True
+                              and not fx.get("source_conflicts")
+                              and fx.get("identity_status", "resolved" if fx.get("home") and fx.get("away") else "unresolved") == "resolved"
+                              and bool(fx.get("kickoff_utc"))
+                              and not fx.get("time_tbc", False),
         "rated": False,
     }
     bks = fx.get("bookmakers") or {}
@@ -548,6 +696,9 @@ def fixture_payload(fx: dict, eng: CompEngine | None, meta: dict, weights: np.nd
         return out
     if not eng.fit_for(today_ord, force=False):
         out["reason"] = "insufficient_history"
+        return out
+    if not eng.has_minimum_team_history(fx["home"], fx["away"]):
+        out["reason"] = "insufficient_team_history"
         return out
     T = eng.total_goals(today_ord)
     S, raw, p, lams, T, mats = make_prediction(eng, fx["home"], fx["away"], today_ord, weights, calib, T)
@@ -578,9 +729,9 @@ def fixture_payload(fx: dict, eng: CompEngine | None, meta: dict, weights: np.nd
         "top_scores": cs,
         "top_pick": {"market": "1x2", "pick": picks["1x2"][0], "p": round(picks["1x2"][1], 4), "fair": _fair(picks["1x2"][1])},
         "safest": {"market": picks["safest"][0], "pick": picks["safest"][1], "p": round(picks["safest"][2], 4),
-                   "fair": _fair(picks["safest"][2])},
+                   "fair": _fair(picks["safest"][2]),
+                   "qualified": picks["safest"][2] >= C.SAFEST_MIN_CONF},
         "picks": {k: [v[0], round(v[1], 4)] for k, v in picks.items() if k != "safest"},
-        "stars": int(1 + min(4, max(0, int((picks["safest"][2] - 0.62) / 0.055)))),
         "ratings": {"elo_home": round(eng.elo.dr(fx["home"], fx["away"], date.fromordinal(today_ord)) - C.ELO["home"] + 1500 + 0, 1),
                     "elo_diff": round(eng.elo.dr(fx["home"], fx["away"], date.fromordinal(today_ord)), 1),
                     "form_home": round(eng.form.att.get(fx["home"], 1.0), 3),
@@ -589,14 +740,14 @@ def fixture_payload(fx: dict, eng: CompEngine | None, meta: dict, weights: np.nd
     # value board: calibrated probability vs best available price
     vals = []
     ox = bks.get("max") or bks.get("avg")
-    if ox and all(ox):
+    if out["selection_eligible"] and ox and all(ox):
         for i, (lab, pr) in enumerate((("1", h), ("X", d_), ("2", a))):
             ev = pr * ox[i] - 1.0
             if ev > 0.005:
                 vals.append({"market": "1x2", "pick": lab, "p": round(pr, 4), "odds": ox[i],
                              "book": "Market maximum", "ev": round(ev, 4), "fair": _fair(pr)})
     omx = ou.get("max") or ou.get("avg")
-    if omx and all(omx):
+    if out["selection_eligible"] and omx and all(omx):
         for lab, pr, od in (("O2.5", float(p[4]), omx[0]), ("U2.5", 1 - float(p[4]), omx[1])):
             ev = pr * od - 1.0
             if ev > 0.005:

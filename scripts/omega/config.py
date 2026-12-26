@@ -80,12 +80,13 @@ OPENFOOTBALL_SEASON = "2026-27"
 TSDB_KEY = "123"
 TSDB_DAYS_AHEAD = 2
 
-USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) OMEGA-Prediction-Engine/1.0"
+USER_AGENT = "OMEGA-Prediction-Engine/1.0 (+https://abdouroblehdirir-cpu.github.io/omega/)"
 EAT = "Africa/Nairobi"
 UK_TZ = "Europe/London"
 
 # --------------------------------------------------------------- fixtures ----
 FIXTURE_HORIZON_DAYS = 12     # show / predict fixtures in the next N days
+MIN_TEAM_HISTORY_MATCHES = 5  # each side must have this many prior league matches to be rated
 
 # ------------------------------------------------------------ backtest -------
 BACKTEST_START_MAIN = "2024-08-01"    # walk-forward window, main divisions
