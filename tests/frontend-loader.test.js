@@ -195,3 +195,56 @@ test("performance ledger rejects settled rows without verified settlement metric
   assert.equal(validSettledEntry({ ...settled, brier: NaN }), false);
   assert.equal(validSettledEntry({ ...settled, score: [2, 1.5] }), false);
 });
+
+const PREDICTION_PATH = path.join(__dirname, "..", "assets", "js", "prediction.js");
+
+function predictionRenderableValidator() {
+  const source = fs.readFileSync(PREDICTION_PATH, "utf8");
+  const start = source.indexOf("function isRenderableRatedFixture");
+  const end = source.indexOf("function pred()", start);
+  assert.ok(start >= 0 && end > start, "prediction renderability guard must be present");
+  return vm.runInNewContext(
+    source.slice(start, end) + "\\n isRenderableRatedFixture",
+    { Number, Array }
+  );
+}
+
+function ratedPredictionFixture() {
+  return {
+    rated: true,
+    probs: {
+      "1x2": [0.45, 0.25, 0.30],
+      dc: { "1X": 0.70, "X2": 0.55, "12": 0.75 },
+      dnb: [0.60, 0.40],
+      ou: { "1.5": [0.75, 0.25], "2.5": [0.55, 0.45], "3.5": [0.35, 0.65] },
+      btts: [0.52, 0.48],
+    },
+    xg: { home: 1.4, away: 1.1, total: 2.5 },
+    ratings: { elo_diff: 35 },
+    top_scores: [["1-1", 0.12], ["1-0", 0.10]],
+    top_pick: { pick: "1", p: 0.45 },
+    safest: { pick: "1X", p: 0.70 },
+    picks: {
+      ou15: ["O1.5", 0.75], ou25: ["O2.5", 0.55], ou35: ["U3.5", 0.65],
+      btts: ["BTTS", 0.52], cs: ["1-1", 0.12], "1x2": ["1", 0.45],
+      dc: ["1X", 0.70], dnb: ["H", 0.60],
+    },
+  };
+}
+
+test("prediction renderer accepts complete rated payloads and fails closed on malformed nested data", () => {
+  const valid = predictionRenderableValidator();
+  const fixture = ratedPredictionFixture();
+  assert.equal(valid(fixture), true);
+  for (const malformed of [
+    { ...fixture, probs: null },
+    { ...fixture, xg: { home: 1, away: 1 } },
+    { ...fixture, ratings: null },
+    { ...fixture, top_scores: null },
+    { ...fixture, safest: null },
+    { ...fixture, picks: { ...fixture.picks, ou25: null } },
+    { ...fixture, rated: false },
+  ]) {
+    assert.equal(valid(malformed), false);
+  }
+});
