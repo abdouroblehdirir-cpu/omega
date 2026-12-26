@@ -201,7 +201,7 @@ const PREDICTION_PATH = path.join(__dirname, "..", "assets", "js", "prediction.j
 function predictionRenderableValidator() {
   const source = fs.readFileSync(PREDICTION_PATH, "utf8");
   const start = source.indexOf("function isRenderableRatedFixture");
-  const close = source.indexOf("\\n  }\\n", start);
+  const close = source.indexOf("\n  }\n", start);
   const end = close < 0 ? -1 : close + 5;
   assert.ok(start >= 0 && end > start, "prediction renderability guard must be present");
   return vm.runInNewContext(
