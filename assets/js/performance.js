@@ -400,8 +400,20 @@
       '<div class="kv" style="margin-top:12px">' + kv(t("hist_status"), O.int(hist.ok || 0) + "/" + O.int(hist.total || 0) + " CSV", "lime") + "</div>";
 
     // ------------------------------------------------------------ ledger
+    function validPickSummary(pick) {
+      return !!pick && typeof pick === "object" &&
+        typeof pick.pick === "string" && pick.pick.length > 0 &&
+        typeof pick.p === "number" && Number.isFinite(pick.p) &&
+        pick.p >= 0 && pick.p <= 1;
+    }
+    function validLiveEntry(e) {
+      return !!e && typeof e === "object" && e.selection_eligible === true &&
+        typeof e.home === "string" && e.home.length > 0 &&
+        typeof e.away === "string" && e.away.length > 0 &&
+        validPickSummary(e.top_pick) && validPickSummary(e.safest);
+    }
     function validSettledEntry(e) {
-      if (!e || e.status !== "settled" || e.selection_eligible !== true ||
+      if (!validLiveEntry(e) || e.status !== "settled" ||
           !["single_source", "independently_verified"].includes(e.settlement_verification) ||
           typeof e.date_eat !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(e.date_eat) ||
           !Array.isArray(e.score) || e.score.length !== 2 ||
@@ -416,7 +428,7 @@
       return true;
     }
     const liveEntries = ((ledger && ledger.live) || [])
-      .filter((e) => e.selection_eligible === true && (e.status !== "settled" || validSettledEntry(e)))
+      .filter((e) => validLiveEntry(e) && (e.status !== "settled" || validSettledEntry(e)))
       .slice().sort((a, b) => String(b.date_eat).localeCompare(String(a.date_eat)) || String(a.kickoff_eat || "").localeCompare(String(b.kickoff_eat || "")));
     function validWalkforwardEntry(e) {
       if (!e || typeof e !== "object" ||
