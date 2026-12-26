@@ -32,6 +32,23 @@
     try { localStorage.setItem("omega_pred_drawers", JSON.stringify({ open: Array.from(st.open).slice(-200), odds: Array.from(st.openOdds).slice(-200) })); } catch (e) { /* ignore */ }
   }
   function isShort(s) { return s && s.fair != null && s.fair <= 1.15; }
+  function isRenderableRatedFixture(f) {
+    if (!f || f.rated !== true) return false;
+    const probability = (x) => typeof x === "number" && Number.isFinite(x) && x >= 0 && x <= 1;
+    const pair = (x) => Array.isArray(x) && x.length === 2 && typeof x[0] === "string" && probability(x[1]);
+    const p = f.probs, k = f.picks;
+    return !!p && Array.isArray(p["1x2"]) && p["1x2"].length === 3 &&
+      p["1x2"].every(probability) && !!p.dc && ["1X", "X2", "12"].every((x) => probability(p.dc[x])) &&
+      !!p.dnb && Array.isArray(p.dnb) && p.dnb.length === 2 && p.dnb.every(probability) &&
+      !!p.ou && ["1.5", "2.5", "3.5"].every((x) => Array.isArray(p.ou[x]) && p.ou[x].length === 2 && p.ou[x].every(probability)) &&
+      Array.isArray(p.btts) && p.btts.length === 2 && p.btts.every(probability) &&
+      !!f.xg && ["home", "away", "total"].every((x) => typeof f.xg[x] === "number" && Number.isFinite(f.xg[x])) &&
+      !!f.ratings && typeof f.ratings.elo_diff === "number" && Number.isFinite(f.ratings.elo_diff) &&
+      Array.isArray(f.top_scores) && f.top_scores.length > 0 && f.top_scores.every(pair) &&
+      !!f.top_pick && typeof f.top_pick.pick === "string" && probability(f.top_pick.p) &&
+      !!f.safest && typeof f.safest.pick === "string" && probability(f.safest.p) &&
+      !!k && ["ou15", "ou25", "ou35", "btts", "cs", "1x2", "dc", "dnb"].every((x) => pair(k[x]));
+  }
 
   function pred() { return O.state.predictions; }
   function dates() { return ((pred() && pred().dates) || []).slice().sort(); }
@@ -73,7 +90,7 @@
     (p.fixtures || []).forEach((f) => {
       if (!f.date_eat || f.date_eat <= (st.date || "")) return;
       anyBy[f.date_eat] = (anyBy[f.date_eat] || 0) + 1;
-      if (f.rated && f.selection_eligible === true) ratedBy[f.date_eat] = (ratedBy[f.date_eat] || 0) + 1;
+      if (isRenderableRatedFixture(f) && f.selection_eligible === true) ratedBy[f.date_eat] = (ratedBy[f.date_eat] || 0) + 1;
     });
     const ds = Object.keys(mode === "rated" ? ratedBy : anyBy).sort();
     if (mode !== "rated") return ds[0] || null;
@@ -81,7 +98,7 @@
   }
 
   function sparseHTML(list) {
-    const ratedN = list.filter((f) => f.rated && f.selection_eligible === true).length;
+    const ratedN = list.filter((f) => isRenderableRatedFixture(f) && f.selection_eligible === true).length;
     const unratedN = list.length - ratedN;
     if (list.length === 0) {
       const filteredActive = st.comp !== "all" || st.win !== "all";
@@ -165,7 +182,7 @@
 
   function card(f) {
     const ls = liveState(f);
-    const rated = f.rated;
+    const rated = isRenderableRatedFixture(f);
     const flags = [O.flag(f.country_en || "")];
     const badges = [];
     if (f.verified) badges.push('<span class="badge ok" title="' + esc(t("b_verification_note")) + '"><span class="dot"></span>' + esc(t("b_verified")) + "</span>");
@@ -220,7 +237,7 @@
       const ko = f.kickoff_eat ? f.kickoff_eat.slice(11) + " EAT" : t("tbc");
       const when = O.fmtDateShort(f.date_eat) + " · " + ko;
       const eligible = f.selection_eligible === true;
-      if (!f.rated) {
+      if (!isRenderableRatedFixture(f)) {
         return '<div class="fx-row unrated" role="listitem"><span class="fr-time">' + esc(when) + '</span><span class="fr-match"><b>' + esc(f.home || f.raw_home) + " vs " + esc(f.away || f.raw_away) + "</b><small>" + O.flag(f.country_en) + " " + esc(O.lname(f, "league")) + '</small></span><span class="fr-pick"><span class="badge bad"><span class="dot"></span>' + esc(t("b_unrated")) + '</span></span><span class="fr-value"></span><span class="fr-go"></span></div>';
       }
       const ls = liveState(f), s = f.safest;
@@ -254,7 +271,7 @@
   // ------------------------------------------------------------- boards
   function boardHTML(list) {
     let html = "";
-    const rated = list.filter((f) => f.rated);
+    const rated = list.filter(isRenderableRatedFixture);
     const eligible = rated.filter((f) => f.selection_eligible === true);
     if (st.safest) {
       const safe = eligible.filter((f) => f.safest && f.safest.qualified === true).slice().sort((a, b) => b.safest.p - a.safest.p).slice(0, 8);
