@@ -636,6 +636,25 @@ class ProviderObservationConflictTests(unittest.TestCase):
         self.assertEqual({item["reason"] for item in conflicts},
                          {"provider_internal_kickoff_conflict"})
 
+    def test_date_span_conflict_is_independent_of_row_order(self):
+        from itertools import permutations
+
+        rows = [
+            {"source": "football-data", "observed": "2026-12-25"},
+            {"source": "football-data", "observed": "2026-12-26"},
+            {"source": "football-data", "observed": "2026-12-27"},
+        ]
+        outcomes = [
+            provider_observation_conflicts(list(ordered))
+            for ordered in permutations(rows)
+        ]
+        self.assertTrue(all(result == outcomes[0] for result in outcomes))
+        self.assertEqual(len(outcomes[0]), 3)
+        self.assertEqual(
+            {item["reason"] for item in outcomes[0]},
+            {"provider_internal_date_conflict"},
+        )
+
     def test_provider_endpoints_are_grouped_as_one_provider(self):
         rows = [
             {"source": "thesportsdb_next", "observed": "2026-12-25T15:00:00Z"},
