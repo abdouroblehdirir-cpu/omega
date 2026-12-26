@@ -123,3 +123,75 @@ test("does not invent a usable snapshot when requests fail and cache is invalid"
   assert.equal(omega.state.offline, true);
   assert.equal(omega.state.partial, false);
 });
+
+const PERFORMANCE_PATH = path.join(__dirname, "..", "assets", "js", "performance.js");
+
+function performanceValidators() {
+  const source = fs.readFileSync(PERFORMANCE_PATH, "utf8");
+  const start = source.indexOf("function validPickSummary");
+  const end = source.indexOf("const liveEntries", start);
+  assert.ok(start >= 0 && end > start, "performance ledger validators must be present");
+  const validatorSource = source.slice(start, end);
+  return vm.runInNewContext(
+    validatorSource + "\\n({ validPickSummary, validLiveEntry, validSettledEntry })",
+    { Number, Array, Object, Math }
+  );
+}
+
+function validLivePick(overrides = {}) {
+  return {
+    selection_eligible: true,
+    status: "pending",
+    home: "Home FC",
+    away: "Away FC",
+    top_pick: { pick: "1", p: 0.62 },
+    safest: { pick: "1X", p: 0.81 },
+    ...overrides,
+  };
+}
+
+test("performance ledger validators accept valid live entries and reject malformed pick summaries", () => {
+  const { validPickSummary, validLiveEntry } = performanceValidators();
+  assert.equal(validLiveEntry(validLivePick()), true);
+  assert.equal(validPickSummary({ pick: "1", p: 0.62 }), true);
+  for (const bad of [null, {}, { pick: "", p: 0.5 }, { pick: "1", p: NaN },
+    { pick: "1", p: 1.01 }, { pick: "1", p: "0.8" }]) {
+    assert.equal(validPickSummary(bad), false);
+  }
+});
+
+test("performance ledger filters malformed live rows before rendering nested picks", () => {
+  const { validLiveEntry, validSettledEntry } = performanceValidators();
+  const malformed = [
+    null,
+    validLivePick({ top_pick: null }),
+    validLivePick({ safest: { pick: "1X", p: Infinity } }),
+    validLivePick({ home: "" }),
+    validLivePick({ selection_eligible: false }),
+  ];
+  const valid = validLivePick();
+  const visible = [...malformed, valid].filter(
+    (entry) => validLiveEntry(entry) &&
+      (entry.status !== "settled" || validSettledEntry(entry))
+  );
+  assert.deepEqual(visible, [valid]);
+});
+
+test("performance ledger rejects settled rows without verified settlement metrics", () => {
+  const { validSettledEntry } = performanceValidators();
+  const settled = validLivePick({
+    status: "settled",
+    settlement_verification: "independently_verified",
+    date_eat: "2026-12-26",
+    score: [2, 1],
+    p1x2: [0.62, 0.21, 0.17],
+    brier: 0.4,
+    logloss: 0.7,
+    top_hit: true,
+    safest_hit: true,
+  });
+  assert.equal(validSettledEntry(settled), true);
+  assert.equal(validSettledEntry({ ...settled, settlement_verification: "unverified" }), false);
+  assert.equal(validSettledEntry({ ...settled, brier: NaN }), false);
+  assert.equal(validSettledEntry({ ...settled, score: [2, 1.5] }), false);
+});
