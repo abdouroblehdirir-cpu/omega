@@ -539,7 +539,7 @@ class FixtureSourceReconciliationTests(unittest.TestCase):
         from itertools import permutations
 
         items = [
-            ("fixturedownload", "2026-12-25T19:00:00Z"),
+            ("fixturedownload", "2026-12-25T23:00:00Z"),
             ("football-data", "2026-12-25T15:00:00Z"),
             ("openfootball", "2026-12-25T15:00:00Z"),
         ]
