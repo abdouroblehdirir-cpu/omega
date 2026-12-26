@@ -438,6 +438,29 @@ class FixturePayloadProvenanceTests(unittest.TestCase):
             "provider_internal_event_id_conflict",
         )
 
+    def test_rescheduled_same_event_identity_cannot_enter_public_predictions(self):
+        fixture = {
+            "comp": "E0", "home_key": "home", "away_key": "away",
+            "date_eat": "2026-12-25", "kickoff_utc": "2026-12-25T23:00:00Z",
+            "kickoff_eat": "2026-12-26 02:00", "time_tbc": False,
+            "home": "Home FC", "away": "Away FC",
+            "raw_home": "Home FC", "raw_away": "Away FC",
+            "sources": ["thesportsdb", "openfootball"], "verified": True,
+            "identity_status": "ambiguous",
+            "identity_issues": [{
+                "status": "ambiguous",
+                "reason": "same_provider_event_schedule_conflict",
+            }],
+        }
+        payload = fixture_payload(fixture, None, {}, None, {}, 0)
+        self.assertTrue(payload["source_agreement"])
+        self.assertFalse(payload["verified"])
+        self.assertFalse(payload["selection_eligible"])
+        self.assertEqual(
+            payload["identity_issues"][0]["reason"],
+            "same_provider_event_schedule_conflict",
+        )
+
     def test_fixture_payload_blocks_unresolved_identity_even_when_two_sources_agree(self):
         fixture = {
             "comp": "E0", "home_key": "unknown", "away_key": "away",
