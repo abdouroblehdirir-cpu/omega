@@ -1206,7 +1206,7 @@ class FixtureAgreementTests(unittest.TestCase):
     def test_date_difference_at_one_day_boundary_is_accepted(self):
         sources = {
             "primary": "2026-12-24T08:00:00Z",
-            "secondary": "2026-12-25T08:00:00Z",
+            "secondary": "2026-12-25",
         }
         self.assertEqual(agreeing_sources(sources), ["primary", "secondary"])
 
