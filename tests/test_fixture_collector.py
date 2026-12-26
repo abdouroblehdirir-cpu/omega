@@ -140,5 +140,53 @@ class FixtureCollectorAssociationTests(unittest.TestCase):
         )
 
 
+    def test_late_competing_provider_observation_quarantines_earlier_match(self):
+        primary = {
+            "comp": "E0", "date": "2026-12-27",
+            "home": "Home FC", "away": "Away FC",
+            "kickoff_utc": "2026-12-27T17:00:00Z", "bookmakers": {},
+            "ou25": {}, "ah": {},
+        }
+        corroborating = {
+            "comp": "E0", "date": "2026-12-27",
+            "raw_home": "Home FC", "raw_away": "Away FC",
+            "kickoff_utc": "2026-12-27T17:00:00Z",
+        }
+        competing = [
+            {
+                "comp": "E0", "date": "2026-12-27",
+                "raw_home": "Home FC", "raw_away": "Away FC",
+                "kickoff_utc": "2026-12-27T15:00:00Z",
+            },
+            {
+                "comp": "E0", "date": "2026-12-27",
+                "raw_home": "Home FC", "raw_away": "Away FC",
+                "kickoff_utc": "2026-12-27T19:00:00Z",
+            },
+        ]
+        empty_feed = lambda *args, **kwargs: []
+
+        with (
+            patch.object(update.F, "fetch_fd_fixtures", return_value=[primary]),
+            patch.object(update.F, "fetch_fixturedownload", return_value=[corroborating]),
+            patch.object(update.F, "fetch_openfootball", return_value=competing),
+            patch.object(update.F, "fetch_tsdb_next", side_effect=empty_feed),
+            patch.object(update.F, "fetch_openligadb", side_effect=empty_feed),
+            patch.object(update.F, "fetch_tsdb", side_effect=empty_feed),
+        ):
+            fixtures, _ = update.collect_fixtures(
+                [{"comp": "E0", "home": "Home FC", "away": "Away FC"}],
+                datetime(2026, 12, 26, 10, 0, tzinfo=timezone.utc),
+                log=lambda *args: None,
+            )
+
+        self.assertEqual(len(fixtures), 2)
+        self.assertTrue(all(fixture["identity_status"] == "ambiguous"
+                            for fixture in fixtures))
+        self.assertTrue(all(fixture["verified"] is False
+                            for fixture in fixtures))
+        self.assertTrue(all(fixture["selection_eligible"] is False
+                            for fixture in fixtures))
+
 if __name__ == "__main__":
     unittest.main()
