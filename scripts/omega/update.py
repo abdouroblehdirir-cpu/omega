@@ -291,21 +291,7 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
                     e["time_tbc"] = True
                 n_ok += 1
             else:
-                home_detail = resolver.resolve_detail(f["comp"], f["raw_home"])
-                away_detail = resolver.resolve_detail(f["comp"], f["raw_away"])
-                k = fixture_identity_key(f["comp"], f["date"], "?" + F.norm_team(f["raw_home"]), "?" + F.norm_team(f["raw_away"]))
-                e = ensure(k, f["comp"], None, None, f["raw_home"], f["raw_away"])
-                details = (("home", home_detail), ("away", away_detail))
-                e["identity_status"] = (
-                    "ambiguous" if any(item["status"] == "ambiguous" for _, item in details)
-                    else "unresolved"
-                )
-                e["identity_issues"] = [
-                    {"side": side, "status": item["status"], "reason": item["reason"], "raw_name": f["raw_" + side]}
-                    for side, item in details if item["status"] != "resolved"
-                ]
-                add_source(e, "openfootball", f["date"], f["kickoff_utc"])
-                e["time_tbc"] = e["kickoff_utc"] is None
+                add_unresolved_fixture("openfootball", f)
         sources["openfootball"] = {"ok": feed_stats.get("succeeded", 0) > 0, "fixtures": len(ofs), "resolved": n_ok, **feed_audit_fields(feed_stats), **source_audit_fields()}
     except Exception as exc:  # noqa: BLE001
         sources["openfootball"] = {"ok": False, "fixtures": 0, "error": str(exc)[:160], **source_audit_fields(available=False)}
