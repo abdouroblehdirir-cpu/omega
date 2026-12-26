@@ -165,10 +165,16 @@ def reconcile_fixture_sources(source_values: dict[str, str], max_date_days: int 
 
     # Mapping insertion order must not decide which provider becomes the
     # reconciliation anchor. Use a stable provider/source/value ordering.
-    observations = sorted(
-        source_values.items(),
-        key=lambda item: (provider_key(item[0]), str(item[0]), str(item[1] or "")),
-    )
+    def source_order(item):
+        name = str(item[0])
+        # Preserve the explicit primary anchor convention, then use a stable
+        # provider order. For duplicate endpoints, retain the preferred *_next
+        # endpoint label used by the existing public evidence contract.
+        primary_rank = 0 if "primary" in name.lower() else 1
+        endpoint_rank = 0 if name.lower().endswith("_next") else 1
+        return (primary_rank, provider_key(name), endpoint_rank, name, str(item[1] or ""))
+
+    observations = sorted(source_values.items(), key=source_order)
     first_name, first_value = observations[0]
     first_value = first_value or ""
     primary_date = first_value[:10]
@@ -391,7 +397,13 @@ def confirmed_fixture_kickoff(source_values: dict[str, str], agreeing: list[str]
     accepted = set(agreeing or [])
     for source, observed in sorted(
         source_values.items(),
-        key=lambda item: (provider_key(item[0]), str(item[0]), str(item[1] or "")),
+        key=lambda item: (
+            0 if "primary" in str(item[0]).lower() else 1,
+            provider_key(item[0]),
+            0 if str(item[0]).lower().endswith("_next") else 1,
+            str(item[0]),
+            str(item[1] or ""),
+        ),
     ):
         if source in accepted and _parse_kickoff(observed):
             return observed
