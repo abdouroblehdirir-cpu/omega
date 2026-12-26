@@ -170,7 +170,12 @@ def reconcile_fixture_sources(source_values: dict[str, str], max_date_days: int 
         # Preserve the explicit primary anchor convention, then use a stable
         # provider order. For duplicate endpoints, retain the preferred *_next
         # endpoint label used by the existing public evidence contract.
-        primary_rank = 0 if "primary" in name.lower() else 1
+        # The collector's declared primary feed is named "football-data".
+        # Recognize that canonical provider name as primary as well as explicit
+        # legacy "*primary*" labels; otherwise fixturedownload sorts ahead of it.
+        primary_rank = 0 if (
+            "primary" in name.lower() or provider_key(name) == "football_data"
+        ) else 1
         endpoint_rank = 0 if name.lower().endswith("_next") else 1
         return (primary_rank, provider_key(name), endpoint_rank, name, str(item[1] or ""))
 
@@ -418,7 +423,10 @@ def confirmed_fixture_kickoff(source_values: dict[str, str], agreeing: list[str]
     for source, observed in sorted(
         source_values.items(),
         key=lambda item: (
-            0 if "primary" in str(item[0]).lower() else 1,
+            0 if (
+                "primary" in str(item[0]).lower()
+                or provider_key(item[0]) == "football_data"
+            ) else 1,
             provider_key(item[0]),
             0 if str(item[0]).lower().endswith("_next") else 1,
             str(item[0]),
