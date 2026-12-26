@@ -102,6 +102,9 @@ class DeploymentWorkflowSafetyTests(unittest.TestCase):
         from pathlib import Path
 
         workflow = Path(".github/workflows/omega.yml").read_text(encoding="utf-8")
+        update_job = workflow.split("\n  update:\n", 1)[1].split("\n  deploy:\n", 1)[0]
         deploy_job = workflow.split("\n  deploy:\n", 1)[1]
-        self.assertIn("if: github.ref == 'refs/heads/main'", deploy_job)
+        main_guard = "if: github.ref == 'refs/heads/main'"
+        self.assertIn(main_guard, update_job)
+        self.assertIn(main_guard, deploy_job)
 
