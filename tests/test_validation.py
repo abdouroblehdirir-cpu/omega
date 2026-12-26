@@ -49,6 +49,35 @@ class FixtureAssociationDecisionTests(unittest.TestCase):
         self.assertEqual(result["candidate_indices"], [0, 1])
         self.assertEqual(result["reason"], "multiple_fixture_candidates")
 
+    def test_fixture_association_never_crosses_competition_boundaries(self):
+        existing = self.fixture()
+        existing["comp"] = "D1"
+        result = fixture_association_decision(
+            self.observation(), [existing]
+        )
+        self.assertEqual(result, {
+            "status": "new", "candidate_indices": [],
+            "reason": "no_compatible_fixture_candidate",
+        })
+
+    def test_duplicate_same_provider_event_id_candidates_remain_ambiguous(self):
+        observations = [{
+            "source": "thesportsdb", "provider_event_id": "event-100",
+        }]
+        candidates = [
+            self.fixture(kickoff="2026-12-25T15:00:00Z",
+                         observations=observations),
+            self.fixture(day="2026-12-26", kickoff="2026-12-25T15:30:00Z",
+                         observations=observations),
+        ]
+        result = fixture_association_decision(
+            self.observation(source="thesportsdb", event_id="event-100"),
+            candidates,
+        )
+        self.assertEqual(result["status"], "ambiguous")
+        self.assertEqual(result["candidate_indices"], [0, 1])
+        self.assertEqual(result["reason"], "multiple_fixture_candidates")
+
     def test_ambiguous_candidate_decision_is_independent_of_candidate_order(self):
         candidates = [
             self.fixture(day="2026-12-25", kickoff="2026-12-25T15:00:00Z"),
