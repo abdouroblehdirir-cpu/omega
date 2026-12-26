@@ -163,7 +163,12 @@ def reconcile_fixture_sources(source_values: dict[str, str], max_date_days: int 
     if not source_values:
         return result
 
-    observations = list(source_values.items())
+    # Mapping insertion order must not decide which provider becomes the
+    # reconciliation anchor. Use a stable provider/source/value ordering.
+    observations = sorted(
+        source_values.items(),
+        key=lambda item: (provider_key(item[0]), str(item[0]), str(item[1] or "")),
+    )
     first_name, first_value = observations[0]
     first_value = first_value or ""
     primary_date = first_value[:10]
@@ -384,7 +389,10 @@ def _parse_kickoff(value: str | None) -> datetime | None:
 def confirmed_fixture_kickoff(source_values: dict[str, str], agreeing: list[str]) -> str | None:
     """Choose a kickoff only from providers accepted by fixture reconciliation."""
     accepted = set(agreeing or [])
-    for source, observed in source_values.items():
+    for source, observed in sorted(
+        source_values.items(),
+        key=lambda item: (provider_key(item[0]), str(item[0]), str(item[1] or "")),
+    ):
         if source in accepted and _parse_kickoff(observed):
             return observed
     return None
