@@ -535,6 +535,33 @@ class FixtureSourceReconciliationTests(unittest.TestCase):
         self.assertEqual(outcomes[0][0]["agreeing"], ["football-data", "openfootball"])
         self.assertEqual(outcomes[0][1], "2026-12-25T15:00:00Z")
 
+    def test_declared_primary_provider_anchors_reconciliation(self):
+        from itertools import permutations
+
+        items = [
+            ("fixturedownload", "2026-12-25T19:00:00Z"),
+            ("football-data", "2026-12-25T15:00:00Z"),
+            ("openfootball", "2026-12-25T15:00:00Z"),
+        ]
+        outcomes = []
+        for ordered in permutations(items):
+            values = dict(ordered)
+            result = reconcile_fixture_sources(values)
+            outcomes.append((
+                result,
+                confirmed_fixture_kickoff(values, result["agreeing"]),
+            ))
+
+        self.assertTrue(all(outcome == outcomes[0] for outcome in outcomes))
+        result, kickoff = outcomes[0]
+        self.assertEqual(result["agreeing"], ["football-data", "openfootball"])
+        self.assertEqual(
+            [(item["source"], item["reason"]) for item in result["conflicts"]],
+            [("fixturedownload", "kickoff_mismatch")],
+        )
+        self.assertEqual(kickoff, "2026-12-25T15:00:00Z")
+
+
     def test_date_only_agreement_does_not_create_a_kickoff(self):
         values = {
             "football-data": "2026-12-25",
