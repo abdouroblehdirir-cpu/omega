@@ -501,7 +501,7 @@ def settle_ledger(live: list[dict], results_index: dict, resolver, today_eat: da
         # settle them as part of the public live-prediction record.
         if entry.get("selection_eligible") is not True:
             continue
-        outcome = resolve_result(entry, results_index, resolver)
+        outcome = resolve_result(entry, results_index, resolver, today_eat=today_eat)
         try:
             forecast_date = date.fromisoformat(str(entry.get("date_eat", "")))
             age_days = (today_eat - forecast_date).days
