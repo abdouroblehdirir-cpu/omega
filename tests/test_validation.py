@@ -776,6 +776,30 @@ class ReversedFixtureDuplicateTests(unittest.TestCase):
             }],
         )
 
+    def test_utc_midnight_crossing_uses_the_shared_eat_fixture_date(self):
+        rows = [
+            self.fixture(kickoff_utc="2026-12-26T21:30:00Z"),
+            self.fixture(home="Chelsea", away="Arsenal",
+                         kickoff_utc="2026-12-27T02:00:00Z"),
+        ]
+        self.assertEqual(
+            reversed_fixture_duplicate_candidates(rows),
+            [{
+                "left_index": 0, "right_index": 1, "competition": "E0",
+                "date": "2026-12-26",
+                "reason": "reversed_home_away_duplicate_review",
+            }],
+        )
+
+    def test_different_eat_dates_are_not_grouped_even_near_utc_midnight(self):
+        rows = [
+            self.fixture(date_eat="2026-12-26",
+                         kickoff_utc="2026-12-26T21:30:00Z"),
+            self.fixture(date_eat="2026-12-27", home="Chelsea", away="Arsenal",
+                         kickoff_utc="2026-12-27T02:00:00Z"),
+        ]
+        self.assertEqual(reversed_fixture_duplicate_candidates(rows), [])
+
     def test_different_competitions_are_not_cross_flagged(self):
         rows = [self.fixture(), self.fixture(comp="FA_CUP", home="Chelsea", away="Arsenal")]
         self.assertEqual(reversed_fixture_duplicate_candidates(rows), [])
