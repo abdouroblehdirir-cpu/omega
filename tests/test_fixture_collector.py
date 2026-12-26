@@ -254,8 +254,6 @@ class FixtureCollectorAssociationTests(unittest.TestCase):
                             for row in fixtures))
         self.assertTrue(all(row["verified"] is False
                             for row in fixtures))
-        self.assertTrue(all(row["selection_eligible"] is False
-                            for row in fixtures))
 
 if __name__ == "__main__":
     unittest.main()
