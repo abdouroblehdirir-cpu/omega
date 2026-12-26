@@ -112,6 +112,21 @@ class FixtureAssociationDecisionTests(unittest.TestCase):
         )
         self.assertEqual(result["status"], "matched")
 
+    def test_same_provider_event_id_with_large_kickoff_shift_is_ambiguous(self):
+        existing = self.fixture(observations=[{
+            "source": "thesportsdb", "provider_event_id": "event-100",
+        }])
+        result = fixture_association_decision(
+            self.observation(source="thesportsdb", event_id="event-100",
+                             kickoff="2026-12-25T23:00:00Z"),
+            [existing],
+        )
+        self.assertEqual(result["status"], "ambiguous")
+        self.assertEqual(result["candidate_indices"], [0])
+        self.assertEqual(
+            result["reason"], "same_provider_event_schedule_conflict"
+        )
+
     def test_quarantined_candidate_cannot_be_reused_by_later_provider(self):
         quarantined = self.fixture()
         quarantined["identity_status"] = "ambiguous"
