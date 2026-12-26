@@ -25,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from omega import config as C          # noqa: E402
 from omega import engine as E          # noqa: E402
 from omega import fetch as F           # noqa: E402
-from omega.validation import fixture_identity_status_after_conflicts, confirmed_fixture_kickoff, exclude_conflicted_provider_sources, independent_source_count, provider_observation_conflicts, reconcile_fixture_sources, result_provenance_summary, eligible_result_records, reversed_fixture_duplicate_candidates, source_contributed, wilson_interval, fixture_identity_key  # noqa: E402
+from omega.validation import fixture_identity_status_after_conflicts, confirmed_fixture_kickoff, exclude_conflicted_provider_sources, independent_source_count, provider_observation_conflicts, reconcile_fixture_sources, result_provenance_summary, eligible_result_records, reversed_fixture_duplicate_candidates, source_contributed, wilson_interval, fixture_identity_key, fixture_association_decision, provider_key  # noqa: E402
 from omega.models import MODEL_NAMES   # noqa: E402
 from omega.settlement import build_result_index, build_settlement_diagnostics, resolve_result  # noqa: E402
 
@@ -146,6 +146,58 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
             }
         return merged[key]
 
+    def ensure_observation(comp, fixture_date, home, away, raw_home, raw_away,
+                           source, kickoff, provider_event_id=None):
+        """Associate a resolved provider observation only when the match is unique."""
+        observation = {
+            "comp": comp, "date": fixture_date, "home": home, "away": away,
+            "source": source, "kickoff_utc": kickoff,
+            "provider_event_id": provider_event_id,
+        }
+        existing = list(merged.values())
+        decision = fixture_association_decision(observation, existing)
+        if decision["status"] == "matched":
+            return existing[decision["candidate_indices"][0]]
+
+        base_key = fixture_identity_key(comp, fixture_date, home, away)
+        if decision["status"] == "ambiguous":
+            # Existing plausible candidates are quarantined as well as the
+            # incoming observation. Never let a partial association vote through.
+            for index in decision.get("candidate_indices", []):
+                candidate = existing[index]
+                candidate["identity_status"] = "ambiguous"
+                candidate.setdefault("identity_issues", []).append({
+                    "status": "ambiguous",
+                    "reason": decision["reason"],
+                    "provider": provider_key(source),
+                    "detail": "Provider observation has more than one plausible fixture association.",
+                })
+            suffix = str(provider_event_id or kickoff or fixture_date or "unknown")
+            identity_status = "ambiguous"
+            reason = decision["reason"]
+        elif base_key not in merged:
+            key = base_key
+            identity_status = "resolved"
+            reason = None
+        else:
+            # A distinct same-provider event ID, or incompatible kickoff,
+            # must not overwrite an existing same-day team pairing.
+            suffix = str(provider_event_id or kickoff or fixture_date or "unknown")
+            identity_status = "resolved"
+            reason = "distinct_provider_event_or_incompatible_kickoff"
+
+        if decision["status"] == "ambiguous" or base_key in merged:
+            key = base_key + ("association", provider_key(source), suffix)
+        entry = ensure(key, comp, home, away, raw_home, raw_away)
+        if identity_status == "ambiguous":
+            entry["identity_status"] = "ambiguous"
+            entry.setdefault("identity_issues", []).append({
+                "status": "ambiguous", "reason": reason,
+                "provider": provider_key(source),
+                "detail": "Incoming observation was retained separately because association was not unique.",
+            })
+        return entry
+
     def add_source(entry, name, d, kickoff, raw_home=None, raw_away=None, provider_event_id=None):
         observed = kickoff or d
         entry["sources"][name] = observed
@@ -189,7 +241,7 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
             if not f["kickoff_utc"]:
                 continue
             k = fixture_identity_key(f["comp"], f["date"], f["home"], f["away"])
-            e = ensure(k, f["comp"], f["home"], f["away"], f["home"], f["away"])
+            e = ensure_observation(f["comp"], f["date"], f["home"], f["away"], f["home"], f["away"], "football-data", f["kickoff_utc"])
             add_source(e, "football-data", f["date"], f["kickoff_utc"], f["home"], f["away"])
             if f["bookmakers"] and not e["bookmakers"]:
                 e["bookmakers"] = f["bookmakers"]
@@ -211,7 +263,7 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
             away = resolver.resolve(f["comp"], f["raw_away"])
             if home and away:
                 k = fixture_identity_key(f["comp"], f["date"], home, away)
-                e = ensure(k, f["comp"], home, away, f["raw_home"], f["raw_away"])
+                e = ensure_observation(f["comp"], f["date"], home, away, f["raw_home"], f["raw_away"], "fixturedownload", f["kickoff_utc"], f.get("provider_event_id"))
                 add_source(e, "fixturedownload", f["date"], f["kickoff_utc"], f["raw_home"], f["raw_away"])
                 if not f["kickoff_utc"]:
                     e["time_tbc"] = True
@@ -233,7 +285,7 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
             away = resolver.resolve(f["comp"], f["raw_away"])
             if home and away:
                 k = fixture_identity_key(f["comp"], f["date"], home, away)
-                e = ensure(k, f["comp"], home, away, f["raw_home"], f["raw_away"])
+                e = ensure_observation(f["comp"], f["date"], home, away, f["raw_home"], f["raw_away"], "openfootball", f["kickoff_utc"], f.get("provider_event_id"))
                 add_source(e, "openfootball", f["date"], f["kickoff_utc"], f["raw_home"], f["raw_away"])
                 if not f["kickoff_utc"]:
                     e["time_tbc"] = True
@@ -269,7 +321,7 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
             away = resolver.resolve(f["comp"], f["raw_away"])
             if home and away:
                 k = fixture_identity_key(f["comp"], f["date"], home, away)
-                e = ensure(k, f["comp"], home, away, f["raw_home"], f["raw_away"])
+                e = ensure_observation(f["comp"], f["date"], home, away, f["raw_home"], f["raw_away"], "thesportsdb", f["kickoff_utc"], f.get("provider_event_id"))
                 add_source(e, "thesportsdb", f["date"], f["kickoff_utc"], f["raw_home"], f["raw_away"], f.get("provider_event_id"))
                 n_ok += 1
             else:
@@ -294,7 +346,7 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
                 add_source(merged[k], "openligadb", f["date"], f["kickoff_utc"], f["raw_home"], f["raw_away"], f.get("provider_event_id"))
                 n_add += 1
             else:
-                e = ensure(k, "D1", home, away, f["raw_home"], f["raw_away"])
+                e = ensure_observation("D1", f["date"], home, away, f["raw_home"], f["raw_away"], "openligadb", f["kickoff_utc"], f.get("provider_event_id"))
                 add_source(e, "openligadb", f["date"], f["kickoff_utc"], f["raw_home"], f["raw_away"], f.get("provider_event_id"))
                 e["time_tbc"] = False
                 n_add += 1
