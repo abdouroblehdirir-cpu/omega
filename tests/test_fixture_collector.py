@@ -225,5 +225,37 @@ class FixtureCollectorAssociationTests(unittest.TestCase):
         self.assertIn("openfootball", unresolved_row["sources"])
         self.assertFalse(unresolved_row["verified"])
 
+
+    def test_duplicate_same_provider_rows_without_event_ids_are_quarantined(self):
+        row = {
+            "comp": "E0", "date": "2026-12-27",
+            "home": "Home FC", "away": "Away FC",
+            "kickoff_utc": "2026-12-27T17:00:00Z", "bookmakers": {},
+            "ou25": {}, "ah": {},
+        }
+        empty_feed = lambda *args, **kwargs: []
+
+        with (
+            patch.object(update.F, "fetch_fd_fixtures", return_value=[dict(row), dict(row)]),
+            patch.object(update.F, "fetch_fixturedownload", side_effect=empty_feed),
+            patch.object(update.F, "fetch_openfootball", side_effect=empty_feed),
+            patch.object(update.F, "fetch_tsdb_next", side_effect=empty_feed),
+            patch.object(update.F, "fetch_openligadb", side_effect=empty_feed),
+            patch.object(update.F, "fetch_tsdb", side_effect=empty_feed),
+        ):
+            fixtures, _ = update.collect_fixtures(
+                [{"comp": "E0", "home": "Home FC", "away": "Away FC"}],
+                datetime(2026, 12, 26, 10, 0, tzinfo=timezone.utc),
+                log=lambda *args: None,
+            )
+
+        self.assertEqual(len(fixtures), 2)
+        self.assertTrue(all(row["identity_status"] == "ambiguous"
+                            for row in fixtures))
+        self.assertTrue(all(row["verified"] is False
+                            for row in fixtures))
+        self.assertTrue(all(row["selection_eligible"] is False
+                            for row in fixtures))
+
 if __name__ == "__main__":
     unittest.main()
