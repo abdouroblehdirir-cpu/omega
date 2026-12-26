@@ -121,7 +121,7 @@ class FixtureCollectorAssociationTests(unittest.TestCase):
                 )
             normalized = {
                 (fixture.get("kickoff_utc"), fixture.get("identity_status"),
-                 fixture.get("verified"), tuple(sorted(fixture.get("sources", {}).keys())))
+                 fixture.get("verified"), tuple(sorted(fixture.get("sources") or [])))
                 for fixture in fixtures
             }
             return normalized, fixtures
