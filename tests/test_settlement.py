@@ -64,6 +64,49 @@ class SettlementResolverTests(unittest.TestCase):
         self.assertEqual(result["source"], "feed-a")
         self.assertEqual(result["verification"], "single_source")
 
+    def test_future_forecast_cannot_match_a_prior_nearby_result(self):
+        future_entry = dict(self.entry, date_eat="2026-12-24")
+        result = resolve_result(
+            future_entry, self.index, self.resolver, today_eat=date(2026, 12, 23)
+        )
+        self.assertEqual(result["status"], "not_found")
+        self.assertEqual(result["reason"], "forecast_not_due")
+
+    def test_result_after_today_cannot_settle_a_due_forecast(self):
+        future_rows = [dict(self.history[0], date="2026-12-23")]
+        result = resolve_result(
+            self.entry, build_result_index(future_rows), self.resolver,
+            today_eat=date(2026, 12, 22),
+        )
+        self.assertEqual(result["status"], "not_found")
+        self.assertEqual(result["reason"], "no_matching_result")
+
+    def test_future_forecast_remains_pending_in_live_ledger(self):
+        pending = dict(
+            self.entry, id="P1-future", date_eat="2026-12-24",
+            status="pending", selection_eligible=True,
+        )
+        settled = settle_ledger(
+            [pending], self.index, self.resolver, date(2026, 12, 23),
+            datetime(2026, 12, 23, tzinfo=timezone.utc),
+        )
+        self.assertEqual(settled[0]["status"], "pending")
+        self.assertEqual(
+            settled[0]["settlement_audit"]["reason"], "forecast_not_due"
+        )
+
+    def test_future_forecast_diagnostics_do_not_offer_prior_result_candidate(self):
+        pending = dict(
+            self.entry, id="P1-future-diagnostic",
+            date_eat="2026-12-24", status="pending",
+        )
+        report = build_settlement_diagnostics(
+            [pending], self.index, self.resolver, today_eat=date(2026, 12, 23)
+        )
+        self.assertEqual(report["not_found"], 1)
+        self.assertEqual(report["entries"][0]["reason"], "forecast_not_due")
+        self.assertEqual(report["entries"][0]["candidate_count"], 0)
+
     def test_team_name_variant_resolves_only_when_identity_is_unique(self):
         entry = dict(self.entry, home="Sporting-Braga")
         result = resolve_result(entry, self.index, self.resolver)
