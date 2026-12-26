@@ -47,6 +47,11 @@ def fixture_association_decision(observation: dict, fixtures: list[dict],
         if abs((fixture_day - incoming_day).days) > max_date_days:
             continue
 
+        if fixture.get("identity_status", "resolved") != "resolved":
+            # Never attach new observations to an identity already quarantined.
+            uncertain.append(index)
+            continue
+
         fixture_kickoff = _parse_kickoff(fixture.get("kickoff_utc"))
         if (incoming_kickoff and fixture_kickoff
                 and abs(incoming_kickoff - fixture_kickoff) > timedelta(hours=max_kickoff_hours)):
