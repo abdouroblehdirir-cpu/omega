@@ -45,6 +45,13 @@ class FixtureCollectorAssociationTests(unittest.TestCase):
         evidence = fixtures[0]["source_evidence"]
         self.assertTrue(any(row.get("source") == "fixturedownload"
                             for row in evidence))
+        self.assertEqual(
+            [row["provider"] for row in evidence],
+            sorted(row["provider"] for row in evidence),
+        )
+        self.assertEqual(
+            fixtures[0]["sources"], sorted(fixtures[0]["sources"])
+        )
         self.assertTrue(fixtures[0]["verified"])
 
     def test_same_provider_double_header_is_preserved_and_quarantined(self):
