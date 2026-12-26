@@ -133,7 +133,7 @@ function performanceValidators() {
   assert.ok(start >= 0 && end > start, "performance ledger validators must be present");
   const validatorSource = source.slice(start, end);
   return vm.runInNewContext(
-    validatorSource + "\\n({ validPickSummary, validLiveEntry, validSettledEntry })",
+    validatorSource + "\n({ validPickSummary, validLiveEntry, validSettledEntry })",
     { Number, Array, Object, Math }
   );
 }
