@@ -213,7 +213,7 @@ def _parse_fd_season(text: str, code: str) -> list[dict]:
         d = _ddmmyyyy(row.get("Date", ""))
         hg_i, ag_i = _goal_count(row.get("FTHG")), _goal_count(row.get("FTAG"))
         home, away = (row.get("HomeTeam") or "").strip(), (row.get("AwayTeam") or "").strip()
-        if not d or not home or not away or hg_i is None or ag_i is None:
+        if not _valid_fixture_fields(d, home, away) or hg_i is None or ag_i is None:
             continue
         hs = row.get("HS", "")
         as_ = row.get("AS", "")
@@ -251,7 +251,7 @@ def _parse_fd_extra(text: str, code: str) -> list[dict]:
         home, away = (row.get("Home") or "").strip(), (row.get("Away") or "").strip()
         hg_i, ag_i = _goal_count(row.get("HG")), _goal_count(row.get("AG"))
         league = (row.get("League") or "").strip()
-        if not d or not home or not away or not league or hg_i is None or ag_i is None:
+        if not _valid_fixture_fields(d, home, away) or not league or hg_i is None or ag_i is None:
             continue
         key = f"X-{code}-{slug(league)}"
         out.append({
