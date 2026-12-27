@@ -246,14 +246,28 @@ def _parse_fd_season(text: str, code: str) -> list[dict]:
 def _parse_fd_extra(text: str, code: str) -> list[dict]:
     c_en, c_fr = C.EXTRA_COUNTRIES[code]
     out = []
-    for row in csv.DictReader(io.StringIO(text.lstrip("\ufeff"))):
+    rows = list(csv.DictReader(io.StringIO(text.lstrip("\ufeff"))))
+    # Competition IDs are derived from slugs; quarantine collisions rather than
+    # silently merging distinct leagues into one historical competition.
+    league_names_by_slug: dict[str, set[str]] = {}
+    for row in rows:
+        league = (row.get("League") or "").strip()
+        league_slug = slug(league)
+        if league_slug:
+            league_names_by_slug.setdefault(league_slug, set()).add(league.casefold())
+    colliding_slugs = {
+        league_slug for league_slug, names in league_names_by_slug.items() if len(names) > 1
+    }
+    for row in rows:
         d = _ddmmyyyy(row.get("Date", ""))
         home, away = (row.get("Home") or "").strip(), (row.get("Away") or "").strip()
         hg_i, ag_i = _goal_count(row.get("HG")), _goal_count(row.get("AG"))
         league = (row.get("League") or "").strip()
-        if not _valid_fixture_fields(d, home, away) or not league or hg_i is None or ag_i is None:
+        league_slug = slug(league)
+        if (not _valid_fixture_fields(d, home, away) or not league_slug
+                or league_slug in colliding_slugs or hg_i is None or ag_i is None):
             continue
-        key = f"X-{code}-{slug(league)}"
+        key = f"X-{code}-{league_slug}"
         out.append({
             "comp": key, "date": d, "home": home, "away": away, "hg": hg_i, "ag": ag_i,
             "_result_source": "football-data.co.uk", "_result_verification": "single_source",
