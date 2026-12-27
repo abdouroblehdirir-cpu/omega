@@ -249,3 +249,41 @@ test("prediction renderer accepts complete rated payloads and fails closed on ma
     assert.equal(valid(malformed), false);
   }
 });
+
+
+const PREDICTIONS_PATH = path.join(__dirname, "..", "data", "predictions.json");
+
+test("current prediction snapshot satisfies the renderer's rated-fixture contract", () => {
+  const payload = JSON.parse(fs.readFileSync(PREDICTIONS_PATH, "utf8"));
+  assert.ok(Array.isArray(payload.fixtures), "prediction snapshot must contain fixtures");
+  const renderable = predictionRenderableValidator();
+  const rated = payload.fixtures.filter((fixture) => fixture && fixture.rated === true);
+  assert.ok(rated.length > 0, "snapshot must contain at least one rated fixture");
+  const rejected = rated.filter((fixture) => !renderable(fixture));
+  assert.deepEqual(rejected.map((fixture) => fixture.id), []);
+});
+
+test("rated snapshot probabilities and selected picks reconcile across markets", () => {
+  const payload = JSON.parse(fs.readFileSync(PREDICTIONS_PATH, "utf8"));
+  const rated = payload.fixtures.filter((fixture) => fixture && fixture.rated === true);
+  const near = (a, b) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= 0.0011;
+  for (const fixture of rated) {
+    const p = fixture.probs;
+    const k = fixture.picks;
+    assert.ok(near(p["1x2"].reduce((sum, value) => sum + value, 0), 1), fixture.id + ": 1X2 sum");
+    assert.ok(near(p.dc["1X"], p["1x2"][0] + p["1x2"][1]), fixture.id + ": 1X");
+    assert.ok(near(p.dc.X2, p["1x2"][1] + p["1x2"][2]), fixture.id + ": X2");
+    assert.ok(near(p.dc["12"], p["1x2"][0] + p["1x2"][2]), fixture.id + ": 12");
+    for (const line of ["1.5", "2.5", "3.5"]) {
+      assert.ok(near(p.ou[line][0] + p.ou[line][1], 1), fixture.id + ": O/U " + line);
+    }
+    assert.ok(near(p.btts[0] + p.btts[1], 1), fixture.id + ": BTTS");
+    assert.ok(near(p.dnb[0] + p.dnb[1], 1), fixture.id + ": DNB");
+    assert.equal(fixture.top_pick.pick, k["1x2"][0], fixture.id + ": top pick label");
+    assert.ok(near(fixture.top_pick.p, k["1x2"][1]), fixture.id + ": top pick probability");
+    const safest = k[fixture.safest.market];
+    assert.ok(Array.isArray(safest), fixture.id + ": safest market exists");
+    assert.equal(fixture.safest.pick, safest[0], fixture.id + ": safest pick label");
+    assert.ok(near(fixture.safest.p, safest[1]), fixture.id + ": safest probability");
+  }
+});
