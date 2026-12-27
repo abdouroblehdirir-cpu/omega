@@ -38,8 +38,10 @@ def test_legacy_live_performance_snapshot_fails_closed_until_validated():
     assert "lr.metrics_validated === true" in source
     assert "liveIntegrityNote +" in source
     assert "const roll = liveMetricsValid ? (lr.rolling || {}) : {};" in source
-    assert "const settleBox = liveSettled" in source
-    assert '(livePending ? "warn" : "ok")' in source
+    assert 'const settleBox = !liveMetricsValid' in source
+    assert '(!liveMetricsValid ? "info" : (livePending ? "warn" : "ok"))' in source
+    assert '(liveMetricsValid ? livePending : "—")' in source
+    assert 'liveIntegrityNote +' in source
 
 
 def test_performance_hides_unverified_roi_and_legacy_ledger_counts():
