@@ -488,3 +488,28 @@ class WalkforwardTemporalBoundaryTests(unittest.TestCase):
         self.assertLess(settlement, buffer_update)
         self.assertLess(buffer_update, weight_update)
         self.assertIn("while self.idx < len(self.rows) and self.arr_ord[self.idx] < ordinal:", source)
+
+
+class MarketPickProbabilityConsistencyTests(unittest.TestCase):
+    def test_double_chance_pick_uses_derived_calibrated_1x2_probability(self):
+        from omega.engine import pick_set
+
+        # Deliberately contradictory legacy DC slots must not override the
+        # public DC probabilities derived from calibrated 1X2.
+        p = np.array([0.3925, 0.2573, 0.3501, 0.7924, 0.5688, 0.3378,
+                      0.5955, 0.99, 0.01, 0.02])
+        picks = pick_set(p, [["1-1", 0.116]])
+
+        self.assertEqual(picks["dc"][0], "12")
+        self.assertAlmostEqual(picks["dc"][1], p[0] + p[2], places=7)
+
+    def test_dnb_pick_probability_is_conditional_on_no_draw(self):
+        from omega.engine import pick_set
+
+        p = np.array([0.3925, 0.2573, 0.3501, 0.7924, 0.5688, 0.3378,
+                      0.5955, 0.6499, 0.6075, 0.7427])
+        picks = pick_set(p, [["1-1", 0.116]])
+
+        self.assertEqual(picks["dnb"][0], "H")
+        self.assertAlmostEqual(picks["dnb"][1], p[0] / (p[0] + p[2]), places=7)
+        self.assertGreater(picks["dnb"][1], p[0])
