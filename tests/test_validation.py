@@ -923,6 +923,40 @@ class ResultProvenanceTests(unittest.TestCase):
         self.assertEqual(summary["status"], "single_source")
         self.assertEqual(summary["providers"], ["football-data.co.uk"])
 
+    def test_result_alias_from_same_provider_cannot_claim_independent_verification(self):
+        primary = [{
+            "comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
+            "away": "RB Leipzig", "hg": 2, "ag": 1,
+            "_result_source": "OpenLigaDB",
+            "_result_verification": "single_source",
+        }]
+        secondary = [{
+            "comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
+            "away": "RB Leipzig", "hg": 2, "ag": 1,
+            "_result_source": "OpenLigaDB verification",
+        }]
+        row = reconcile_result_records(primary, secondary)[0]
+        self.assertEqual(row["_result_verification"], "single_source")
+        self.assertEqual(
+            set(row["_result_sources"]),
+            {"OpenLigaDB", "OpenLigaDB verification"},
+        )
+
+    def test_same_provider_conflicting_result_is_still_quarantined(self):
+        primary = [{
+            "comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
+            "away": "RB Leipzig", "hg": 2, "ag": 1,
+            "_result_source": "OpenLigaDB",
+            "_result_verification": "single_source",
+        }]
+        secondary = [{
+            "comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
+            "away": "RB Leipzig", "hg": 1, "ag": 1,
+            "_result_source": "OpenLigaDB verification",
+        }]
+        row = reconcile_result_records(primary, secondary)[0]
+        self.assertEqual(row["_result_verification"], "conflict")
+
     def test_empty_result_provenance_is_unavailable(self):
         summary = result_provenance_summary([])
         self.assertEqual(summary["total"], 0)
