@@ -134,13 +134,17 @@ def top_scores(m: np.ndarray, n: int = 6):
 def pick_set(p: np.ndarray, top_scores_list) -> dict:
     h, d_, a = float(p[0]), float(p[1]), float(p[2])
     o15, o25, o35, btts = float(p[3]), float(p[4]), float(p[5]), float(p[6])
-    dc1x, dcx2, dc12 = float(p[7]), float(p[8]), float(p[9])
+    # Double chance is derived from the calibrated 1X2 distribution so the
+    # selected pick and displayed market probabilities share one source.
+    dc1x, dcx2, dc12 = h + d_, d_ + a, h + a
     picks = {}
     picks["1x2"] = ("1" if h >= d_ and h >= a else ("X" if d_ >= a else "2"), max(h, d_, a))
     dcp = {"1X": dc1x, "X2": dcx2, "12": dc12}
     k = max(dcp, key=dcp.get)
     picks["dc"] = (k, dcp[k])
-    picks["dnb"] = ("H" if h >= a else "A", max(h, a))
+    # DNB probabilities are conditional on the match not finishing level.
+    non_draw = max(h + a, 1e-9)
+    picks["dnb"] = ("H" if h >= a else "A", max(h, a) / non_draw)
     picks["ou15"] = ("O1.5" if o15 >= 0.5 else "U1.5", max(o15, 1 - o15))
     picks["ou25"] = ("O2.5" if o25 >= 0.5 else "U2.5", max(o25, 1 - o25))
     picks["ou35"] = ("O3.5" if o35 >= 0.5 else "U3.5", max(o35, 1 - o35))
