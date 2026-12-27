@@ -295,7 +295,8 @@ def _parse_openligadb_season(payload: str, resolver: "TeamResolver", comp: str =
         if not isinstance(team1, str) or not isinstance(team2, str) or not team1.strip() or not team2.strip():
             continue
         home, away = resolver.resolve(comp, team1), resolver.resolve(comp, team2)
-        if not home or not away:
+        # Alias resolution must never turn a real fixture into a self-match.
+        if not home or not away or home == away:
             continue
 
         results = match.get("matchResults")
