@@ -509,8 +509,13 @@ def reconcile_result_records(primary_matches: list[dict], secondary_matches: lis
 
         if len(candidates) == 1:
             other = candidates[0]
-            provider = str(other.get("_result_source") or "OpenLigaDB")
-            sources.add(provider)
+            other_sources = set(other.get("_result_sources") or
+                                [other.get("_result_source") or "OpenLigaDB"])
+            sources.update(other_sources)
+            # Aliases and endpoints from the same upstream provider are not
+            # independent corroboration. Count normalized provider identities,
+            # not raw source labels, before upgrading provenance.
+            providers = {provider_key(source) for source in sources if provider_key(source)}
             primary_score = (_result_score(row.get("hg")), _result_score(row.get("ag")))
             secondary_score = (_result_score(other.get("hg")), _result_score(other.get("ag")))
             same_score = (
@@ -518,11 +523,10 @@ def reconcile_result_records(primary_matches: list[dict], secondary_matches: lis
                 and None not in secondary_score
                 and primary_score == secondary_score
             )
-            row["_result_verification"] = (
-                "conflict" if not same_score or previous == "conflict"
-                else "independently_verified"
-            )
-            if same_score and row["_result_verification"] == "independently_verified":
+            if not same_score or previous == "conflict":
+                row["_result_verification"] = "conflict"
+            elif len(providers) >= 2:
+                row["_result_verification"] = "independently_verified"
                 row["_result_source"] = "+".join(sorted(sources))
         elif len(candidates) > 1:
             providers = sorted({str(item.get("_result_source") or "OpenLigaDB")
