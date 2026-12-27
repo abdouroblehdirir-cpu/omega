@@ -162,15 +162,17 @@
         kv(t("settlement_review"), O.int(settlementAudit.needs_review || 0), (settlementAudit.needs_review || 0) ? "orange" : "lime") +
         "</div><p class=\"tbl-note\">" + esc(t("settlement_audit_note")) + "</p></div>"
       : "";
-    const settleBox = liveSettled
-      ? '<p class="tbl-note">' + esc(t("settle_box_text")) + "</p>"
-      : '<div class="settle-box"><h3 class="settle-title">' + esc(t("settle_box_title")) + "</h3><p>" + esc(t("settle_box_text")) + '</p><p class="settle-meta">' + esc(t("settle_waiting", { pending: livePending, d: firstPendingTxt })) + "</p>" +
-        (voidCount ? '<p class="settle-meta">' + esc(t("settle_void_note", { void: voidCount })) + "</p>" : "") +
-        settleTimeline +
-        '<p class="settle-meta">' + esc(t("settle_wf_lead")) + "</p></div>";
+    const settleBox = !liveMetricsValid
+      ? ""
+      : liveSettled
+        ? '<p class="tbl-note">' + esc(t("settle_box_text")) + "</p>"
+        : '<div class="settle-box"><h3 class="settle-title">' + esc(t("settle_box_title")) + "</h3><p>" + esc(t("settle_box_text")) + '</p><p class="settle-meta">' + esc(t("settle_waiting", { pending: livePending, d: firstPendingTxt })) + "</p>" +
+          (voidCount ? '<p class="settle-meta">' + esc(t("settle_void_note", { void: voidCount })) + "</p>" : "") +
+          settleTimeline +
+          '<p class="settle-meta">' + esc(t("settle_wf_lead")) + "</p></div>";
 
     const tiles = '<section class="section" id="live" aria-labelledby="live-title">' +
-      '<div class="sec-head"><h2 class="sec-title grad-text" id="live-title">' + esc(t("live_record_title")) + '</h2><span class="badge ' + (livePending ? "warn" : "ok") + '"><span class="dot"></span>' + livePending + " " + esc(t("pending")) + "</span></div>" +
+      '<div class="sec-head"><h2 class="sec-title grad-text" id="live-title">' + esc(t("live_record_title")) + '</h2><span class="badge ' + (!liveMetricsValid ? "info" : (livePending ? "warn" : "ok")) + '"><span class="dot"></span>' + (liveMetricsValid ? livePending : "—") + " " + esc(t("pending")) + "</span></div>" +
       '<p class="sec-sub">' + esc(t("live_record_note")) + "</p>" +
       liveIntegrityNote +
       liveSampleNote +
