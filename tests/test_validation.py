@@ -978,6 +978,26 @@ class OpenLigaDBParserTests(unittest.TestCase):
         def resolve(self, comp, name):
             return {"FC Bayern München": "Bayern Munich", "RB Leipzig": "RB Leipzig"}.get(name)
 
+    def test_aliases_resolving_both_sides_to_same_team_are_rejected(self):
+        class CollidingResolver:
+            def resolve(self, comp, name):
+                return "Bayern Munich"
+
+        payload = [{
+            "matchIsFinished": True,
+            "matchDateTime": "2025-08-22T20:30:00",
+            "team1": {"teamName": "Bayern"},
+            "team2": {"teamName": "FC Bayern München"},
+            "matchResults": [{
+                "resultTypeKind": "After90Minutes",
+                "pointsTeam1": 2, "pointsTeam2": 1,
+            }],
+        }]
+        self.assertEqual(
+            _parse_openligadb_season(json.dumps(payload), CollidingResolver()),
+            [],
+        )
+
     def test_selects_regulation_time_not_penalties(self):
         payload = [{
             "matchIsFinished": True,
