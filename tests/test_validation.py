@@ -393,10 +393,10 @@ class HistoricalScoreParsingTests(unittest.TestCase):
 
     def test_extra_league_parser_quarantines_distinct_leagues_with_same_slug(self):
         payload = (
-            "Date,Home,Away,HG,AG,League\\n"
-            "01/08/2026,Home A,Away A,1,0,Premier Division\\n"
-            "02/08/2026,Home B,Away B,2,0,Premier-Division\\n"
-            "03/08/2026,Home C,Away C,3,0,National League\\n"
+            "Date,Home,Away,HG,AG,League\n"
+            "01/08/2026,Home A,Away A,1,0,Premier Division\n"
+            "02/08/2026,Home B,Away B,2,0,Premier-Division\n"
+            "03/08/2026,Home C,Away C,3,0,National League\n"
         )
         rows = _parse_fd_extra(payload, "IRL")
         self.assertEqual(len(rows), 1)
@@ -405,9 +405,9 @@ class HistoricalScoreParsingTests(unittest.TestCase):
 
     def test_extra_league_parser_rejects_league_names_without_slug(self):
         payload = (
-            "Date,Home,Away,HG,AG,League\\n"
-            "01/08/2026,Home A,Away A,1,0,!!!\\n"
-            "02/08/2026,Home B,Away B,2,0,National League\\n"
+            "Date,Home,Away,HG,AG,League\n"
+            "01/08/2026,Home A,Away A,1,0,!!!\n"
+            "02/08/2026,Home B,Away B,2,0,National League\n"
         )
         rows = _parse_fd_extra(payload, "IRL")
         self.assertEqual(len(rows), 1)
