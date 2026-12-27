@@ -360,6 +360,16 @@ class HistoricalScoreParsingTests(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual((rows[0]["hg"], rows[0]["ag"]), (2, 0))
 
+    def test_main_league_parser_rejects_same_team_after_name_normalization(self):
+        payload = (
+            "Date,HomeTeam,AwayTeam,FTHG,FTAG\\n"
+            "01/08/2026,North City FC,North City,2,0\\n"
+            "02/08/2026,Valid Home,Valid Away,1,0\\n"
+        )
+        rows = _parse_fd_season(payload, "E0")
+        self.assertEqual(len(rows), 1)
+        self.assertEqual((rows[0]["home"], rows[0]["away"]), ("Valid Home", "Valid Away"))
+
     def test_extra_league_parser_rejects_fractional_and_nonfinite_goals(self):
         payload = (
             "Date,Home,Away,HG,AG,League\n"
@@ -370,6 +380,16 @@ class HistoricalScoreParsingTests(unittest.TestCase):
         rows = _parse_fd_extra(payload, "IRL")
         self.assertEqual(len(rows), 1)
         self.assertEqual((rows[0]["hg"], rows[0]["ag"]), (1, 0))
+
+    def test_extra_league_parser_rejects_same_team_after_name_normalization(self):
+        payload = (
+            "Date,Home,Away,HG,AG,League\\n"
+            "01/08/2026,North City FC,North City,2,0,Premier Division\\n"
+            "02/08/2026,Valid Home,Valid Away,1,0,Premier Division\\n"
+        )
+        rows = _parse_fd_extra(payload, "IRL")
+        self.assertEqual(len(rows), 1)
+        self.assertEqual((rows[0]["home"], rows[0]["away"]), ("Valid Home", "Valid Away"))
 
 
 class SourceContributionTests(unittest.TestCase):
