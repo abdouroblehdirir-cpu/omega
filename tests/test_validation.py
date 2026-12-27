@@ -1132,6 +1132,16 @@ class StrictTeamResolutionTests(unittest.TestCase):
         ])
         self.assertIsNone(resolver.resolve("D1", "Köln"))
 
+    def test_global_alias_cannot_resolve_outside_its_competition(self):
+        resolver = TeamResolver([
+            {"comp": "D1", "home": "Bayern Munich", "away": "Leverkusen"},
+            {"comp": "E0", "home": "Arsenal", "away": "Chelsea"},
+        ])
+        result = resolver.resolve_detail("E0", "Bayern München")
+        self.assertEqual(result["status"], "unresolved")
+        self.assertIsNone(result["team"])
+        self.assertEqual(result["reason"], "no_exact_identity_match")
+
     def test_generic_club_names_are_not_accepted_as_unique_aliases(self):
         resolver = TeamResolver([
             {"comp": "ES1", "home": "Ath Madrid", "away": "La Coruna"},
