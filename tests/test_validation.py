@@ -391,6 +391,28 @@ class HistoricalScoreParsingTests(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual((rows[0]["home"], rows[0]["away"]), ("Valid Home", "Valid Away"))
 
+    def test_extra_league_parser_quarantines_distinct_leagues_with_same_slug(self):
+        payload = (
+            "Date,Home,Away,HG,AG,League\\n"
+            "01/08/2026,Home A,Away A,1,0,Premier Division\\n"
+            "02/08/2026,Home B,Away B,2,0,Premier-Division\\n"
+            "03/08/2026,Home C,Away C,3,0,National League\\n"
+        )
+        rows = _parse_fd_extra(payload, "IRL")
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["_league"], "National League")
+        self.assertEqual(rows[0]["comp"], "X-IRL-national-league")
+
+    def test_extra_league_parser_rejects_league_names_without_slug(self):
+        payload = (
+            "Date,Home,Away,HG,AG,League\\n"
+            "01/08/2026,Home A,Away A,1,0,!!!\\n"
+            "02/08/2026,Home B,Away B,2,0,National League\\n"
+        )
+        rows = _parse_fd_extra(payload, "IRL")
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["_league"], "National League")
+
 
 class SourceContributionTests(unittest.TestCase):
     def test_successful_nonempty_fixture_feed_counts(self):
