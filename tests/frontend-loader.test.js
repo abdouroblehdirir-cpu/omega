@@ -369,3 +369,14 @@ test("prediction value board hides historical ROI unless explicitly verified", (
   const source = fs.readFileSync(path.join(__dirname, "..", "assets", "js", "prediction.js"), "utf8");
   assert.match(source, /perfV\.status !== "verified" \|\| perfV\.roi == null/);
 });
+
+
+test("prediction odds badge and drawer disclose unverified quote timing", () => {
+  const source = fs.readFileSync(path.join(__dirname, "..", "assets", "js", "prediction.js"), "utf8");
+  assert.match(source, /f\.odds_provenance && f\.odds_provenance\.eligible === true\) badges\.push/);
+  assert.match(source, /b_odds_unverified/);
+  assert.match(source, /const timingNote = f\.odds_provenance/);
+  assert.match(source, /t\("odds_timing_unverified"\)/);
+  const translations = fs.readFileSync(path.join(__dirname, "..", "assets", "js", "i18n.js"), "utf8");
+  assert.match(translations, /b_odds_unverified: \["Odds timing unverified", "Horaire des cotes non vérifié"\]/);
+});
