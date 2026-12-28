@@ -669,7 +669,7 @@ class RollingModelStabilityTests(unittest.TestCase):
 
 class LeagueSkillAggregationTests(unittest.TestCase):
     def test_league_skill_tracks_model_and_baselines_on_same_oos_sample(self):
-        from omega.engine import aggregate, MODEL_NAMES
+        from omega.engine import aggregate, MODEL_NAMES, league_skill_metrics
 
         record = {
             "d": "2026-12-20", "c": "E0", "h": "Home FC", "a": "Away FC",
