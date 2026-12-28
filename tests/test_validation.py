@@ -9,7 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from omega.fetch import TeamResolver, _parse_fd_extra, _parse_fd_season, _parse_openfootball_result_season, _parse_openligadb_season, reconcile_openligadb_history, _deduplicate_history_records, _num
-from omega.validation import confirmed_fixture_kickoff, agreeing_sources, exclude_conflicted_provider_sources, independent_source_count, provider_observation_conflicts, fixture_identity_status_after_conflicts, reconcile_fixture_sources, reconcile_result_records, result_provenance_summary, reversed_fixture_duplicate_candidates, source_contributed, wilson_interval, fixture_identity_key, fixture_association_decision
+from omega.validation import confirmed_fixture_kickoff, agreeing_sources, exclude_conflicted_provider_sources, independent_source_count, provider_observation_conflicts, fixture_identity_status_after_conflicts, reconcile_fixture_sources, reconcile_result_records, result_provenance_summary, reversed_fixture_duplicate_candidates, source_contributed, wilson_interval, fixture_identity_key, fixture_association_decision, validate_predictions_payload_contract
 from omega.engine import calibration_diagnostics, fixture_payload, weighting_diagnostics
 from omega.update import assert_unique_fixture_ids, build_news, live_record, pipeline_quality, settle_ledger, walkforward_record
 
@@ -2215,3 +2215,54 @@ class FixtureIdentityKeyTests(unittest.TestCase):
         baseline = fixture_identity_key("E0", "2026-12-26", "Arsenal", "Chelsea")
         self.assertNotEqual(baseline, fixture_identity_key("FA_CUP", "2026-12-26", "Arsenal", "Chelsea"))
         self.assertNotEqual(baseline, fixture_identity_key("E0", "2026-12-26", "Chelsea", "Arsenal"))
+
+
+
+class PredictionSnapshotSchemaContractTests(unittest.TestCase):
+    def valid_payload(self):
+        return {
+            "schema_version": 2,
+            "generated_at": "2026-12-29T17:00:00Z",
+            "today_eat": "2026-12-29",
+            "dates": ["2026-12-29"],
+            "fixtures": [{
+                "id": "E0-home-away-2026-12-29",
+                "verified": True,
+                "identity_status": "resolved",
+                "selection_eligible": True,
+                "source_conflicts": [],
+            }],
+        }
+
+    def test_current_schema_accepts_complete_fixture_contract(self):
+        validate_predictions_payload_contract(self.valid_payload())
+
+    def test_missing_eligibility_field_is_rejected(self):
+        payload = self.valid_payload()
+        del payload["fixtures"][0]["selection_eligible"]
+        with self.assertRaisesRegex(ValueError, "selection_eligible"):
+            validate_predictions_payload_contract(payload)
+
+    def test_non_boolean_eligibility_is_rejected(self):
+        payload = self.valid_payload()
+        payload["fixtures"][0]["selection_eligible"] = None
+        with self.assertRaisesRegex(ValueError, "must be boolean"):
+            validate_predictions_payload_contract(payload)
+
+    def test_invalid_identity_status_is_rejected(self):
+        payload = self.valid_payload()
+        payload["fixtures"][0]["identity_status"] = "unknown"
+        with self.assertRaisesRegex(ValueError, "invalid identity_status"):
+            validate_predictions_payload_contract(payload)
+
+    def test_source_conflicts_must_remain_a_list(self):
+        payload = self.valid_payload()
+        payload["fixtures"][0]["source_conflicts"] = None
+        with self.assertRaisesRegex(ValueError, "source_conflicts must be a list"):
+            validate_predictions_payload_contract(payload)
+
+    def test_unversioned_legacy_payload_is_not_mistaken_for_current_schema(self):
+        payload = self.valid_payload()
+        payload.pop("schema_version")
+        with self.assertRaisesRegex(ValueError, "unsupported schema_version"):
+            validate_predictions_payload_contract(payload)
