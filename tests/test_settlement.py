@@ -325,6 +325,18 @@ class LiveForecastSnapshotLifecycleTests(unittest.TestCase):
         )
         self.assertEqual(entry["source_evidence"], evidence)
 
+    def test_new_entry_preserves_provider_event_identity_evidence(self):
+        evidence = [{
+            "source": "openligadb", "provider": "openligadb",
+            "observed": "2026-12-30T15:00:00Z",
+            "provider_event_id": "match-42",
+        }]
+        entry = build_live_entry(
+            self.fixture(source_evidence=evidence),
+            datetime(2026, 12, 29, 12, 0, tzinfo=timezone.utc),
+        )
+        self.assertEqual(entry["source_evidence"], evidence)
+
     def test_refresh_never_overwrites_existing_fixture_snapshot(self):
         now = datetime(2026, 12, 29, 12, 0, tzinfo=timezone.utc)
         original = build_live_entry(self.fixture(), now)
