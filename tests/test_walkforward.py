@@ -335,6 +335,9 @@ class WalkforwardHistoricalOddsIsolationTests(unittest.TestCase):
             def advance_until(self, ordinal):
                 self.idx = sum(1 for value in self.arr_ord if value < ordinal)
 
+            def prepare_team_state(self, team, ordinal):
+                return None
+
             def fit_for(self, ordinal):
                 return True
 
