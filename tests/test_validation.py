@@ -356,6 +356,20 @@ class HistoricalDuplicateScoreTests(unittest.TestCase):
         self.assertEqual(summary["model_eligible"], 0)
         self.assertEqual(summary["unclassified"], 0)
 
+    def test_distinct_same_provider_event_ids_are_not_collapsed(self):
+        first = {"comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
+                 "away": "RB Leipzig", "hg": 2, "ag": 0,
+                 "_result_source": "provider-a",
+                 "_provider_event_ids": {"provider-a": "event-100"}}
+        second = dict(first, _provider_event_ids={"provider-a": "event-200"})
+        result = _deduplicate_history_records([first, second])
+        self.assertEqual(len(result), 2)
+        self.assertEqual(
+            {row["_provider_event_ids"]["provider-a"] for row in result},
+            {"event-100", "event-200"},
+        )
+        self.assertTrue(all(row["_result_verification"] == "single_source" for row in result))
+
     def test_provider_aliases_do_not_create_independent_verification(self):
         row = {"comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
                "away": "RB Leipzig", "hg": 2, "ag": 0,
