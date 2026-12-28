@@ -263,7 +263,7 @@ class LiveLedgerMetricIntegrityTests(unittest.TestCase):
     def valid_entry(self):
         return {
             "status": "settled", "selection_eligible": True,
-            "settlement_verification": "single_source", "date_eat": "2026-12-22",
+            "settlement_verification": "independently_verified", "date_eat": "2026-12-22",
             "score": [2, 0], "p1x2": [0.7, 0.2, 0.1],
             "top_hit": True, "safest_hit": True, "brier": 0.14,
             "logloss": -math.log(0.7),
