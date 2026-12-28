@@ -86,7 +86,8 @@ UK_TZ = "Europe/London"
 
 # --------------------------------------------------------------- fixtures ----
 FIXTURE_HORIZON_DAYS = 12     # show / predict fixtures in the next N days
-MIN_TEAM_HISTORY_MATCHES = 5  # each side must have this many prior league matches to be rated
+MIN_TEAM_HISTORY_MATCHES = 5  # each side must have this many recent prior league matches to be rated
+TEAM_HISTORY_MAX_AGE_DAYS = 540  # ignore and reset team state after 18 months outside a competition
 
 # ------------------------------------------------------------ backtest -------
 BACKTEST_START_MAIN = "2024-08-01"    # walk-forward window, main divisions
