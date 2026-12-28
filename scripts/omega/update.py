@@ -73,6 +73,31 @@ def feed_audit_fields(stats: dict) -> dict:
             "records_seen": records_seen, "fixtures_emitted": fixtures_emitted}
 
 
+def competition_engine_eligibility(by_comp: dict, comps: dict,
+                                    minimum: int | None = None) -> tuple[set[str], dict]:
+    """Make the historical competition threshold explicit and report every exclusion."""
+    threshold = C.MIN_COMPETITION_HISTORY_MATCHES if minimum is None else int(minimum)
+    eligible = set()
+    excluded = []
+    for comp, rows in sorted(by_comp.items()):
+        reasons = []
+        if len(rows) < threshold:
+            reasons.append("below_minimum_history")
+        if comp not in comps:
+            reasons.append("competition_metadata_missing")
+        if reasons:
+            excluded.append({"competition": comp, "eligible_matches": len(rows), "reasons": reasons})
+        else:
+            eligible.add(comp)
+    return eligible, {
+        "minimum_eligible_matches": threshold,
+        "competitions_with_eligible_history": len(by_comp),
+        "competitions_modelled": len(eligible),
+        "competitions_excluded": len(excluded),
+        "excluded": excluded,
+    }
+
+
 def pipeline_quality(history_status: dict, fixture_status: dict, gate_ok: bool,
                     result_provenance: dict | None = None) -> dict:
     """Separate snapshot completion from feed, fixture, and historical-result quality."""
@@ -924,16 +949,16 @@ def main() -> int:
 
     # 3) walk-forward audit
     engines, starts = {}, {}
-    for c, rows in by_comp.items():
-        if len(rows) < 120 or c not in comps:
-            continue
+    eligible_competitions, competition_coverage = competition_engine_eligibility(by_comp, comps)
+    for c in sorted(eligible_competitions):
+        rows = by_comp[c]
         grp = comps[c]["group"]
         st = E.day_ord(C.BACKTEST_START_MAIN if grp == "main" else C.BACKTEST_START_EXTRA)
         if st > today_eat.date().toordinal() - 200:
             st = today_eat.date().toordinal() - 200
         engines[c] = E.CompEngine(c, rows)
         starts[c] = st
-    log(f"[omega] engines: {len(engines)} competitions")
+    log(f"[omega] engines: {len(engines)} competitions; excluded: {competition_coverage['excluded']}")
     records, weights, calib, buffer = E.run_walkforward(engines, starts, log)
     t_wf = time.time()
     log(f"[walkforward] done in {time.time() - t0:.1f}s, {len(records)} out-of-sample forecasts")
@@ -1084,7 +1109,10 @@ def main() -> int:
         "historical_records_total": len(matches),
         "historical_excluded_from_model": excluded_model_rows,
         "competitions_total": len(comps),
-        "competitions_history": len(engines), "walkforward_matches": agg["n"],
+        "competitions_with_eligible_history": len(by_comp),
+        "competitions_history": len(engines),
+        "competitions_excluded_from_walkforward": competition_coverage["competitions_excluded"],
+        "walkforward_matches": agg["n"],
         "fixtures_total": len(fixtures_payload), "fixtures_rated": len(rated),
         "fixtures_with_odds": sum(1 for f in fixtures_payload if f.get("books")),
         "fixtures_verified": sum(1 for f in fixtures_payload if f.get("verified")),
@@ -1169,7 +1197,8 @@ def main() -> int:
         "generated_at_eat": today_eat.strftime("%Y-%m-%d %H:%M"),
         "today_eat": today_eat.strftime("%Y-%m-%d"), "refresh_minutes": 30,
         "site": C.SITE_URL, "repo": C.REPO,
-        "counts": counts, "result_provenance": result_provenance, "sources": {"history": hist_status, "fixtures": fix_status},
+        "counts": counts, "competition_coverage": competition_coverage,
+        "result_provenance": result_provenance, "sources": {"history": hist_status, "fixtures": fix_status},
         "weights": mw, "weighting": perf["weighting"], "calibration": calib, "gate_ok": gate_ok, "gate": gate,
         "current_season": perf["season_record"]["season"],
     }
@@ -1193,7 +1222,8 @@ def main() -> int:
         # "ok" means the snapshot completed and can be loaded atomically by the
         # frontend; pipeline_status separately reports degraded source/model quality.
         "status": "ok", **quality, "last_run_utc": meta["generated_at"], "duration_s": round(time.time() - t0, 1),
-        "history": hist_status, "fixtures": fix_status, "counts": counts, "gate_ok": gate_ok,
+        "history": hist_status, "fixtures": fix_status, "counts": counts,
+        "competition_coverage": competition_coverage, "gate_ok": gate_ok,
     }
     sizes["health"] = write_json(C.DATA_DIR / "health.json", health)
     log(f"[omega] wrote {sizes}")
