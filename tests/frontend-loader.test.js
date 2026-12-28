@@ -347,3 +347,9 @@ test("homepage suppresses unvalidated live metrics and malformed rated fixtures"
   assert.match(home, /renderableRatedFixture\(f\)/);
   assert.match(home, /f\.verified === true && renderableRatedFixture\(f\)/);
 });
+
+
+test("fixture summary counts only fully renderable rated predictions", () => {
+  const source = fs.readFileSync(path.join(__dirname, "..", "assets", "js", "prediction.js"), "utf8");
+  assert.match(source, /const rated = list\.filter\(isRenderableRatedFixture\);/);
+});
