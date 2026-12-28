@@ -77,6 +77,9 @@ class CompetitionHistoryEligibilityTests(unittest.TestCase):
         self.assertEqual(report["competitions_with_eligible_history"], 3)
         self.assertEqual(report["competitions_modelled"], 1)
         self.assertEqual(report["competitions_excluded"], 2)
+        self.assertEqual(report["eligible"], [
+            {"competition": "EXACT", "eligible_matches": 120},
+        ])
         self.assertEqual(report["excluded"], [
             {"competition": "BELOW", "eligible_matches": 119,
              "reasons": ["below_minimum_history"]},
