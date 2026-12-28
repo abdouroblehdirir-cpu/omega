@@ -176,6 +176,7 @@
     b_identity_unresolved: ["Team identity unresolved", "Identité de l’équipe non résolue"],
     b_identity_note: ["At least one team could not be matched unambiguously to a canonical competition team. This fixture is not verified or eligible for prediction shortlists.", "Au moins une équipe n’a pas pu être associée sans ambiguïté à une équipe officielle de la compétition. Ce match n’est ni vérifié ni admissible aux sélections."],
     b_odds: ["Verified odds available", "Cotes vérifiées disponibles"],
+    b_odds_unverified: ["Odds timing unverified", "Horaire des cotes non vérifié"],
     b_no_odds: ["No verified odds", "Aucune cote vérifiée"],
     odds_unavailable: ["No bookmaker prices: value not assessed.", "Aucune cote bookmaker : valeur non évaluée."],
     b_unrated: ["Outside rated coverage", "Hors couverture notée"],
