@@ -17,10 +17,10 @@ class SettlementResolverTests(unittest.TestCase):
         self.history = [
             {"comp": "P1", "date": "2026-12-22", "home": "Sporting Braga",
              "away": "Academico de Viseu", "hg": 2, "ag": 0,
-             "_result_source": "feed-a", "_result_verification": "single_source"},
+             "_result_source": "feed-a", "_result_verification": "independently_verified"},
             {"comp": "P1", "date": "2026-12-22", "home": "Sporting Braga",
              "away": "Academico de Viseu", "hg": 2, "ag": 0,
-             "_result_source": "feed-a", "_result_verification": "single_source"},
+             "_result_source": "feed-a", "_result_verification": "independently_verified"},
         ]
         self.index = build_result_index(self.history)
         self.resolver = TeamResolver(self.history)
@@ -45,6 +45,12 @@ class SettlementResolverTests(unittest.TestCase):
             row["_result_verification"] for row in indexed
         })
 
+    def test_single_source_result_cannot_settle_a_live_forecast(self):
+        rows = [dict(self.history[0], _result_verification="single_source")]
+        result = resolve_result(self.entry, build_result_index(rows), self.resolver)
+        self.assertEqual(result["status"], "not_found")
+        self.assertEqual(result["reason"], "no_matching_result")
+
     def test_only_explicitly_eligible_provenance_enters_model_training(self):
         rows = [
             dict(self.history[0], _result_verification="single_source"),
@@ -62,7 +68,7 @@ class SettlementResolverTests(unittest.TestCase):
         self.assertEqual(result["status"], "settled")
         self.assertEqual(result["score"], [2, 0])
         self.assertEqual(result["source"], "feed-a")
-        self.assertEqual(result["verification"], "single_source")
+        self.assertEqual(result["verification"], "independently_verified")
 
     def test_future_forecast_cannot_match_a_prior_nearby_result(self):
         future_entry = dict(self.entry, date_eat="2026-12-24")
@@ -228,7 +234,7 @@ class LiveLedgerScoringTests(unittest.TestCase):
         history = [{
             "comp": "P1", "date": "2026-12-22", "home": "Sporting Braga",
             "away": "Academico de Viseu", "hg": 2, "ag": 0,
-            "_result_source": "feed-a", "_result_verification": "single_source",
+            "_result_source": "feed-a", "_result_verification": "independently_verified",
         }]
         resolver = TeamResolver(history)
         index = build_result_index(history)
