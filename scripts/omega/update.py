@@ -137,7 +137,7 @@ def write_json(path, obj, compact=True):
 def collect_fixtures(matches: list[dict], now: datetime, log=log):
     today_eat = now.astimezone(EAT).date()
     horizon = now + timedelta(days=C.FIXTURE_HORIZON_DAYS)
-    resolver = F.TeamResolver(matches)
+    resolver = F.TeamResolver(eligible_result_records(matches))
     sources = {}
     merged: dict[tuple, dict] = {}
 
