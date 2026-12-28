@@ -25,6 +25,42 @@ class CompetitionCoverageAuditTests(unittest.TestCase):
             "reasons": ["below_minimum_history"],
         }])
 
+
+    def test_threshold_sensitivity_rebuilds_each_cohort_and_reports_metrics(self):
+        from unittest.mock import patch
+        from omega import update
+
+        calls = []
+        class FakeEngine:
+            def __init__(self, comp, rows):
+                calls.append(("engine", comp, len(rows)))
+        def fake_walkforward(engines, starts, log):
+            calls.append(("walkforward", tuple(sorted(engines)), tuple(sorted(starts))))
+            return ([{"dummy": True}], None, None, None)
+        def fake_aggregate(records, comps):
+            return {"n": 10, "logloss": 8.0, "brier": 4.0,
+                    "base_ll": 9.0, "base_brier": 5.0}
+
+        by_comp = {"league-a": [{}] * 120, "league-b": [{}] * 90}
+        comps = {"league-a": {"group": "main"}, "league-b": {"group": "extra"}}
+        starts = {"league-a": 100, "league-b": 200}
+        with patch.object(update.E, "CompEngine", FakeEngine), \\
+             patch.object(update.E, "run_walkforward", side_effect=fake_walkforward), \\
+             patch.object(update.E, "aggregate", side_effect=fake_aggregate):
+            result = update.competition_threshold_sensitivity(
+                by_comp, comps, starts, thresholds=(90, 120)
+            )
+        self.assertEqual([item["minimum_history_matches"] for item in result["thresholds"]], [90, 120])
+        self.assertEqual([item["competitions_modelled"] for item in result["thresholds"]], [2, 1])
+        self.assertEqual([item["logloss"] for item in result["thresholds"]], [0.8, 0.8])
+        self.assertEqual(sum(1 for call in calls if call[0] == "walkforward"), 2)
+        self.assertEqual(result["method"], "independent_fresh_engine_walkforward_per_threshold")
+
+    def test_threshold_sensitivity_rejects_nonpositive_thresholds(self):
+        from omega.update import competition_threshold_sensitivity
+        with self.assertRaises(ValueError):
+            competition_threshold_sensitivity({}, {}, {}, thresholds=(0, 120))
+
     def test_history_volume_buckets_and_group_coverage_are_reported(self):
         eligible, audit = competition_engine_eligibility(
             {
