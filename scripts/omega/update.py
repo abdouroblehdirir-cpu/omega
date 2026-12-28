@@ -507,18 +507,39 @@ def settle_ledger(live: list[dict], results_index: dict, resolver, today_eat: da
         # settle them as part of the public live-prediction record.
         if entry.get("selection_eligible") is not True:
             continue
-        outcome = resolve_result(entry, results_index, resolver, today_eat=today_eat)
         try:
             forecast_date = date.fromisoformat(str(entry.get("date_eat", "")))
             age_days = (today_eat - forecast_date).days
         except (TypeError, ValueError):
+            forecast_date = None
             age_days = None
+
+        # A result must not settle a pre-match forecast before its scheduled
+        # kickoff. New entries carry canonical UTC kickoff; legacy entries
+        # without it fail closed for the remainder of their scheduled EAT day.
+        kickoff_text = entry.get("kickoff_utc")
+        kickoff_dt = None
+        kickoff_valid = False
+        if isinstance(kickoff_text, str):
+            try:
+                kickoff_dt = datetime.strptime(kickoff_text, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+                kickoff_valid = kickoff_dt.strftime("%Y-%m-%dT%H:%M:%SZ") == kickoff_text
+            except ValueError:
+                pass
+        if kickoff_valid and now.astimezone(UTC) <= kickoff_dt:
+            outcome = {"status": "not_found", "reason": "forecast_not_due_kickoff", "candidate_count": 0}
+        elif not kickoff_valid and forecast_date is not None and today_eat <= forecast_date:
+            outcome = {"status": "not_found", "reason": "kickoff_time_unverified", "candidate_count": 0}
+        else:
+            outcome = resolve_result(entry, results_index, resolver, today_eat=today_eat)
+
         entry["settlement_audit"] = {
-            "checked_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "checked_utc": now.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "status": outcome["status"],
             "reason": outcome.get("reason"),
             "candidate_count": outcome.get("candidate_count", 0),
             "age_days": age_days,
+            "kickoff_utc": kickoff_text if kickoff_valid else None,
         }
         if outcome["status"] != "settled":
             # Never auto-void ambiguous scores or unresolved team identities:
@@ -887,8 +908,9 @@ def main() -> int:
             continue
         avg = next((b for b in f.get("books", []) if b["key"] == "avg"), None)
         live.append({
-            "id": f["id"], "added_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "date_eat": f["date_eat"],
-            "kickoff_eat": f["kickoff_eat"], "comp": f["comp"], "league_en": f["league_en"], "league_fr": f["league_fr"],
+            "id": f["id"], "added_utc": now.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"), "date_eat": f["date_eat"],
+            "kickoff_eat": f["kickoff_eat"], "kickoff_utc": f.get("kickoff_utc"),
+            "comp": f["comp"], "league_en": f["league_en"], "league_fr": f["league_fr"],
             "home": f["home"], "away": f["away"], "selection_eligible": True,
             "top_pick": f["top_pick"], "safest": f["safest"], "p1x2": f["probs"]["1x2"],
             "odds_avg": avg["odds"] if avg else None, "status": "pending",
