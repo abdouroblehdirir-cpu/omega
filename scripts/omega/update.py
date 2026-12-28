@@ -204,6 +204,13 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
         if decision["status"] == "ambiguous" or base_key in merged:
             key = base_key + ("association", provider_key(source), suffix)
         entry = ensure(key, comp, home, away, raw_home, raw_away)
+        if key != base_key:
+            # Persist the collector's distinct-event namespace. It is based on
+            # provider-scoped event evidence, not kickoff, so rescheduling does
+            # not silently mint a new fixture identity.
+            entry["identity_discriminator"] = (
+                provider_key(source) + "-" + F.slug(suffix)
+            )
         if identity_status == "ambiguous":
             entry["identity_status"] = "ambiguous"
             entry.setdefault("identity_issues", []).append({
