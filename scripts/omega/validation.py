@@ -585,7 +585,22 @@ def reconcile_result_records(primary_matches: list[dict], secondary_matches: lis
             providers = sorted({str(item.get("_result_source") or "OpenLigaDB")
                                 for item in candidates})
             row["_result_ambiguous_sources"] = providers
-            if previous != "independently_verified":
+            candidate_scores = [
+                (_result_score(item.get("hg")), _result_score(item.get("ag")))
+                for item in candidates
+            ]
+            if any(None in score for score in candidate_scores):
+                if previous != "conflict":
+                    row["_result_verification"] = "conflict"
+                    row["_result_conflict_reason"] = "ambiguous_secondary_invalid_score"
+            elif len(set(candidate_scores)) > 1:
+                # Even when an earlier provider corroborated the primary score,
+                # a later provider's internally contradictory rows are material
+                # evidence and must not be hidden by the earlier verified state.
+                if previous != "conflict":
+                    row["_result_verification"] = "conflict"
+                    row["_result_conflict_reason"] = "ambiguous_secondary_score_disagreement"
+            elif previous != "independently_verified" and previous != "conflict":
                 row["_result_verification"] = "unresolved_duplicate_secondary"
 
         row["_result_sources"] = sorted(sources)
