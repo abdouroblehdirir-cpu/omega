@@ -74,7 +74,7 @@ function harness({ responses, cache } = {}) {
 test("keeps data quality visible independently from snapshot age", () => {
   const { omega } = harness();
   omega.state.data.meta = {
-    generated_at: "2026-12-26T12:00:00Z",
+    generated_at: new Date().toISOString(),
     pipeline_status: "degraded",
     pipeline_issues: ["historical_rows_quarantined"],
   };
@@ -83,7 +83,7 @@ test("keeps data quality visible independently from snapshot age", () => {
     issues: ["historical_rows_quarantined"],
   });
   assert.equal(omega.freshness().key, "data_fresh");
-  omega.state.data.meta.generated_at = "2026-12-26T10:00:00Z";
+  omega.state.data.meta.generated_at = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
   assert.equal(omega.qualityStatus().key, "data_degraded");
   assert.equal(omega.freshness().key, "data_stale");
 });
