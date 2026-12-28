@@ -293,9 +293,12 @@
         (thresholdsMetricsValid ? perf.thresholds : []).map((x) => '<tr><td class="name num">≥ ' + esc(O.pct(parseFloat(x.threshold), 0)) + '</td><td class="num">' + O.int(x.n) + '</td><td class="num">' + O.int(x.hits) + '</td><td class="num lime">' + O.pct(x.hit_rate) + "</td><td>" + O.pbar(x.hit_rate || 0, "lime") + "</td></tr>"), 420) + (thresholdsMetricsValid ? "" : '<p class="disclaimer">Confidence-threshold statistics are unavailable because their counts or rates are inconsistent.</p>');
 
     // ----------------------------------------------------------- models
-    const modelRows = (perf.models || []).slice().sort((a, b) => b.weight - a.weight).map((m) =>
-      '<tr><td class="name">' + esc(I.mname(m.key)) + '<small class="model-desc">' + esc(I.mdesc(m.key)) + '</small></td><td class="num">' + O.num(m.logloss, 4) + '</td><td class="num">' + O.num(m.brier, 4) + '</td><td class="num">' + O.pct(m.weight) + " " + O.pbar(m.weight * 2.2, "cyan") + "</td></tr>");
     const weighting = perf.weighting || {};
+    const weightingByModel = Object.fromEntries((weighting.per_model || []).map((item) => [item.key, item]));
+    const modelRows = (perf.models || []).slice().sort((a, b) => b.weight - a.weight).map((m) => {
+      const evidence = weightingByModel[m.key] || {};
+      return '<tr><td class="name">' + esc(I.mname(m.key)) + '<small class="model-desc">' + esc(I.mdesc(m.key)) + '</small></td><td class="num">' + O.int(evidence.matches == null ? weighting.matches_used : evidence.matches) + '</td><td class="num">' + O.num(m.logloss, 4) + '</td><td class="num">' + O.num(m.brier, 4) + '</td><td class="num">' + O.num(evidence.discounted_logloss, 4) + '</td><td class="num">' + O.pct(m.weight) + " " + O.pbar(m.weight * 2.2, "cyan") + "</td></tr>";
+    });
     const weightingInfo = '<p class="sec-sub">' + esc(t("weighting_method")) + ': ' +
       esc(weighting.matches_used == null ? "—" : O.int(weighting.matches_used)) + ' · ' +
       esc(t("weighting_half_life")) + ': ' +
@@ -315,7 +318,7 @@
     const calibSamples = calibDiag ? O.int(calibDiag.samples) : "—";
     const oneXTwoStatus = calibDiag && calibDiag.one_x_two ? calibStatus(calibDiag.one_x_two.status) : "—";
     const modelsBody = '<p class="sec-sub">' + esc(t("models_note")) + "</p>" +
-      tbl([{ label: t("col_model") }, { label: t("col_logloss"), num: true }, { label: t("col_brier"), num: true }, { label: t("col_weight"), num: true }], modelRows) +
+      tbl([{ label: t("col_model") }, { label: t("col_matches"), num: true }, { label: t("col_logloss"), num: true }, { label: t("col_brier"), num: true }, { label: t("col_discounted_logloss"), num: true }, { label: t("col_weight"), num: true }], modelRows) +
       weightingInfo +
       '<h4 class="pixel" style="font-size:10px;color:var(--cyan);margin:16px 0 8px">' + esc(t("calib_title")) + "</h4>" +
       '<div class="kv">' + kv(t("calib_samples"), calibSamples, "cyan") + kv(t("calib_temp"), O.num(perf.calibration.T, 4), "lime") + kv("1X2", oneXTwoStatus, "cyan") + kv("Hedge η", O.num(22, 1), "cyan") + "</div>" +
