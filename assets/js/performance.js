@@ -60,9 +60,17 @@
     const lang = I.getLang();
 
     // ------------------------------------------------ live + season record
+    const rangeTxt = (x) => (x && x.hit_lo != null && x.hit_hi != null) ? " (" + t("wilson_short", { lo: O.pct(x.hit_lo, 0), hi: O.pct(x.hit_hi, 0) }) + ")" : "";
+    const rateTxt = lr.settled
+      ? O.pct(lr.hit_rate) + rangeTxt(lr) + (lr.small_sample ? ' <span class="chip short-chip">' + esc(t("small_sample")) + "</span>" : "")
+      : "—";
+    const clvKv = (lr.clv_n && lr.clv_avg != null)
+      ? kv(t("clv"), (lr.clv_avg >= 0 ? "+" : "") + O.pct(lr.clv_avg) + " (" + lr.clv_n + ")", lr.clv_avg >= 0 ? "lime" : "red")
+      : "";
     const liveKv = lr.settled
-      ? kv(t("settle"), lr.settled, "cyan") + kv(t("hits"), lr.hits, "lime") + kv(t("misses"), lr.misses, "red") + kv(t("hit_rate"), O.pct(lr.hit_rate), "lime") + kv(t("brier"), O.num(lr.brier, 4), "cyan") + kv(t("logloss"), O.num(lr.logloss, 4), "magenta") + kv(t("safest_settled"), lr.safest_settled ? O.pct(lr.safest_hit_rate) + " (" + lr.safest_hits + "/" + lr.safest_settled + ")" : "—", "gold") + kv(t("pending"), lr.pending || 0, "orange")
+      ? kv(t("settle"), lr.settled, "cyan") + kv(t("hits"), lr.hits, "lime") + kv(t("misses"), lr.misses, "red") + kv(t("hit_rate"), rateTxt, "lime") + kv(t("brier"), O.num(lr.brier, 4), "cyan") + kv(t("logloss"), O.num(lr.logloss, 4), "magenta") + kv(t("safest_settled"), lr.safest_settled ? O.pct(lr.safest_hit_rate) + " (" + lr.safest_hits + "/" + lr.safest_settled + ")" : "—", "gold") + kv(t("pending"), lr.pending || 0, "orange") + clvKv
       : kv(t("settle"), 0, "cyan") + kv(t("hits"), 0) + kv(t("misses"), 0) + kv(t("hit_rate"), "—") + kv(t("brier"), "—") + kv(t("logloss"), "—") + kv(t("pending"), lr.pending || 0, "orange");
+    const smallNote = (lr.settled && lr.small_sample) ? '<p class="tbl-note"><b class="orange">' + esc(t("small_sample_note", { n: lr.settled })) + "</b></p>" : "";
     const seasonKv = kv(t("settle"), O.int(sr.matches || 0), "cyan") + kv(t("hit_rate"), O.pct(sr.hit_rate), "lime") + kv(t("safest_settled"), O.pct(sr.safest_hit_rate), "gold") + kv(t("brier"), O.num(sr.brier, 4), "cyan") + kv(t("logloss"), O.num(sr.logloss, 4), "magenta") + kv(t("league_baseline"), O.num(sr.baseline_logloss, 4), "orange");
 
     const liveArr = (ledger && ledger.live) || [];
@@ -90,7 +98,7 @@
     const tiles = '<section class="section" id="live" aria-labelledby="live-title">' +
       '<div class="sec-head"><h2 class="sec-title grad-text" id="live-title">' + esc(t("live_record_title")) + '</h2><span class="badge ' + (lr.pending ? "warn" : "ok") + '"><span class="dot"></span>' + (lr.pending || 0) + " " + esc(t("pending")) + "</span></div>" +
       '<p class="sec-sub">' + esc(t("live_record_note")) + "</p>" +
-      '<div class="card panel-cyan tilt"><div class="kv">' + liveKv + "</div>" +
+      '<div class="card panel-cyan tilt"><div class="kv">' + liveKv + "</div>" + smallNote +
       (lr.settled ? "" : "") + settleBox + "</div>" +
       '<div class="sec-head" style="margin-top:18px"><h3 class="sec-title" style="font-size:14px">' + esc(t("season_record_title")) + '</h3><span class="badge info"><span class="dot"></span>' + esc(sr.season || meta.current_season) + "</span></div>" +
       '<p class="sec-sub">' + esc(t("season_record_note", { season: sr.season || meta.current_season })) + "</p>" +
@@ -118,7 +126,7 @@
     const roll = lr.rolling || {};
     function rollRow(label, x) {
       if (!x || !x.settled) return '<tr><td class="name">' + esc(label) + '</td><td class="num">0</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>';
-      return '<tr><td class="name">' + esc(label) + '</td><td class="num">' + O.int(x.settled) + '</td><td class="num lime">' + O.pct(x.hit_rate) + '</td><td class="num">' + O.num(x.brier, 4) + '</td><td class="num">' + O.num(x.logloss, 4) + '</td><td class="num gold">' + (x.safest_settled ? O.pct(x.safest_hit_rate) + " (" + x.safest_hits + "/" + x.safest_settled + ")" : "—") + "</td></tr>";
+      return '<tr><td class="name">' + esc(label) + '</td><td class="num">' + O.int(x.settled) + '</td><td class="num lime">' + O.pct(x.hit_rate) + rangeTxt(x) + '</td><td class="num">' + O.num(x.brier, 4) + '</td><td class="num">' + O.num(x.logloss, 4) + '</td><td class="num gold">' + (x.safest_settled ? O.pct(x.safest_hit_rate) + " (" + x.safest_hits + "/" + x.safest_settled + ")" : "—") + "</td></tr>";
     }
     const rollingBody = '<h4 class="pixel" style="font-size:10px;color:var(--cyan);margin:18px 0 8px">' + esc(t("rolling_title")) + "</h4>" +
       tbl([{ label: t("col_window") }, { label: t("settle"), num: true }, { label: t("hit_rate"), num: true }, { label: t("brier"), num: true }, { label: t("logloss"), num: true }, { label: t("safest_settled"), num: true }],
@@ -164,10 +172,11 @@
       tbl([{ label: t("col_market") }, { label: t("col_picks"), num: true }, { label: t("hits"), num: true }, { label: t("hit_rate"), num: true }, { label: "" }], marketRows, 520);
 
     // ----------------------------------------------------------- leagues
+    const skillCell = (x) => x == null ? "—" : '<span class="' + (x >= 0 ? "lime" : "red") + '">' + (x >= 0 ? "+" : "") + O.num(x, 4) + "</span>";
     const leagueRows = (perf.leagues || []).slice().sort((a, b) => b.n - a.n).map((l) =>
-      '<tr><td class="name">' + O.flag(l.country_en) + " " + esc(O.lname(l)) + '</td><td class="num">' + O.int(l.n) + '</td><td class="num">' + O.num(l.brier, 4) + '</td><td class="num">' + O.num(l.logloss, 4) + '</td><td class="num lime">' + O.pct(l.hit_rate) + " " + O.asciiBar(l.hit_rate, 6) + '</td><td class="num gold">' + O.pct(l.safest_hit_rate) + "</td></tr>");
+      '<tr><td class="name">' + O.flag(l.country_en) + " " + esc(O.lname(l)) + '</td><td class="num">' + O.int(l.n) + '</td><td class="num">' + O.num(l.brier, 4) + '</td><td class="num">' + O.num(l.logloss, 4) + '</td><td class="num">' + O.num(l.baseline_logloss, 4) + '</td><td class="num">' + skillCell(l.skill_vs_baseline) + '</td><td class="num">' + skillCell(l.skill_vs_prev12) + '</td><td class="num lime">' + O.pct(l.hit_rate) + " " + O.asciiBar(l.hit_rate, 6) + '</td><td class="num gold">' + O.pct(l.safest_hit_rate) + "</td></tr>");
     const leaguesBody = '<p class="sec-sub">' + esc(t("leagues_note")) + "</p>" +
-      tbl([{ label: t("col_league") }, { label: t("col_matches"), num: true }, { label: t("col_brier"), num: true }, { label: t("col_logloss"), num: true }, { label: t("hit_rate"), num: true }, { label: t("col_safest"), num: true }], leagueRows, 640);
+      tbl([{ label: t("col_league") }, { label: t("col_matches"), num: true }, { label: t("col_brier"), num: true }, { label: t("col_logloss"), num: true }, { label: t("league_base"), num: true }, { label: t("league_skill"), num: true }, { label: t("league_skill12"), num: true }, { label: t("hit_rate"), num: true }, { label: t("col_safest"), num: true }], leagueRows, 860);
 
     // ------------------------------------------------------------- value
     const v = perf.value || {};
@@ -180,6 +189,7 @@
     const evRows = evRowsAll.map((x) => '<tr><td class="name num">≥ ' + esc(O.pct(x.min_ev, 0)) + '</td><td class="num">' + O.int(x.picks) + '</td><td class="num">' + O.int(x.wins) + '</td><td class="num ' + (x.profit >= 0 ? "lime" : "red") + '">' + (x.profit >= 0 ? "+" : "") + O.num(x.profit, 2) + '</td><td class="num ' + ((x.roi || 0) >= 0 ? "lime" : "red") + '">' + (x.roi == null ? "—" : (x.roi >= 0 ? "+" : "") + O.pct(x.roi)) + "</td></tr>");
     const confRows = (v.by_conf || []).map((x) => '<tr><td class="name">' + esc(t("conf_" + x.key)) + '</td><td class="num">' + O.int(x.picks) + '</td><td class="num">' + O.int(x.wins) + '</td><td class="num ' + (x.profit >= 0 ? "lime" : "red") + '">' + (x.profit >= 0 ? "+" : "") + O.num(x.profit, 2) + '</td><td class="num ' + ((x.roi || 0) >= 0 ? "lime" : "red") + '">' + (x.roi == null ? "—" : (x.roi >= 0 ? "+" : "") + O.pct(x.roi)) + "</td></tr>");
     const valueBody = '<p class="sec-sub">' + esc(t("value_note", { ev: O.pct(perf.value.min_ev, 0) })) + "</p>" +
+      '<p class="tbl-note">' + esc(t("value_max_note")) + "</p>" +
       '<div class="kv">' + kv(t("value_picks"), O.int(v.picks), "cyan") + kv(t("value_wins"), O.int(v.wins), "lime") + kv(t("value_profit"), (v.profit >= 0 ? "+" : "") + O.num(v.profit, 2), v.profit >= 0 ? "lime" : "red") + kv(t("value_roi"), (v.roi == null ? "—" : (v.roi >= 0 ? "+" : "") + O.pct(v.roi)), v.roi >= 0 ? "lime" : "red") + kv(t("value_avg_ev"), v.avg_ev == null ? "—" : "+" + O.pct(v.avg_ev), "gold") + "</div>" +
       '<p class="sec-sub">' + esc(t("value_frame")) + "</p>" +
       '<h4 class="pixel" style="font-size:10px;color:var(--cyan);margin:16px 0 8px">' + esc(t("value_by_edge")) + "</h4>" +

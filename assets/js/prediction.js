@@ -17,6 +17,7 @@
     view: "simple",
     open: new Set(),
     openOdds: new Set(),
+    openSplit: new Set(),
     catOpen: new Set(),
     focus: null,
     shellBuilt: false,
@@ -27,11 +28,14 @@
     const so = JSON.parse(localStorage.getItem("omega_pred_drawers") || "null");
     if (so && so.open) so.open.forEach((id) => st.open.add(id));
     if (so && so.odds) so.odds.forEach((id) => st.openOdds.add(id));
+    if (so && so.split) so.split.forEach((id) => st.openSplit.add(id));
   } catch (e) { /* ignore */ }
   function persistDrawers() {
-    try { localStorage.setItem("omega_pred_drawers", JSON.stringify({ open: Array.from(st.open).slice(-200), odds: Array.from(st.openOdds).slice(-200) })); } catch (e) { /* ignore */ }
+    try { localStorage.setItem("omega_pred_drawers", JSON.stringify({ open: Array.from(st.open).slice(-200), odds: Array.from(st.openOdds).slice(-200), split: Array.from(st.openSplit).slice(-200) })); } catch (e) { /* ignore */ }
   }
   function isShort(s) { return s && s.fair != null && s.fair <= 1.15; }
+  function valuePerf() { return (O.state.performance && O.state.performance.value) || {}; }
+  function valueRoiTxt() { const v = valuePerf(); return v.roi == null ? "—" : (v.roi >= 0 ? "+" : "") + O.pct(v.roi); }
 
   function pred() { return O.state.predictions; }
   function dates() { return ((pred() && pred().dates) || []).slice().sort(); }
@@ -140,6 +144,22 @@
       '<p class="tiny dim" style="margin:8px 0 0">' + esc(t("top_scores")) + ": " + f.top_scores.slice(0, 3).map((s) => s[0] + " " + O.pct(s[1])).join(" · ") + "</p></div>";
   }
 
+  function splitDrawer(f) {
+    const m = f.model_1x2;
+    if (!m) return "";
+    const w = (O.state.performance && O.state.performance.weights) || {};
+    const order = ["poisson", "dixon_coles", "bivariate_poisson", "elo", "trueskill", "form", "market"];
+    const e = f.probs["1x2"];
+    const ens = '<div class="mkt-row"><span class="m-name"><b>' + esc(t("ensemble")) + '</b></span><span class="m-pick"></span>' + O.pbar(e[0], "lime") + '<span class="m-p">' + O.pct(e[0]) + " / " + O.pct(e[1]) + " / " + O.pct(e[2]) + "</span></div>";
+    const rows = order.filter((k) => Array.isArray(m[k])).map((k) => {
+      const q = m[k];
+      return '<div class="mkt-row"><span class="m-name">' + esc(I.mname(k)) + '</span><span class="m-pick">' + (w[k] != null ? O.pct(w[k]) : "—") + "</span>" + O.pbar(q[0], "cyan") + '<span class="m-p">' + O.pct(q[0]) + " / " + O.pct(q[1]) + " / " + O.pct(q[2]) + "</span></div>";
+    }).join("");
+    return '<div class="fx-drawer' + (st.openSplit.has(f.id) ? " open" : "") + '" id="sp-' + esc(f.id) + '">' +
+      '<h4 class="pixel" style="font-size:10px;color:var(--cyan);margin:0 0 8px">' + esc(t("split_title")) + "</h4>" +
+      ens + rows + '<p class="tiny dim" style="margin:8px 0 0">' + esc(t("split_note")) + "</p></div>";
+  }
+
   function oddsDrawer(f) {
     if (!f.books || !f.books.length) return "";
     const bookRows = f.books.map((b) => "<tr><td class=\"name\">" + esc(b.name) + '</td><td class="num">' + O.num(b.odds[0]) + '</td><td class="num">' + O.num(b.odds[1]) + '</td><td class="num">' + O.num(b.odds[2]) + '</td><td class="num">' + O.pct(b.implied[0]) + "</td><td class=\"num\">" + O.pct(b.implied[1]) + "</td><td class=\"num\">" + O.pct(b.implied[2]) + '</td><td class="num orange">' + O.pct(b.overround) + "</td></tr>").join("");
@@ -154,6 +174,7 @@
       '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>' + esc(t("col_book")) + '</th><th class="num">1</th><th class="num">X</th><th class="num">2</th><th class="num">' + esc(t("col_implied")) + " 1</th><th class=\"num\">" + esc(t("col_implied")) + ' X</th><th class="num">' + esc(t("col_implied")) + ' 2</th><th class="num">' + esc(t("col_margin")) + "</th></tr></thead><tbody>" + bookRows + "</tbody></table></div>" +
       (ouRows ? '<div class="tbl-wrap" style="margin-top:10px"><table class="tbl"><thead><tr><th>O/U 2.5</th><th class="num">' + esc(t("pick_O2_5")) + '</th><th class="num">' + esc(t("pick_U2_5")) + '</th><th class="num">' + esc(t("col_margin")) + "</th></tr></thead><tbody>" + ouRows + "</tbody></table></div>" : "") +
       '<div class="value-strip">' + (vals || '<span class="chip">' + esc(t("no_value")) + "</span>") + "</div>" +
+      (vals ? '<p class="tiny dim" style="margin:6px 0 0">' + esc(t("value_roi_note", { roi: valueRoiTxt(), n: O.int(valuePerf().picks || 0) })) + "</p>" : "") +
       '<p class="tiny dim" style="margin:6px 0 0">' + esc(t("best_price")) + " · " + esc(t("ev_label")) + " = " + esc(t("col_prob")) + " × " + esc(t("col_odds")) + " − 1</p></div>";
   }
 
@@ -185,10 +206,12 @@
         '<div class="pick-box safest"><span class="pb-lab">' + esc(t("safest_pick")) + '</span><span class="pb-pick">' + esc(O.pickLabel(s.pick)) + '</span><div class="pb-meta">' + O.pct(s.p) + " · " + esc(t("fair_odds")) + " " + O.num(s.fair) + " · " + esc(t("mkt_" + s.market).split(" (")[0]) + "</div></div>" +
         "</div>" +
         '<div class="value-strip">' + vals + "</div>" +
+        (vals ? '<p class="tiny dim" style="margin:4px 0 0">' + esc(t("value_roi_note", { roi: valueRoiTxt(), n: O.int(valuePerf().picks || 0) })) + "</p>" : "") +
         '<div class="fx-actions">' +
         '<button type="button" class="btn small ghost" data-act="markets" data-id="' + esc(f.id) + '" aria-expanded="' + (st.open.has(f.id) ? "true" : "false") + '" aria-controls="mk-' + esc(f.id) + '">' + esc(st.open.has(f.id) ? t("hide_markets") : t("all_markets")) + " ▾</button>" +
         (f.books && f.books.length ? '<button type="button" class="btn small ghost" data-act="odds" data-id="' + esc(f.id) + '" aria-expanded="' + (st.openOdds.has(f.id) ? "true" : "false") + '" aria-controls="od-' + esc(f.id) + '">' + esc(st.openOdds.has(f.id) ? t("hide_odds") : t("odds_value")) + " ▾</button>" : "") +
-        "</div>" + marketsDrawer(f) + oddsDrawer(f);
+        (f.model_1x2 ? '<button type="button" class="btn small ghost" data-act="split" data-id="' + esc(f.id) + '" aria-expanded="' + (st.openSplit.has(f.id) ? "true" : "false") + '" aria-controls="sp-' + esc(f.id) + '">' + esc(st.openSplit.has(f.id) ? t("hide_model_split") : t("model_split")) + " ▾</button>" : "") +
+        "</div>" + marketsDrawer(f) + oddsDrawer(f) + splitDrawer(f);
     } else {
       body = '<p class="small muted">' + esc(t("unrated_note")) + "</p>";
     }
@@ -216,7 +239,7 @@
         '<span class="fr-time">' + esc(when) + liveBadge + "</span>" +
         '<span class="fr-match"><b>' + esc(f.home) + " vs " + esc(f.away) + "</b><small>" + O.flag(f.country_en) + " " + esc(O.lname(f, "league")) + " · " + esc(f.verified ? t("b_verified") : t("b_single")) + "</small></span>" +
         '<span class="fr-pick"><b class="lime">' + esc(O.pickLabel(s.pick)) + "</b><small>" + O.pct(s.p) + " · " + esc(t("fair_odds")) + " <b>" + O.num(s.fair) + "</b>" + (isShort(s) ? ' · <span class="orange">' + esc(t("short_price")) + "</span>" : "") + "</small></span>" +
-        '<span class="fr-value">' + (best ? '<span class="chip"><b>' + esc(O.pickLabel(best.pick)) + "</b> @ " + O.num(best.odds) + " · EV +" + O.pct(best.ev) + "</span>" : "") + "</span>" +
+        '<span class="fr-value">' + (best ? '<span class="chip"><b>' + esc(O.pickLabel(best.pick)) + "</b> @ " + O.num(best.odds) + " · EV +" + O.pct(best.ev) + "</span><small class=\"dim\"> " + esc(t("roi_short", { roi: valueRoiTxt() })) + "</small>" : "") + "</span>" +
         '<span class="fr-go"><button type="button" class="btn small ghost" data-open-match="' + esc(f.id) + '">' + esc(t("view_details")) + " ▸</button></span></div>";
     }).join("");
     return note + '<div class="simple-list" role="list" aria-label="' + esc(t("nav_pred")) + '">' + rows + "</div>";
@@ -261,6 +284,7 @@
           '<div class="vb-filters"><label class="vb-ctl" for="v-ev"><span>' + esc(t("col_min_edge")) + '</span><select id="v-ev">' + evSel + '</select></label>' +
           '<label class="vb-ctl" for="v-p"><span>' + esc(t("col_min_prob")) + '</span><select id="v-p">' + pSel + "</select></label></div></div>" +
           '<p class="tbl-note">' + esc(t("value_board_caution", { roi: roiTxt })) + "</p>" +
+          '<p class="tbl-note">' + esc(t("value_max_note")) + "</p>" +
           (vals.length
             ? '<p class="tbl-note"><b class="lime">' + esc(t("value_board_count", { shown: Math.min(vals.length, 8), total: allVals.length })) + "</b></p>" +
               '<div class="tbl-wrap"><table class="tbl" style="min-width:0"><thead><tr><th>' + esc(t("col_match")) + '</th><th>' + esc(t("col_pick")) + '</th><th class="num">' + esc(t("col_odds")) + '</th><th class="num">' + esc(t("col_prob")) + '</th><th class="num">' + esc(t("col_edge")) + '</th></tr></thead><tbody>' +
@@ -353,14 +377,15 @@
       const btn = e.target.closest("button[data-act]");
       if (!btn) return;
       const id = btn.dataset.id;
-      const set = btn.dataset.act === "markets" ? st.open : st.openOdds;
+      const act = btn.dataset.act;
+      const set = act === "markets" ? st.open : (act === "odds" ? st.openOdds : st.openSplit);
       const open = !set.has(id);
       if (open) set.add(id); else set.delete(id);
       persistDrawers();
       btn.setAttribute("aria-expanded", open ? "true" : "false");
-      const panel = document.getElementById((btn.dataset.act === "markets" ? "mk-" : "od-") + id);
+      const panel = document.getElementById((act === "markets" ? "mk-" : (act === "odds" ? "od-" : "sp-")) + id);
       if (panel) panel.classList.toggle("open", open);
-      btn.textContent = btn.dataset.act === "markets" ? (open ? t("hide_markets") : t("all_markets")) + " ▾" : (open ? t("hide_odds") : t("odds_value")) + " ▾";
+      btn.textContent = act === "markets" ? (open ? t("hide_markets") : t("all_markets")) + " ▾" : (act === "odds" ? (open ? t("hide_odds") : t("odds_value")) : (open ? t("hide_model_split") : t("model_split"))) + " ▾";
     });
     // remember sub-drawer (details) state inside market cards
     grid.addEventListener("toggle", (e) => {
@@ -463,7 +488,7 @@
           st.focus = q.get("match");
           st.view = "detailed";
           const f = (p.fixtures || []).find((x) => x.id === q.get("match"));
-          if (f) { st.date = f.date_eat; st.comp = f.comp; st.open.add(f.id); st.openOdds.add(f.id); }
+          if (f) { st.date = f.date_eat; st.comp = f.comp; st.open.add(f.id); st.openOdds.add(f.id); st.openSplit.add(f.id); }
         }
       } catch (e) { /* ignore */ }
     }

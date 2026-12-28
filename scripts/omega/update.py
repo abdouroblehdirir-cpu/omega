@@ -278,6 +278,67 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
 
 # ---------------------------------------------------------- ledger ----------
 LEDGER_EXPIRE_DAYS = 7  # pending entries with no result after this many days become void
+SMALL_SAMPLE = 100       # live hit rates below this many settled matches get a range + label
+
+
+def _wilson(hits: int, n: int, z: float = 1.96):
+    """95% Wilson score interval for a binomial proportion."""
+    if not n:
+        return None, None
+    p = hits / n
+    d = 1.0 + z * z / n
+    c = (p + z * z / (2.0 * n)) / d
+    h = z * math.sqrt(p * (1.0 - p) / n + z * z / (4.0 * n * n)) / d
+    return rnd(max(0.0, c - h)), rnd(min(1.0, c + h))
+
+
+def _clv_avg(settled: list[dict]):
+    cl = [e["clv"] for e in settled if e.get("clv") is not None]
+    return len(cl), (rnd(sum(cl) / len(cl)) if cl else None)
+
+
+def _kickoff_dt(e: dict):
+    k = e.get("kickoff_utc")
+    if k:
+        try:
+            return datetime.strptime(k, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+        except ValueError:
+            pass
+    try:
+        d = date.fromisoformat(e["date_eat"])
+        return datetime(d.year, d.month, d.day, tzinfo=EAT).astimezone(UTC) + timedelta(days=1)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def refresh_ledger(live: list[dict], rated_by_id: dict, now: datetime) -> None:
+    """Update each pending forecast on every run until kick-off, then freeze it.
+
+    The ledger scores the newest published forecast until the match starts. From
+    kick-off the entry is fixed with a timestamp and stores the closing average
+    odds, so closing-line value (CLV) can be computed when it settles."""
+    nowstr = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+    for e in live:
+        if e.get("status") != "pending" or e.get("frozen_utc"):
+            continue
+        ko = _kickoff_dt(e)
+        if ko is not None and now >= ko:
+            e["frozen_utc"] = nowstr
+            e["closing_odds_avg"] = e.get("odds_avg")
+            continue
+        f = rated_by_id.get(e["id"])
+        if not f:
+            continue
+        if f.get("kickoff_utc") and not e.get("kickoff_utc"):
+            e["kickoff_utc"] = f["kickoff_utc"]
+        avg = next((b for b in f.get("books", []) if b["key"] == "avg"), None)
+        e["top_pick"] = f["top_pick"]
+        e["safest"] = f["safest"]
+        e["p1x2"] = f["probs"]["1x2"]
+        if avg:
+            e["odds_avg"] = avg["odds"]
+        e["forecast_utc"] = nowstr
+        e["updates"] = int(e.get("updates") or 0) + 1
 
 
 def settle_ledger(live: list[dict], results_index: dict, today_eat: date, now: datetime) -> list[dict]:
@@ -316,6 +377,13 @@ def settle_ledger(live: list[dict], results_index: dict, today_eat: date, now: d
         e["safest_hit"] = None if sh is None else bool(sh)
         e["brier"] = rnd(sum((p[i] - onehot[i]) ** 2 for i in range(3)))
         e["logloss"] = rnd(-math.log(max(p[y], 1e-9)))
+        # closing-line value: change in the average price of the top pick from first publish to freeze
+        op = e.get("open_odds_avg") or e.get("odds_avg")
+        cl = e.get("closing_odds_avg") or e.get("odds_avg")
+        idx = {"1": 0, "X": 1, "2": 2}.get(str(tk))
+        e["clv"] = None
+        if idx is not None and op and cl and len(op) == 3 and len(cl) == 3 and op[idx] and cl[idx]:
+            e["clv"] = rnd(float(cl[idx]) / float(op[idx]) - 1.0)
         e["status"] = "settled"
     return live
 
@@ -323,16 +391,21 @@ def settle_ledger(live: list[dict], results_index: dict, today_eat: date, now: d
 def _settled_window(settled: list[dict]) -> dict:
     n = len(settled)
     if n == 0:
-        return {"settled": 0, "hits": 0, "hit_rate": None, "brier": None, "logloss": None,
-                "safest_settled": 0, "safest_hits": 0, "safest_hit_rate": None}
+        return {"settled": 0, "hits": 0, "hit_rate": None, "hit_lo": None, "hit_hi": None, "small_sample": True,
+                "brier": None, "logloss": None,
+                "safest_settled": 0, "safest_hits": 0, "safest_hit_rate": None, "clv_n": 0, "clv_avg": None}
     hits = sum(1 for e in settled if e.get("top_hit"))
     safest = [e for e in settled if e.get("safest_hit") is not None]
     sh = sum(1 for e in safest if e["safest_hit"])
-    return {"settled": n, "hits": hits, "hit_rate": rnd(hits / n),
+    lo, hi = _wilson(hits, n)
+    cn, ca = _clv_avg(settled)
+    return {"settled": n, "hits": hits, "hit_rate": rnd(hits / n), "hit_lo": lo, "hit_hi": hi,
+            "small_sample": n < SMALL_SAMPLE,
             "brier": rnd(sum(e["brier"] for e in settled) / n),
             "logloss": rnd(sum(e["logloss"] for e in settled) / n),
             "safest_settled": len(safest), "safest_hits": sh,
-            "safest_hit_rate": rnd(sh / len(safest)) if safest else None}
+            "safest_hit_rate": rnd(sh / len(safest)) if safest else None,
+            "clv_n": cn, "clv_avg": ca}
 
 
 def live_record(live: list[dict], today_eat: date | None = None) -> dict:
@@ -350,18 +423,23 @@ def live_record(live: list[dict], today_eat: date | None = None) -> dict:
             cut = (ref - timedelta(days=days)).strftime("%Y-%m-%d")
             rolling[key] = _settled_window([e for e in settled if (e.get("date_eat") or "") >= cut])
     base = {"void": void, "pending": pending, "rolling": rolling}
+    lo, hi = _wilson(sum(1 for e in settled if e.get("top_hit")), n)
+    cn, ca = _clv_avg(settled)
     if n == 0:
-        base.update({"settled": 0, "hits": 0, "misses": 0, "hit_rate": None, "brier": None, "logloss": None,
-                     "safest_settled": 0, "safest_hits": 0, "safest_hit_rate": None})
+        base.update({"settled": 0, "hits": 0, "misses": 0, "hit_rate": None, "hit_lo": None, "hit_hi": None,
+                     "small_sample": True, "brier": None, "logloss": None,
+                     "safest_settled": 0, "safest_hits": 0, "safest_hit_rate": None, "clv_n": 0, "clv_avg": None})
         return base
     hits = sum(1 for e in settled if e.get("top_hit"))
     safest = [e for e in settled if e.get("safest_hit") is not None]
     base.update({
         "settled": n, "hits": hits, "misses": n - hits, "hit_rate": rnd(hits / n),
+        "hit_lo": lo, "hit_hi": hi, "small_sample": n < SMALL_SAMPLE,
         "brier": rnd(sum(e["brier"] for e in settled) / n),
         "logloss": rnd(sum(e["logloss"] for e in settled) / n),
         "safest_settled": len(safest), "safest_hits": sum(1 for e in safest if e["safest_hit"]),
         "safest_hit_rate": rnd(sum(1 for e in safest if e["safest_hit"]) / len(safest)) if safest else None,
+        "clv_n": cn, "clv_avg": ca,
     })
     return base
 
@@ -421,14 +499,19 @@ def build_news(predictions: list[dict], perf: dict, meta: dict, gate: dict) -> l
         for v in f.get("value", []):
             vals.append((v["ev"], f, v))
     vals.sort(key=lambda x: -x[0])
+    vr = perf.get("value") or {}
+    roi_txt = "—" if vr.get("roi") is None else pct(vr["roi"])
+    v_n = vr.get("picks", 0)
     for ev, f, v in vals[:2]:
         mkt_p = v["p"]
         fair = 1.0 / max(mkt_p, 1e-6)
         market_p = min(1.0, 1.0 / v["odds"])
-        en = (f"Value edge: {pick_label(v['pick'], 'en')} in {f['home']} vs {f['away']} at {v['odds']:.2f} "
-              f"({v['book']}). Model {pct(mkt_p)} vs market {pct(market_p)} (fair {fair:.2f}), EV {pct(v['ev'])}.")
-        fr = (f"Valeur détectée : {pick_label(v['pick'], 'fr')} sur {f['home']} vs {f['away']} à {v['odds']:.2f} "
-              f"({v['book']}). Modèle {pct(mkt_p)} contre marché {pct(market_p)} (juste {fair:.2f}), EV {pct(v['ev'])}.")
+        en = (f"Model edge: {pick_label(v['pick'], 'en')} in {f['home']} vs {f['away']} at {v['odds']:.2f} "
+              f"({v['book']}). Model {pct(mkt_p)} vs market {pct(market_p)} (fair {fair:.2f}), EV {pct(v['ev'])}. "
+              f"Walk-forward ROI of this rule: {roi_txt} on {v_n} paper bets.")
+        fr = (f"Écart modèle : {pick_label(v['pick'], 'fr')} sur {f['home']} vs {f['away']} à {v['odds']:.2f} "
+              f"({v['book']}). Modèle {pct(mkt_p)} contre marché {pct(market_p)} (juste {fair:.2f}), EV {pct(v['ev'])}. "
+              f"ROI en marche avant de cette règle : {roi_txt} sur {v_n} paris fictifs.")
         add("value", f["date_eat"], f["comp"], en, fr)
 
     bankers = sorted(slate, key=lambda f: -f["top_pick"]["p"])
@@ -548,18 +631,31 @@ def main() -> int:
         results_index[(m["comp"], m["home"], m["away"])].append((m["date"], m["hg"], m["ag"], m.get("odd_h")))
     for c in results_index:
         results_index[c].sort(key=lambda x: x[0], reverse=True)
+    nowstr = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+    rated_by_id = {f["id"]: f for f in rated}
+    refresh_ledger(live, rated_by_id, now)          # update until kick-off, then freeze
     live = settle_ledger(live, results_index, today_eat.date(), now)
     existing = {e["id"] for e in live}
     for f in rated:
         if f["id"] in existing:
             continue
+        ko = None
+        if f.get("kickoff_utc"):
+            try:
+                ko = datetime.strptime(f["kickoff_utc"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+            except ValueError:
+                ko = None
+        if ko is not None and ko <= now:
+            continue  # never open a ledger entry after kick-off
         avg = next((b for b in f.get("books", []) if b["key"] == "avg"), None)
         live.append({
-            "id": f["id"], "added_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "date_eat": f["date_eat"],
-            "kickoff_eat": f["kickoff_eat"], "comp": f["comp"], "league_en": f["league_en"], "league_fr": f["league_fr"],
-            "home": f["home"], "away": f["away"],
+            "id": f["id"], "added_utc": nowstr, "forecast_utc": nowstr, "updates": 1,
+            "kickoff_utc": f.get("kickoff_utc"),
+            "date_eat": f["date_eat"], "kickoff_eat": f["kickoff_eat"], "comp": f["comp"],
+            "league_en": f["league_en"], "league_fr": f["league_fr"], "home": f["home"], "away": f["away"],
             "top_pick": f["top_pick"], "safest": f["safest"], "p1x2": f["probs"]["1x2"],
-            "odds_avg": avg["odds"] if avg else None, "status": "pending",
+            "odds_avg": avg["odds"] if avg else None, "open_odds_avg": avg["odds"] if avg else None,
+            "frozen_utc": None, "closing_odds_avg": None, "status": "pending",
         })
     pending = [e for e in live if e.get("status") == "pending"]
     void = sorted([e for e in live if e.get("status") == "void"], key=lambda e: e.get("settled_utc") or "", reverse=True)
@@ -600,10 +696,16 @@ def main() -> int:
     leagues = []
     for c, v in agg["league"].items():
         m = comps.get(c, {"name_en": c, "name_fr": c, "country_en": "", "country_fr": ""})
+        n_c = max(v[0], 1)
+        base_ll_c, p12_ll_c = v[6] / n_c, v[8] / n_c
         leagues.append({"key": c, "name_en": m["name_en"], "name_fr": m["name_fr"], "country_en": m["country_en"],
                         "country_fr": m["country_fr"], "n": v[0], "hit_rate": rnd(v[1] / v[0]),
                         "brier": rnd(v[2] / v[0]), "logloss": rnd(v[3] / v[0]),
-                        "safest_hit_rate": rnd(v[4] / v[5]) if v[5] else None})
+                        "safest_hit_rate": rnd(v[4] / v[5]) if v[5] else None,
+                        "baseline_logloss": rnd(base_ll_c), "baseline_hit_rate": rnd(v[9] / n_c),
+                        "prev12_logloss": rnd(p12_ll_c),
+                        "skill_vs_baseline": rnd(base_ll_c - v[3] / n_c),
+                        "skill_vs_prev12": rnd(p12_ll_c - v[3] / n_c)})
     leagues.sort(key=lambda x: x["name_en"])
     seasons = [{"season": k, "n": v[0], "hit_rate": rnd(v[1] / v[0]), "brier": rnd(v[2] / v[0]), "logloss": rnd(v[3] / v[0])}
                for k, v in sorted(agg["season"].items())]
@@ -623,7 +725,8 @@ def main() -> int:
                        for k, (a, b, c) in sorted(v["by_ev"].items())],
              "by_conf": [{"key": k, "picks": a, "wins": b, "profit": rnd(c, 2), "roi": rnd(c / a) if a else None}
                          for k, (a, b, c) in v["by_conf"].items()],
-             "min_ev": C.VALUE_MIN_EV, "recent": v["picks"][-40:]}
+             "min_ev": C.VALUE_MIN_EV, "recent": v["picks"][-40:],
+             "promoted": bool(v["staked"] > 0 and v["n"] >= 500 and v["profit"] / v["staked"] >= 0)}
     # bookmaker margins (current season, real historical odds)
     season_start = (today_eat.year if today_eat.month >= 7 else today_eat.year - 1)
     cut = f"{season_start}-07-01"
@@ -638,12 +741,18 @@ def main() -> int:
                 ov.append(1 / a + 1 / b + 1 / c - 1.0)
         if ov:
             margins[key] = {"name": E.BOOK_NAMES[key], "matches": len(ov), "avg_overround": rnd(sum(ov) / len(ov))}
-    # models
-    mw = {k: rnd(x) for k, x in zip(MODEL_NAMES, weights)}
+    # models: six matrix families plus the market consensus, whose weight is the shrink weight
+    w_m = float((calib.get("market_w") or {}).get("1x2", 0.0))
+    mw = {k: round(float(x) * (1.0 - w_m), 4) for k, x in zip(MODEL_NAMES, weights)}
+    mw[E.MARKET_MODEL] = round(w_m, 4)
+    mkagg = agg["market"]
     models = [{"key": k, "name": MODEL_LABELS[k], "logloss": rnd(agg["model_ll"][i]), "brier": rnd(agg["model_brier"][i]),
                "weight": mw[k]} for i, k in enumerate(MODEL_NAMES)]
-    for m in models:
-        m["weight"] = round(m["weight"], 4)
+    models.append({"key": E.MARKET_MODEL, "name": "Market consensus",
+                   "logloss": rnd(mkagg["ll"] / mkagg["n"]) if mkagg["n"] else None,
+                   "brier": rnd(mkagg["brier"] / mkagg["n"]) if mkagg["n"] else None,
+                   "hit_rate": rnd(mkagg["hits"] / mkagg["n"]) if mkagg["n"] else None,
+                   "matches": mkagg["n"], "weight": mw[E.MARKET_MODEL]})
 
     counts = {
         "historical_matches": len(matches), "competitions_total": len(comps),

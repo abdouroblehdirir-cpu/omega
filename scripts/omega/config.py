@@ -103,6 +103,7 @@ FORM = {"alpha": 0.11, "league_alpha": 0.025, "xg_w": 0.5}
 # Ensemble / calibration
 HEDGE_ETA = 22.0          # learning rate of online ensemble weights
 CALIB_MIN_SAMPLES = 250   # below this, calibration is identity
+MARKET_SHRINK_MAX = 0.5   # market-consensus weight is fitted in [0, 0.5]: model families always keep >= 50%
 
 # Safest picks & value
 SAFEST_MIN_CONF = 0.70

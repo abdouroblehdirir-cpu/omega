@@ -36,11 +36,29 @@ def raw_probs(m: np.ndarray) -> np.ndarray:
     return np.array([h, d_, a, over(1.5), over(2.5), over(3.5), btts, h + d_, d_ + a, h + a])
 
 
+MARKET_MODEL = "market"
+
+
+def market_probs(odds_1x2, odds_ou=None):
+    """Normalised market-implied probabilities from average odds. Returns (p1x2 or None, p_over25 or None)."""
+    m = None
+    if odds_1x2 and all(odds_1x2) and all(float(o) > 1.0 for o in odds_1x2):
+        inv = [1.0 / float(o) for o in odds_1x2]
+        s = sum(inv)
+        m = [x / s for x in inv]
+    o25 = None
+    if odds_ou and all(odds_ou) and all(float(o) > 1.0 for o in odds_ou):
+        inv = [1.0 / float(o) for o in odds_ou]
+        s = sum(inv)
+        o25 = inv[0] / s
+    return m, o25
+
+
 def identity_calib() -> dict:
-    return {"T": 1.0, "platt": [[1.0, 0.0] for _ in range(7)]}
+    return {"T": 1.0, "platt": [[1.0, 0.0] for _ in range(7)], "market_w": {"1x2": 0.0, "ou25": 0.0}}
 
 
-def calibrate(raw: np.ndarray, calib: dict) -> np.ndarray:
+def calibrate(raw: np.ndarray, calib: dict, mkt=None) -> np.ndarray:
     p = np.array(raw, dtype=float)
     T = float(calib.get("T", 1.0))
     x = np.clip(p[:3], 1e-9, 1.0) ** (1.0 / T)
@@ -49,6 +67,17 @@ def calibrate(raw: np.ndarray, calib: dict) -> np.ndarray:
         q = min(max(float(p[j]), 1e-6), 1 - 1e-6)
         z = math.log(q / (1 - q))
         p[j] = float(sigmoid(a * z + b))
+    # Shrink toward the market consensus, with a weight fitted on earlier forecasts only.
+    mw = calib.get("market_w") or {}
+    if mkt:
+        m12, m25 = mkt
+        w = float(mw.get("1x2", 0.0))
+        if m12 and w > 0:
+            p[:3] = (1.0 - w) * p[:3] + w * np.array(m12, dtype=float)
+            p[:3] = p[:3] / p[:3].sum()
+        w2 = float(mw.get("ou25", 0.0))
+        if m25 is not None and w2 > 0:
+            p[4] = (1.0 - w2) * float(p[4]) + w2 * float(m25)
     return p
 
 
@@ -104,7 +133,42 @@ def fit_calibration(buffer: list) -> dict:
     for j in range(3, 10):
         yj = np.array([1.0 if _BIN_Y[j](int(a), int(b)) else 0.0 for a, b in zip(hg, ag)])
         platt.append(list(_fit_platt(raws[:, j], yj)))
-    return {"T": round(best_T, 4), "platt": [[round(a, 5), round(b, 5)] for a, b in platt]}
+    # Market shrink weight: grid search on earlier forecasts that carried market odds.
+    market_w = {"1x2": 0.0, "ou25": 0.0}
+    x12 = np.clip(raws[:, :3], 1e-9, 1.0) ** (1.0 / best_T)
+    x12 = x12 / x12.sum(axis=1, keepdims=True)
+    mk12 = [(i, b[3]) for i, b in enumerate(buffer) if len(b) > 3 and b[3]]
+    if len(mk12) >= 100:
+        idx = np.array([i for i, _ in mk12])
+        mkt = np.array([m for _, m in mk12], dtype=float)
+        yy = y[idx]
+        base = x12[idx]
+        best_w, best_v = 0.0, 1e18
+        for w in np.arange(0.0, C.MARKET_SHRINK_MAX + 1e-9, 0.05):
+            q = (1.0 - w) * base + w * mkt
+            q = q / q.sum(axis=1, keepdims=True)
+            v = -float(np.log(np.clip(q[np.arange(len(yy)), yy], 1e-12, 1)).mean())
+            if v < best_v:
+                best_w, best_v = float(w), v
+        market_w["1x2"] = round(best_w, 3)
+    a25, b25 = platt[1]
+    o25_p = np.array([float(sigmoid(a25 * math.log(min(max(float(q), 1e-6), 1 - 1e-6) /
+                      (1 - min(max(float(q), 1e-6), 1 - 1e-6))) + b25)) for q in raws[:, 4]])
+    mko = [(i, b[4]) for i, b in enumerate(buffer) if len(b) > 4 and b[4] is not None]
+    if len(mko) >= 100:
+        idx = np.array([i for i, _ in mko])
+        mkt = np.array([m for _, m in mko], dtype=float)
+        yy = (hg[idx] + ag[idx] > 2.5).astype(float)
+        base = o25_p[idx]
+        best_w, best_v = 0.0, 1e18
+        for w in np.arange(0.0, C.MARKET_SHRINK_MAX + 1e-9, 0.05):
+            q = np.clip((1.0 - w) * base + w * mkt, 1e-9, 1 - 1e-9)
+            v = -float((yy * np.log(q) + (1 - yy) * np.log(1 - q)).mean())
+            if v < best_v:
+                best_w, best_v = float(w), v
+        market_w["ou25"] = round(best_w, 3)
+    return {"T": round(best_T, 4), "platt": [[round(a, 5), round(b, 5)] for a, b in platt],
+            "market_w": market_w, "market_n": len(mk12)}
 
 
 def top_scores(m: np.ndarray, n: int = 6):
@@ -282,12 +346,13 @@ class CompEngine:
         return S / S.sum()
 
 
-def make_prediction(eng: CompEngine, home: str, away: str, ordinal: int, weights: np.ndarray, calib: dict, total: float | None = None):
+def make_prediction(eng: CompEngine, home: str, away: str, ordinal: int, weights: np.ndarray, calib: dict,
+                    total: float | None = None, mkt=None):
     T = total if total is not None else eng.total_goals(ordinal)
     mats, lams = eng.matrices(home, away, ordinal, T)
     S = eng.blend(mats, weights)
     raw = raw_probs(S)
-    p = calibrate(raw, calib)
+    p = calibrate(raw, calib, mkt)
     return S, raw, p, lams, T, mats
 
 
@@ -332,7 +397,9 @@ def run_walkforward(engines: dict[str, CompEngine], starts: dict[str, int], log=
             T = eng.total_goals(day)
             base = eng.base_probs()
             for r in todays:
-                S, raw, p, lams, _, mats = make_prediction(eng, r["home"], r["away"], day, weights, calib, T)
+                odds = [r.get("odd_h"), r.get("odd_d"), r.get("odd_a"), r.get("odd_over"), r.get("odd_under")]
+                mkt = market_probs(odds[:3], odds[3:5])
+                S, raw, p, lams, _, mats = make_prediction(eng, r["home"], r["away"], day, weights, calib, T, mkt)
                 mp = []
                 for m in mats:
                     h, d_, a = i12(m)
@@ -342,7 +409,9 @@ def run_walkforward(engines: dict[str, CompEngine], starts: dict[str, int], log=
                     "d": r["date"], "c": comp, "h": r["home"], "a": r["away"], "hg": int(r["hg"]), "ag": int(r["ag"]),
                     "p": [round(float(x), 6) for x in p], "raw": [round(float(x), 6) for x in raw],
                     "mp": mp, "base": base, "cs": cs,
-                    "odds": [r.get("odd_h"), r.get("odd_d"), r.get("odd_a"), r.get("odd_over"), r.get("odd_under")],
+                    "mkt": [round(x, 6) for x in mkt[0]] if mkt[0] else None,
+                    "mkt_ou25": round(mkt[1], 6) if mkt[1] is not None else None,
+                    "odds": odds,
                     "odds_max": [r.get("max_h") or r.get("odd_h"), r.get("max_d") or r.get("odd_d"), r.get("max_a") or r.get("odd_a")],
                 }
                 records.append(rec); day_recs.append(rec)
@@ -352,7 +421,7 @@ def run_walkforward(engines: dict[str, CompEngine], starts: dict[str, int], log=
         for rec in day_recs:
             hg, ag = rec["hg"], rec["ag"]
             y = 0 if hg > ag else (1 if hg == ag else 2)
-            buffer.append((np.array(rec["raw"]), hg, ag))
+            buffer.append((np.array(rec["raw"]), hg, ag, rec.get("mkt"), rec.get("mkt_ou25")))
             for i in range(len(MODEL_NAMES)):
                 pr = max(rec["mp"][i][y], 1e-9)
                 dloss[i] = 0.997 * dloss[i] + 0.003 * (-math.log(pr))
@@ -380,6 +449,7 @@ def aggregate(records: list[dict], comps_meta: dict) -> dict:
                   "by_conf": {k: [0, 0, 0.0] for k in ("lt35", "35to50", "ge50")}},
         "thresholds": {f"{t:.2f}": [0, 0] for t in (0.60, 0.65, 0.70, 0.75, 0.80, 0.85)},
         "ece_1x2": 0.0,
+        "market": {"n": 0, "ll": 0.0, "brier": 0.0, "hits": 0},
     }
     n = len(records)
     if n == 0:
@@ -412,6 +482,14 @@ def aggregate(records: list[dict], comps_meta: dict) -> dict:
         agg["base_brier"] += float(((np.array(bp) - onehot) ** 2).sum())
         agg["base_ll"] += -math.log(max(bp[y], 1e-9))
         agg["base_hit"] += int(int(np.argmax(bp)) == y)
+        # market consensus (7th view, scored only where average odds exist)
+        if r.get("mkt"):
+            mk = agg["market"]
+            mm = r["mkt"]
+            mk["n"] += 1
+            mk["ll"] += -math.log(max(float(mm[y]), 1e-9))
+            mk["brier"] += float(((np.array(mm) - onehot) ** 2).sum())
+            mk["hits"] += int(int(np.argmax(mm)) == y)
         views = []
         for mp in r["mp"]:
             views.append(np.array(mp))
@@ -447,9 +525,13 @@ def aggregate(records: list[dict], comps_meta: dict) -> dict:
         for t in agg["thresholds"]:
             if sp >= float(t):
                 agg["thresholds"][t][0] += sh; agg["thresholds"][t][1] += 1
-        # league
-        c = agg["league"].setdefault(r["c"], [0, 0, 0.0, 0.0, 0, 0])
+        # league  [n, hits, brier, ll, safest hits, safest n, base ll, base brier, prev12 ll, base hits]
+        c = agg["league"].setdefault(r["c"], [0, 0, 0.0, 0.0, 0, 0, 0.0, 0.0, 0.0, 0])
         c[0] += 1; c[1] += int(bool(hit12)); c[2] += brier; c[3] += ll; c[4] += sh; c[5] += 1
+        c[6] += -math.log(max(bp[y], 1e-9))
+        c[7] += float(((np.array(bp) - onehot) ** 2).sum())
+        c[8] += -math.log(max(float(p12[y]), 1e-9))
+        c[9] += int(int(np.argmax(bp)) == y)
         # season & month
         s = agg["season"].setdefault(_season_of(r["d"]), [0, 0, 0.0, 0.0])
         s[0] += 1; s[1] += int(bool(hit12)); s[2] += brier; s[3] += ll
@@ -550,7 +632,8 @@ def fixture_payload(fx: dict, eng: CompEngine | None, meta: dict, weights: np.nd
         out["reason"] = "insufficient_history"
         return out
     T = eng.total_goals(today_ord)
-    S, raw, p, lams, T, mats = make_prediction(eng, fx["home"], fx["away"], today_ord, weights, calib, T)
+    mkt = market_probs(bks.get("avg"), ou.get("avg"))
+    S, raw, p, lams, T, mats = make_prediction(eng, fx["home"], fx["away"], today_ord, weights, calib, T, mkt)
     cs = top_scores(S, 6)
     picks = pick_set(p, cs)
     h, d_, a = float(p[0]), float(p[1]), float(p[2])
@@ -558,9 +641,13 @@ def fixture_payload(fx: dict, eng: CompEngine | None, meta: dict, weights: np.nd
     for name, m in zip(MODEL_NAMES, mats):
         mh, md, ma = implied_1x2(m)
         model_probs[name] = [round(mh, 4), round(md, 4), round(ma, 4)]
+    if mkt[0]:
+        model_probs[MARKET_MODEL] = [round(x, 4) for x in mkt[0]]
     out.update({
         "rated": True,
         "model_1x2": model_probs,
+        "mkt_probs": {"1x2": [round(x, 4) for x in mkt[0]] if mkt[0] else None,
+                      "ou25_over": round(mkt[1], 4) if mkt[1] is not None else None},
         "xg": {"home": round(lams["bivariate_poisson"][0], 3), "away": round(lams["bivariate_poisson"][1], 3),
                "total": round(T, 3), "poisson": [round(x, 3) for x in lams["poisson"]],
                "dixon_coles": [round(x, 3) for x in lams["dixon_coles"]],

@@ -18,18 +18,21 @@
 
   function shortPrice(s) { return s && s.fair != null && s.fair <= 1.15; }
 
-  // Top 7 for the slate: positive value first, then best-priced safest picks.
-  function edgePicks(sl) {
+  // Top 7 for the slate: value picks join only when the walk-forward test shows ROI >= 0
+  // on a large sample. Otherwise the list is safest picks only.
+  function edgePicks(sl, valueOn) {
     const used = new Set();
     const picks = [];
     const vals = [];
-    sl.rated.forEach((f) => {
-      let best = null;
-      (f.value || []).forEach((v) => { if (!best || v.ev > best.ev) best = v; });
-      if (best && best.ev > 0) vals.push({ f: f, v: best });
-    });
-    vals.sort((a, b) => b.v.ev - a.v.ev);
-    vals.slice(0, 5).forEach((x) => { used.add(x.f.id); picks.push({ kind: "value", f: x.f, v: x.v }); });
+    if (valueOn) {
+      sl.rated.forEach((f) => {
+        let best = null;
+        (f.value || []).forEach((v) => { if (!best || v.ev > best.ev) best = v; });
+        if (best && best.ev > 0) vals.push({ f: f, v: best });
+      });
+      vals.sort((a, b) => b.v.ev - a.v.ev);
+      vals.slice(0, 5).forEach((x) => { used.add(x.f.id); picks.push({ kind: "value", f: x.f, v: x.v }); });
+    }
     const safe = sl.rated.slice().sort((a, b) => {
       const sa = shortPrice(a.safest) ? 1 : 0, sb = shortPrice(b.safest) ? 1 : 0;
       return sa - sb || b.safest.p - a.safest.p;
@@ -107,16 +110,24 @@
       const ds = Object.keys(by).sort();
       return ds.find((d) => by[d] > sl.rated.length) || ds[0] || null;
     })();
-    const picks = edgePicks(sl);
     const sparseBlock = '<div class="card panel-cyan sparse-card"><h3 class="sparse-title">' + esc(t("sparse_thin_title")) + "</h3>" +
       "<p>" + esc(sl.all.length ? t("sparse_thin_text", { rated: sl.rated.length, total: sl.all.length, unrated: sl.all.length - sl.rated.length }) : t("sparse_none_text", { d: O.fmtDateShort(sl.date) })) + "</p>" +
       '<div class="fx-actions">' +
       (nextRated ? '<a class="btn small" href="prediction-center.html?date=' + encodeURIComponent(nextRated) + '">' + esc(t("home_next_rated_btn", { d: O.fmtDateShort(nextRated) })) + "</a>" : "") +
       '<a class="btn small ghost" href="prediction-center.html?date=' + encodeURIComponent(sl.date) + '">' + esc(t("nav_pred")) + " →</a>" +
       "</div></div>";
+    const liveRate = settled > 0 && lr.hit_lo != null && lr.hit_hi != null
+      ? O.pct(lr.hit_rate) + " (" + t("wilson_short", { lo: O.pct(lr.hit_lo, 0), hi: O.pct(lr.hit_hi, 0) }) + ")"
+      : O.pct(lr.hit_rate);
     const liveLine = settled > 0
-      ? t("live_strip_settled", { settled: settled, hits: lr.hits || 0, rate: O.pct(lr.hit_rate), pending: pend })
+      ? t("live_strip_settled", { settled: settled, hits: lr.hits || 0, rate: liveRate, pending: pend })
       : t("live_strip_started", { pending: pend, settled: settled });
+    const smallLine = settled > 0 && lr.small_sample ? '<p class="ls-sub">' + esc(t("small_sample_note", { n: settled })) + "</p>" : "";
+    const valuePerf = perf.value || {};
+    const valueOn = valuePerf.promoted != null ? !!valuePerf.promoted : (valuePerf.roi != null && valuePerf.roi >= 0 && (valuePerf.picks || 0) >= 500);
+    const valueRoiTxt = valuePerf.roi == null ? "—" : (valuePerf.roi >= 0 ? "+" : "") + O.pct(valuePerf.roi);
+    const valueOffNote = valueOn ? "" : '<p class="tbl-note"><b class="orange">' + esc(t("edge_value_off", { roi: valueRoiTxt, n: O.int(valuePerf.picks || 0) })) + "</b></p>";
+    const picks = edgePicks(sl, valueOn);
 
     main.innerHTML = "" +
       // ------------------------------------------------------------- hero
@@ -142,6 +153,7 @@
       '<div class="ls-main"><span class="kicker">▸ ' + esc(t("live_record_title")) + '</span>' +
       '<h2 class="ls-title" id="live-strip-title">' + esc(t("live_strip_title")) + "</h2>" +
       '<p class="ls-line">' + esc(liveLine) + "</p>" +
+      smallLine +
       (settled ? "" : '<p class="ls-sub">' + esc(t("live_strip_first", { d: firstKo })) + "</p>") + "</div>" +
       '<div class="ls-side">' +
       '<a class="badge ' + (gate.ok ? "ok" : "bad") + '" href="performance.html#gate"><span class="dot"></span>' + esc(t("gate_title")) + ": " + esc(gate.ok ? t("gate_pass_short") : t("gate_fail_short")) + "</a>" +
@@ -155,6 +167,7 @@
       (verified.length ? '<span class="badge info"><span class="dot"></span>' + esc(t("summary_verified", { n: verified.length })) + "</span>" : "") +
       "</div>" +
       '<p class="sec-sub">' + esc(t("today_edge_sub")) + "</p>" +
+      valueOffNote +
       (picks.length ? '<ol class="edge-list">' + picks.map(edgeRow).join("") + "</ol>" : sparseBlock) +
       '<div class="edge-foot"><a class="btn small ghost" href="prediction-center.html?date=' + encodeURIComponent(sl.date) + '">' + esc(t("edge_more")) + '</a><a class="btn small ghost" href="performance.html">' + esc(t("perf_link")) + "</a></div>" +
       "</section>" +
