@@ -144,6 +144,7 @@ p { margin: 0 0 0.9em; }
   box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.45);
 }
 .nav a:hover { transform: translate(-2px, -2px); border-color: var(--cyan); color: var(--cyan); box-shadow: 5px 5px 0 rgba(0, 0, 0, 0.5); }
+.nav .nav-short { display: none; }
 .nav a.active {
   color: #06021a; background: linear-gradient(90deg, var(--lime), var(--cyan));
   border-color: var(--lime); box-shadow: 4px 4px 0 #2a1060, 0 0 8px rgba(184, 255, 60, 0.22);
@@ -545,9 +546,11 @@ select:focus, input[type="date"]:focus { outline: 2px solid var(--lime); outline
   position: fixed; left: 50%; bottom: 22px; transform: translate(-50%, 140%); z-index: 120;
   font-family: var(--px); font-size: 10px; line-height: 1.6; padding: 11px 15px; color: #06021a;
   background: linear-gradient(90deg, var(--lime), var(--cyan)); border-radius: var(--radius);
-  box-shadow: 5px 5px 0 rgba(0, 0, 0, 0.55), 0 0 10px rgba(184, 255, 60, 0.22); transition: transform 0.3s ease; max-width: 92vw; text-align: center;
+  box-shadow: 5px 5px 0 rgba(0, 0, 0, 0.55), 0 0 10px rgba(184, 255, 60, 0.22); max-width: 92vw; text-align: center;
+  opacity: 0; visibility: hidden; pointer-events: none;
+  transition: transform 0.3s ease, opacity 0.2s ease, visibility 0.3s;
 }
-#toast.show { transform: translate(-50%, 0); }
+#toast.show { transform: translate(-50%, 0); opacity: 1; visibility: visible; }
 
 /* --------------------------------------------------------- animations */
 @keyframes hue-slide { 0% { background-position: 0% 50%; } 100% { background-position: 300% 50%; } }
@@ -740,8 +743,10 @@ a:focus-visible, button:focus-visible, summary:focus-visible, select:focus-visib
   .brand-omega { font-size: 24px; }
   .brand-name { font-size: 11px; }
   .brand-sub { display: none; }
-  .nav { order: 3; grid-column: 1 / -1; width: 100%; margin-left: 0; gap: 5px; overflow-x: auto; flex-wrap: nowrap; padding-bottom: 3px; -webkit-overflow-scrolling: touch; }
+  .nav { order: 3; grid-column: 1 / -1; width: 100%; margin-left: 0; gap: 5px; flex-wrap: nowrap; }
   .nav a { flex: 0 0 auto; font-size: 9px; padding: 12px 11px; }
+  .nav .nav-full { display: none; }
+  .nav .nav-short { display: inline; }
   .header-controls { gap: 5px; justify-content: flex-end; margin-left: 0; }
   .clock { padding: 4px 7px; min-height: 38px; justify-content: center; }
   .clock .time { font-size: 10px; }
