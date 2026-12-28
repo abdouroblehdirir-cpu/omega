@@ -240,14 +240,14 @@
     const g = state.data.performance && state.data.performance.gate;
     const gateCls = g ? (g.ok ? "ok" : "bad") : "info";
     const gateTxt = g ? (g.ok ? t("gate_pass_short") : t("gate_fail_short")) : "…";
-    const nav = [["home", "index.html", "nav_home"], ["prediction", "prediction-center.html", "nav_pred"], ["performance", "performance.html", "nav_perf"]];
+    const nav = [["home", "index.html", "nav_home", "nav_home"], ["prediction", "prediction-center.html", "nav_pred", "nav_pred_short"], ["performance", "performance.html", "nav_perf", "nav_perf_short"]];
     return '' +
       '<div class="header-in">' +
       '<a class="brand" href="index.html" aria-label="OMEGA home">' +
       '<span class="brand-omega" aria-hidden="true">Ω</span>' +
       '<span><span class="brand-name grad-text">OMEGA</span><span class="brand-sub">' + esc(t("brand_sub")) + "</span></span></a>" +
       '<nav class="nav" aria-label="' + esc(t("brand")) + '">' +
-      nav.map((n) => '<a href="' + n[1] + '" class="' + (p === n[0] ? "active" : "") + '"' + (p === n[0] ? ' aria-current="page"' : "") + ">" + esc(t(n[2])) + "</a>").join("") +
+      nav.map((n) => '<a href="' + n[1] + '" class="' + (p === n[0] ? "active" : "") + '"' + (p === n[0] ? ' aria-current="page"' : "") + '><span class="nav-full">' + esc(t(n[2])) + '</span><span class="nav-short">' + esc(t(n[3])) + "</span></a>").join("") +
       "</nav>" +
       '<div class="header-controls">' +
       '<a class="badge gate-pill ' + gateCls + '" href="performance.html#gate" title="' + esc(t("gate_title")) + '"><span class="dot"></span>' + esc(t("gate_pill", { s: gateTxt })) + "</a>" +

@@ -13,6 +13,7 @@ import time
 import traceback
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
+from difflib import SequenceMatcher
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -181,12 +182,23 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
         sources["openligadb"] = {"ok": False, "fixtures": 0, "error": str(exc)[:160]}
         log("[fixtures] openligadb failed:", exc)
 
-    # 4) TheSportsDB daily events (other competitions, unrated)
+    # 4) TheSportsDB daily events (other competitions, unrated). Events from a
+    #    tracked league are resolved to canonical team names and merged with the
+    #    main feeds, so they add a verification source instead of a duplicate row.
     try:
         tss = F.fetch_tsdb(now.astimezone(EAT))
         for f in tss:
-            k = (f["comp"], "?" + F.norm_team(f["raw_home"]), "?" + F.norm_team(f["raw_away"]))
-            e = ensure(k, f["comp"], None, None, f["raw_home"], f["raw_away"])
+            comp = f["comp"]
+            if comp in C.MAIN_LEAGUES:
+                home = resolver.resolve(comp, f["raw_home"])
+                away = resolver.resolve(comp, f["raw_away"])
+                if home and away:
+                    k = (comp, home, away)
+                    e = ensure(k, comp, home, away, f["raw_home"], f["raw_away"])
+                    add_source(e, "thesportsdb", f["date"], f["kickoff_utc"])
+                    continue
+            k = (comp, "?" + F.norm_team(f["raw_home"]), "?" + F.norm_team(f["raw_away"]))
+            e = ensure(k, comp, None, None, f["raw_home"], f["raw_away"])
             add_source(e, "thesportsdb", f["date"], f["kickoff_utc"])
             e["ts_league"] = f.get("league")
         sources["thesportsdb"] = {"ok": True, "fixtures": len(tss)}
@@ -230,6 +242,35 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
         e["verified"] = len(agree) >= 2
         e["date"] = e["date_eat"]
         out.append(e)
+
+    # Safety net: drop an unrated extra that repeats a rated fixture
+    # (same two teams, same day +-1) even when its league name was not mapped.
+    def same_team(a, b):
+        na, nb = F.norm_team(a or ""), F.norm_team(b or "")
+        if not na or not nb:
+            return False
+        if na == nb:
+            return True
+        if min(len(na), len(nb)) >= 4 and (na in nb or nb in na):
+            return True
+        return SequenceMatcher(None, na, nb).ratio() >= 0.86
+
+    known = [x for x in out if x.get("home") and x.get("away")]
+    kept = []
+    for x in out:
+        if not (x.get("home") and x.get("away")):
+            d0 = date.fromisoformat(x["date_eat"])
+            dup = any(
+                abs((date.fromisoformat(y["date_eat"]) - d0).days) <= 1
+                and same_team(x.get("raw_home"), y.get("home"))
+                and same_team(x.get("raw_away"), y.get("away"))
+                for y in known
+            )
+            if dup:
+                log(f"[fixtures] dropped duplicate unrated fixture: {x.get('raw_home')} vs {x.get('raw_away')}")
+                continue
+        kept.append(x)
+    out = kept
     out.sort(key=lambda x: (x.get("kickoff_utc") or (x["date_eat"] + "T23:59:59Z"), x["comp"], x["raw_home"]))
     log(f"[fixtures] {len(out)} upcoming fixtures, {sum(1 for x in out if x['verified'])} verified")
     return out, sources

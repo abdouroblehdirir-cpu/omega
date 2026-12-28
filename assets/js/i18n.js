@@ -7,6 +7,8 @@
     nav_home: ["Home", "Accueil"],
     nav_pred: ["Prediction Center", "Centre de prédictions"],
     nav_perf: ["Performance & Methodology", "Performance et méthodologie"],
+    nav_pred_short: ["Predictions", "Prédictions"],
+    nav_perf_short: ["Performance", "Performances"],
     skip: ["Skip to content", "Aller au contenu"],
     eat_label: ["EAT", "EAT"],
     eat_zone: ["East Africa Time · UTC+3", "Heure d'Afrique de l'Est · UTC+3"],

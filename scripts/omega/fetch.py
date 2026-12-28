@@ -601,8 +601,11 @@ def fetch_tsdb(today_eat: datetime) -> list[dict]:
                 kick = datetime.strptime(ts[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             except ValueError:
                 pass
+            # Events from a tracked league use its real code, so the fixture can
+            # merge with the main feeds (verification) instead of appearing twice.
+            comp = TSDB_NEXT_LEAGUES.get(str(e.get("idLeague") or "")) or f"TS-{slug(league)}"
             out.append({
-                "comp": f"TS-{slug(league)}", "date": ts[:10], "kickoff_utc": kick,
+                "comp": comp, "date": ts[:10], "kickoff_utc": kick,
                 "raw_home": home, "raw_away": away, "source": "thesportsdb",
                 "league": league, "time_tbc": kick is None, "bookmakers": {}, "ou25": {}, "ah": {},
             })
