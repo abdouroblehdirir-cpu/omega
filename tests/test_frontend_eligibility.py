@@ -28,7 +28,7 @@ def test_unverified_rated_fixtures_can_still_show_model_probabilities_as_analysi
     # and value edges are separately gated by explicit selection eligibility.
     assert 'probRow(O.pickLabel("1"), p["1x2"][0]' in card
     assert 'const eligible = f.selection_eligible === true;' in card
-    assert '(eligible ? (f.value || []) : [])' in card
+    assert '(eligible && f.odds_provenance && f.odds_provenance.eligible === true ? (f.value || []) : [])' in card
 
 
 def test_value_board_and_simple_view_require_pre_kickoff_odds_provenance():
