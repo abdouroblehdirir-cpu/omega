@@ -262,6 +262,8 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
                 e["bookmakers"] = f["bookmakers"]
                 e["ou25"] = f["ou25"]
                 e["ah"] = f["ah"]
+                e["odds_retrieved_at_utc"] = f.get("odds_retrieved_at_utc")
+                e["odds_source"] = f.get("odds_source")
                 e["time_tbc"] = False
         sources["football-data"] = {"ok": True, "fixtures": len(fds), **source_audit_fields()}
     except Exception as exc:  # noqa: BLE001
