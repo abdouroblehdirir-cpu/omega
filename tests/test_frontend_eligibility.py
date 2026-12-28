@@ -10,7 +10,7 @@ def test_ineligible_fixture_detail_hides_actionable_picks_and_value_edges():
     card = source[card_start:card_end]
 
     assert "const eligible = f.selection_eligible === true;" in card
-    assert '(eligible ? (f.value || []) : [])' in card
+    assert '(eligible && f.odds_provenance && f.odds_provenance.eligible === true ? (f.value || []) : [])' in card
     assert '(eligible\n          ? \'<div class="picks-row">\'' in card
     assert 'esc(eligible ? t("no_value") : t("b_not_eligible"))' in card
     assert 't("b_not_eligible")' in card
@@ -29,6 +29,28 @@ def test_unverified_rated_fixtures_can_still_show_model_probabilities_as_analysi
     assert 'probRow(O.pickLabel("1"), p["1x2"][0]' in card
     assert 'const eligible = f.selection_eligible === true;' in card
     assert '(eligible ? (f.value || []) : [])' in card
+
+
+def test_value_board_and_simple_view_require_pre_kickoff_odds_provenance():
+    source = (Path(__file__).parents[1] / "assets/js/prediction.js").read_text(
+        encoding="utf-8"
+    )
+    board_start = source.index("function boardHTML(list)")
+    board_end = source.index("\\n  function ", board_start + 1)
+    board = source[board_start:board_end]
+    assert "eligible.filter((f) => f.odds_provenance && f.odds_provenance.eligible === true)" in board
+
+    simple_start = source.index("function simpleView(list)")
+    simple_end = source.index("\\n  function ", simple_start + 1)
+    simple = source[simple_start:simple_end]
+    assert "const best = (f.odds_provenance && f.odds_provenance.eligible === true ? (f.value || [])" in simple
+    assert "eligible && f.odds_provenance && f.odds_provenance.eligible === true && best" in simple
+
+    # Model probabilities remain available; only odds-derived value signals are gated.
+    card_start = source.index("function card(f)")
+    card_end = source.index("\\n  function ", card_start + 1)
+    card = source[card_start:card_end]
+    assert 'probRow(O.pickLabel("1"), p["1x2"][0]' in card
 
 
 def test_legacy_live_performance_snapshot_fails_closed_until_validated():
