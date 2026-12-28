@@ -10,14 +10,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from omega.fetch import TeamResolver, _parse_fd_extra, _parse_fd_season, _parse_openfootball_result_season, _parse_openligadb_season, reconcile_openligadb_history, _deduplicate_history_records, _num
 from omega.validation import confirmed_fixture_kickoff, agreeing_sources, exclude_conflicted_provider_sources, independent_source_count, provider_observation_conflicts, fixture_identity_status_after_conflicts, reconcile_fixture_sources, reconcile_result_records, result_provenance_summary, reversed_fixture_duplicate_candidates, source_contributed, wilson_interval, fixture_identity_key, fixture_association_decision
-from omega.engine import calibration_diagnostics, fixture_payload
+from omega.engine import calibration_diagnostics, fixture_payload, weighting_diagnostics
 from omega.update import build_news, live_record, pipeline_quality, walkforward_record
 
 
 class EnsembleWeightingDiagnosticsTests(unittest.TestCase):
     def test_weighting_diagnostics_expose_sample_horizon_and_normalized_weights(self):
         records = [{"d": "2026-01-01"}, {"d": "2026-01-03"}, {"d": "2026-01-02"}]
-        diagnostics = E.weighting_diagnostics(records, np.array([0.2, 0.3, 0.5]))
+        diagnostics = weighting_diagnostics(records, np.array([0.2, 0.3, 0.5]))
         self.assertEqual(diagnostics["matches_used"], 3)
         self.assertEqual(diagnostics["trained_through"], "2026-01-03")
         self.assertAlmostEqual(diagnostics["effective_half_life_matches"], 230.7, places=1)
