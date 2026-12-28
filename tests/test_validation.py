@@ -403,6 +403,33 @@ class HistoricalScoreParsingTests(unittest.TestCase):
         self.assertEqual(rows[0]["_league"], "National League")
         self.assertEqual(rows[0]["comp"], "X-IRL-national-league")
 
+    def test_extra_league_parser_reports_quarantine_reasons(self):
+        payload = (
+            "Date,Home,Away,HG,AG,League\n"
+            "01/08/2026,Home A,Away A,1,0,Premier Division\n"
+            "02/08/2026,Home B,Away B,2,0,Premier-Division\n"
+            "03/08/2026,Home C,Away C,3,0,National League\n"
+            "invalid,Home D,Away D,1,0,National League\n"
+            "04/08/2026,Home E,Away E,1.5,0,National League\n"
+            "05/08/2026,Home F,Away F,1,0,!!!\n"
+        )
+        diagnostics = {}
+        rows = _parse_fd_extra(payload, "IRL", diagnostics)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(diagnostics, {
+            "country_code": "IRL",
+            "rows_received": 6,
+            "rows_accepted": 1,
+            "rows_rejected": 5,
+            "rejected_by_reason": {
+                "invalid_fixture": 1,
+                "invalid_league_slug": 1,
+                "competition_slug_collision": 2,
+                "invalid_score": 1,
+            },
+            "colliding_competition_slugs": 1,
+        })
+
     def test_extra_league_parser_rejects_league_names_without_slug(self):
         payload = (
             "Date,Home,Away,HG,AG,League\n"
