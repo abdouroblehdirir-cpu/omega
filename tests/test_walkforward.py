@@ -513,3 +513,38 @@ class MarketPickProbabilityConsistencyTests(unittest.TestCase):
         self.assertEqual(picks["dnb"][0], "H")
         self.assertAlmostEqual(picks["dnb"][1], p[0] / (p[0] + p[2]), places=7)
         self.assertGreater(picks["dnb"][1], p[0])
+
+
+
+class EnsembleWeightingDiagnosticsTests(unittest.TestCase):
+    def test_all_model_scores_use_the_same_oos_sample_and_match_final_weights(self):
+        from omega.engine import weighting_diagnostics
+        from omega.models import MODEL_NAMES
+
+        records = []
+        for day, outcomes in (("2026-01-01", [(2, 0), (0, 1)]), ("2026-01-02", [(1, 1)])):
+            for hg, ag in outcomes:
+                probabilities = [
+                    [0.70, 0.20, 0.10],
+                    [0.60, 0.25, 0.15],
+                    [0.50, 0.30, 0.20],
+                    [0.40, 0.35, 0.25],
+                    [0.30, 0.40, 0.30],
+                    [0.20, 0.30, 0.50],
+                ]
+                records.append({"d": day, "hg": hg, "ag": ag, "mp": probabilities})
+        weights = np.ones(len(MODEL_NAMES), dtype=float) / len(MODEL_NAMES)
+        diagnostic = weighting_diagnostics(records, weights)
+
+        self.assertEqual(diagnostic["matches_used"], 3)
+        self.assertEqual(diagnostic["comparison_basis"], "same_walkforward_fixtures_for_all_models")
+        self.assertEqual([item["key"] for item in diagnostic["per_model"]], MODEL_NAMES)
+        self.assertTrue(all(item["matches"] == 3 for item in diagnostic["per_model"]))
+        self.assertTrue(all(item["mean_logloss"] is not None for item in diagnostic["per_model"]))
+        self.assertTrue(all(item["mean_brier"] is not None for item in diagnostic["per_model"]))
+        np.testing.assert_allclose(
+            [item["final_weight"] for item in diagnostic["per_model"]],
+            weights,
+            rtol=0,
+            atol=1e-8,
+        )
