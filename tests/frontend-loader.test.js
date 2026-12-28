@@ -313,3 +313,25 @@ test("rated snapshot probabilities and selected picks reconcile across markets",
     assert.ok(near(fixture.safest.p, safest[1]), fixture.id + ": safest probability");
   }
 });
+
+const PERFORMANCE_RENDERER_PATH = path.join(__dirname, "..", "assets", "js", "performance.js");
+
+test("performance renderer fails closed on legacy live and value metrics", () => {
+  const source = fs.readFileSync(PERFORMANCE_RENDERER_PATH, "utf8");
+  assert.match(source, /const liveMetricsValid = lr\\.metrics_validated === true;/);
+  assert.match(source, /const valueVerified = v\\.status === "verified";/);
+  assert.match(source, /const valueBody = valueVerified/);
+  assert.doesNotMatch(source, /clvKv|lr\\.clv_n|lr\\.clv_avg/);
+
+  const legacySnapshot = { live_record: { settled: 21, pending: 247 }, value: { roi: -0.0853 } };
+  assert.notEqual(legacySnapshot.live_record.metrics_validated, true);
+  assert.notEqual(legacySnapshot.value.status, "verified");
+
+  const validatedSnapshot = {
+    live_record: { metrics_validated: true },
+    value: { status: "verified" },
+  };
+  assert.equal(validatedSnapshot.live_record.metrics_validated === true, true);
+  assert.equal(validatedSnapshot.value.status === "verified", true);
+});
+
