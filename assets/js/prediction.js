@@ -434,7 +434,7 @@
 
   function applyFilters() {
     const list = filtered();
-    const rated = list.filter((f) => f.rated);
+    const rated = list.filter(isRenderableRatedFixture);
     const sum = $("#summary");
     if (sum) {
       const chips = [
