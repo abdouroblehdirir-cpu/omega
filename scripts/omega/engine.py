@@ -37,10 +37,44 @@ def raw_probs(m: np.ndarray) -> np.ndarray:
     return np.array([h, d_, a, over(1.5), over(2.5), over(3.5), btts, h + d_, d_ + a, h + a])
 
 
+def calibration_diagnostics(buffer: list) -> dict:
+    """Describe the evidence supporting each fitted transform."""
+    n = len(buffer)
+    if n:
+        hg = np.array([b[1] for b in buffer], dtype=int)
+        ag = np.array([b[2] for b in buffer], dtype=int)
+        outcomes = np.where(hg > ag, 0, np.where(hg == ag, 1, 2))
+        outcome_counts = np.bincount(outcomes, minlength=3)
+    else:
+        hg = ag = np.array([], dtype=int)
+        outcome_counts = np.zeros(3, dtype=int)
+    minimum = 20
+    one_x_two_fitted = n >= C.CALIB_MIN_SAMPLES and int(outcome_counts.min()) >= minimum
+    binary = {}
+    for index, key in ((3, "o15"), (4, "o25"), (5, "o35"), (6, "btts")):
+        positives = int(sum(_BIN_Y[index](int(h), int(a)) for h, a in zip(hg, ag)))
+        negatives = n - positives
+        binary[key] = {
+            "positive": positives, "negative": negatives,
+            "status": "fitted" if n >= C.CALIB_MIN_SAMPLES and positives >= minimum and negatives >= minimum else "identity_fallback",
+        }
+    return {
+        "samples": n,
+        "minimum_total_samples": C.CALIB_MIN_SAMPLES,
+        "minimum_per_class": minimum,
+        "one_x_two": {
+            "status": "fitted" if one_x_two_fitted else "identity_fallback",
+            "home": int(outcome_counts[0]), "draw": int(outcome_counts[1]), "away": int(outcome_counts[2]),
+        },
+        "binary": binary,
+    }
+
+
 def identity_calib() -> dict:
     # Only four independent binary markets are calibrated. Double-chance
     # probabilities are derived from calibrated 1X2 to preserve coherence.
-    return {"T": 1.0, "platt": [[1.0, 0.0] for _ in range(4)]}
+    return {"T": 1.0, "platt": [[1.0, 0.0] for _ in range(4)],
+            "diagnostics": calibration_diagnostics([])}
 
 
 def calibrate(raw: np.ndarray, calib: dict) -> np.ndarray:
@@ -118,7 +152,8 @@ def fit_calibration(buffer: list) -> dict:
             platt.append([1.0, 0.0])
         else:
             platt.append(list(_fit_platt(raws[:, j], yj)))
-    return {"T": round(best_T, 4), "platt": [[round(a, 5), round(b, 5)] for a, b in platt]}
+    return {"T": round(best_T, 4), "platt": [[round(a, 5), round(b, 5)] for a, b in platt],
+            "diagnostics": calibration_diagnostics(buffer)}
 
 
 def top_scores(m: np.ndarray, n: int = 6):
