@@ -16,6 +16,7 @@ permissions:
   pages: write
   id-token: write
   issues: write
+  actions: write
 
 concurrency:
   group: omega-pipeline
@@ -119,3 +120,31 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+
+  tick:
+    # Keep production's self-dispatch refresh chain, but never dispatch from
+    # feature branches or manually selected non-main refs.
+    needs: [update, deploy]
+    if: always() && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Keep the 30-minute refresh chain alive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          now=$(date +%s)
+          next=$(( (now / 1800 + 1) * 1800 + 45 ))
+          wait=$(( next - now ))
+          echo "Waiting ${wait}s for the next half-hour slot."
+          sleep "$wait"
+          latest=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/omega.yml/runs?per_page=1" --jq '.workflow_runs[0].id' 2>/dev/null || echo "")
+          if [ -n "$latest" ] && [ "$latest" != "${GITHUB_RUN_ID}" ]; then
+            echo "A newer run (${latest}) is already queued or running; no dispatch needed."
+            exit 0
+          fi
+          gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/workflows/omega.yml/dispatches" -f ref=main
+          echo "Next run dispatched."
