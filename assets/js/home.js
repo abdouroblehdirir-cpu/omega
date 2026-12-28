@@ -25,7 +25,7 @@
     const vals = [];
     sl.rated.forEach((f) => {
       let best = null;
-      (f.value || []).forEach((v) => { if (!best || v.ev > best.ev) best = v; });
+      (f.selection_eligible === true && f.odds_provenance && f.odds_provenance.eligible === true ? (f.value || []) : []).forEach((v) => { if (!best || v.ev > best.ev) best = v; });
       if (best && best.ev > 0) vals.push({ f: f, v: best });
     });
     vals.sort((a, b) => b.v.ev - a.v.ev);
