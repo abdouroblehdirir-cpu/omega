@@ -90,9 +90,7 @@ def pipeline_quality(history_status: dict, fixture_status: dict, gate_ok: bool) 
     if not gate_ok:
         issues.append("model_or_fixture_gate_failed")
     return {"pipeline_status": "degraded" if issues else "healthy",
-            "pipeline_issues": sorted(set(issues)),
-            "history_rows_rejected": rejected_rows,
-            "history_rows_accepted_extra": int(extra.get("rows_accepted", 0) or 0)}
+            "pipeline_issues": sorted(set(issues))}
 
 
 def read_json(path, default=None):
