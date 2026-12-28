@@ -193,3 +193,17 @@ def test_homepage_value_highlights_require_selection_and_odds_provenance():
         encoding="utf-8"
     )
     assert "f.selection_eligible === true && f.odds_provenance && f.odds_provenance.eligible === true" in source
+
+
+def test_mobile_navigation_uses_short_bilingual_labels_and_hidden_toast():
+    root = Path(__file__).parents[1]
+    core = (root / "assets/js/core.js").read_text(encoding="utf-8")
+    i18n = (root / "assets/js/i18n.js").read_text(encoding="utf-8")
+    css = (root / "assets/css/omega.css").read_text(encoding="utf-8")
+    assert '"nav_pred_short"' in core and '"nav_perf_short"' in core
+    assert 'nav_pred_short: ["Predictions", "Prédictions"]' in i18n
+    assert 'nav_perf_short: ["Performance", "Performances"]' in i18n
+    assert '.nav .nav-full { display: none; }' in css
+    assert '.nav .nav-short { display: inline; }' in css
+    assert 'opacity: 0; visibility: hidden; pointer-events: none;' in css
+    assert '#toast.show { transform: translate(-50%, 0); opacity: 1; visibility: visible; }' in css
