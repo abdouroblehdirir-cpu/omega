@@ -186,3 +186,10 @@ def test_historical_roi_remains_suppressed_without_selection_level_odds_capture(
     assert "Historical odds lack per-selection capture timestamps" in source
     assert '"roi": None' in source
     assert '"by_market": {}, "by_ev": [], "by_conf": []' in source
+
+
+def test_homepage_value_highlights_require_selection_and_odds_provenance():
+    source = (Path(__file__).parents[1] / "assets/js/home.js").read_text(
+        encoding="utf-8"
+    )
+    assert "f.selection_eligible === true && f.odds_provenance && f.odds_provenance.eligible === true" in source
