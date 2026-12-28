@@ -176,8 +176,8 @@
     return '<div class="fx-drawer' + (st.openOdds.has(f.id) ? " open" : "") + '" id="od-' + esc(f.id) + '">' +
       '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>' + esc(t("col_book")) + '</th><th class="num">1</th><th class="num">X</th><th class="num">2</th><th class="num">' + esc(t("col_implied")) + " 1</th><th class=\"num\">" + esc(t("col_implied")) + ' X</th><th class="num">' + esc(t("col_implied")) + ' 2</th><th class="num">' + esc(t("col_margin")) + "</th></tr></thead><tbody>" + bookRows + "</tbody></table></div>" +
       (ouRows ? '<div class="tbl-wrap" style="margin-top:10px"><table class="tbl"><thead><tr><th>O/U 2.5</th><th class="num">' + esc(t("pick_O2_5")) + '</th><th class="num">' + esc(t("pick_U2_5")) + '</th><th class="num">' + esc(t("col_margin")) + "</th></tr></thead><tbody>" + ouRows + "</tbody></table></div>" : "") +
-      '<div class="value-strip">' + (vals || '<span class="chip">' + esc(t(f.books && f.books.length ? "no_value" : "odds_unavailable")) + "</span>") + "</div>" +
-      '<p class="tiny dim" style="margin:6px 0 0">' + esc(t("best_price")) + " · " + esc(t("ev_label")) + " = " + esc(t("col_prob")) + " × " + esc(t("col_odds")) + " − 1</p></div>";
+      '<div class="value-strip">' + (vals || '<span class="chip">' + esc(t(f.books && f.books.length ? (f.odds_provenance && f.odds_provenance.eligible ? "no_value" : "odds_timing_unverified") : "odds_unavailable")) + "</span>") + "</div>" +
+      '<p class="tiny dim" style="margin:6px 0 0">' + esc(t("best_price")) + " · " + esc(t("ev_label")) + " = " + esc(t("col_prob")) + " × " + esc(t("col_odds")) + " − 1</p>" + (f.odds_provenance && f.odds_provenance.eligible ? '<p class="tiny dim">' + esc(t("odds_retrieved_note")) + " · " + esc(f.odds_provenance.retrieved_at_utc || "") + '</p>' : "") + "</div>";
   }
 
   function card(f) {
