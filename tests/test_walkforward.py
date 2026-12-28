@@ -61,6 +61,9 @@ class TeamHistoricalCoverageTests(unittest.TestCase):
         engine.ts.last["Returning FC"] = date(2024, 1, 6)
         engine.form.att["Returning FC"] = 1.8
         engine.form.dfn["Returning FC"] = 0.6
+        for fit in (engine.pois, engine.dc, engine.bp):
+            fit.theta[2 + engine.tidx["Returning FC"]] = 0.8
+            fit.theta[2 + fit.n + engine.tidx["Returning FC"]] = -0.7
 
         forecast_day = date(2026, 12, 1).toordinal()
         self.assertEqual(engine.team_history_count("Returning FC", forecast_day), 0)
@@ -72,6 +75,9 @@ class TeamHistoricalCoverageTests(unittest.TestCase):
         self.assertNotIn("Returning FC", engine.ts.var)
         self.assertNotIn("Returning FC", engine.form.att)
         self.assertNotIn("Returning FC", engine.form.dfn)
+        for fit in (engine.pois, engine.dc, engine.bp):
+            self.assertEqual(fit.theta[2 + engine.tidx["Returning FC"]], 0.0)
+            self.assertEqual(fit.theta[2 + fit.n + engine.tidx["Returning FC"]], 0.0)
 
     def test_same_team_name_in_another_competition_does_not_share_history(self):
         from omega.engine import CompEngine
