@@ -382,6 +382,9 @@ class CommittedPerformanceSnapshotSafetyTests(unittest.TestCase):
         self.assertIn('value_unverified_note: ["Unverified historical simulation:', i18n_js)
         self.assertIn('Simulation historique non vérifiée', i18n_js)
         self.assertIn('value_unverified_badge: ["Unverified {roi}", "Non vérifié {roi}"]', i18n_js)
+        self.assertIn('value_unavailable_note: ["No historical ROI is available in this snapshot.', i18n_js)
+        self.assertIn('Betting-return metrics are shown only when historical prices have independently verified', i18n_js)
+        self.assertIn('t("value_unavailable_note")', performance_js)
 
 
 
