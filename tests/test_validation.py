@@ -538,6 +538,49 @@ class SourceContributionTests(unittest.TestCase):
         self.assertEqual(independent_source_count(statuses), 2)
 
 
+class FixturePayloadIdentityTests(unittest.TestCase):
+    def base_fixture(self):
+        return {
+            "comp": "E0", "home_key": "home", "away_key": "away",
+            "date_eat": "2026-12-25", "kickoff_utc": "2026-12-25T15:00:00Z",
+            "kickoff_eat": "2026-12-25 18:00", "time_tbc": False,
+            "home": "Home FC", "away": "Away FC",
+            "raw_home": "Home FC", "raw_away": "Away FC",
+        }
+
+    def test_distinct_provider_event_discriminators_produce_distinct_fixture_ids(self):
+        first = fixture_payload(
+            self.base_fixture() | {"identity_discriminator": "provider-a-1001"},
+            None, {}, None, {}, 0,
+        )
+        second = fixture_payload(
+            self.base_fixture() | {"identity_discriminator": "provider-a-1002"},
+            None, {}, None, {}, 0,
+        )
+        self.assertNotEqual(first["id"], second["id"])
+        self.assertTrue(first["id"].endswith("-provider-a-1001"))
+        self.assertTrue(second["id"].endswith("-provider-a-1002"))
+
+    def test_same_provider_event_discriminator_survives_rescheduling(self):
+        first_fx = self.base_fixture() | {"identity_discriminator": "provider-a-event-1001"}
+        rescheduled_fx = first_fx | {
+            "date_eat": "2026-12-27",
+            "kickoff_utc": "2026-12-27T17:00:00Z",
+            "kickoff_eat": "2026-12-27 20:00",
+        }
+        first = fixture_payload(first_fx, None, {}, None, {}, 0)
+        rescheduled = fixture_payload(rescheduled_fx, None, {}, None, {}, 0)
+        self.assertNotEqual(first["id"], rescheduled["id"])
+        self.assertEqual(
+            first["id"].rsplit("-", 1)[-1],
+            rescheduled["id"].rsplit("-", 1)[-1],
+        )
+
+    def test_ordinary_fixture_id_remains_backward_compatible(self):
+        payload = fixture_payload(self.base_fixture(), None, {}, None, {}, 0)
+        self.assertEqual(payload["id"], "E0-home-away-2026-12-25")
+
+
 class FixturePayloadProvenanceTests(unittest.TestCase):
     def test_two_source_count_cannot_substitute_for_explicit_reconciliation(self):
         fixture = {
