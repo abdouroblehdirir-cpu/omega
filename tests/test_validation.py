@@ -1923,6 +1923,25 @@ class SettlementScoreTypeSafetyTests(unittest.TestCase):
         self.assertEqual(outcome["identity_match"], "provider_event_id")
         self.assertEqual(outcome["identity_provider"], "openligadb")
 
+    def test_conflicting_forecast_event_ids_from_one_provider_are_ambiguous(self):
+        row = self.row(2, 1, "2026-12-25") | {
+            "_provider_event_ids": {"openligadb": "match-777"},
+        }
+        entry = self.entry() | {
+            "source_evidence": [
+                {"provider": "openligadb", "provider_event_id": "match-777"},
+                {"provider": "openligadb", "provider_event_id": "match-888"},
+            ],
+        }
+        outcome = self.resolve_result(
+            entry, self.build_result_index([row]), TeamResolver([row]),
+            max_date_days=2, today_eat=date.fromisoformat("2026-12-30"),
+        )
+        self.assertEqual(outcome["status"], "ambiguous")
+        self.assertEqual(
+            outcome["reason"], "forecast_provider_event_identity_conflict"
+        )
+
     def test_event_id_from_different_provider_does_not_bypass_date_window(self):
         row = self.row(2, 1, "2026-12-25") | {
             "_provider_event_ids": {"openligadb": "match-777"},
