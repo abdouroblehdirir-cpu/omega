@@ -1777,7 +1777,7 @@ class SettlementScoreTypeSafetyTests(unittest.TestCase):
         return {
             "comp": "E0", "date": "2026-12-20", "home": "Home FC",
             "away": "Away FC", "hg": hg, "ag": ag,
-            "_result_verification": "single_source",
+            "_result_verification": "independently_verified",
         }
 
     def test_rejects_fractional_scores_instead_of_truncating(self):
