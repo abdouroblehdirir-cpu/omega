@@ -52,7 +52,8 @@ class OddsProvenanceTests(unittest.TestCase):
 
     def test_non_finite_or_non_numeric_odds_are_ineligible(self):
         for odds in ([float("nan"), 3.2, 3.4], [float("inf"), 3.2, 3.4],
-                     ["2.1", 3.2, 3.4], [1.0, 3.2, 3.4]):
+                     ["2.1", 3.2, 3.4], [1.0, 3.2, 3.4],
+                     [10 ** 10000, 3.2, 3.4], [True, 3.2, 3.4]):
             fx = self.fixture("2026-12-30T17:00:00Z")
             fx["bookmakers"] = {"avg": odds}
             self.assertFalse(odds_provenance(fx)["eligible"], odds)
