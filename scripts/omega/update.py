@@ -1037,7 +1037,7 @@ def main() -> int:
         "value": value,
         "bookmaker_margins": margins, "live_record": lr, "gate": gate,
         "calibration": calib, "weights": mw,
-        "weighting": E.weighting_diagnostics(records, weights),
+        "weighting": {**E.weighting_diagnostics(records, weights), "stability": E.rolling_model_stability(records)},
         "window": {"start_main": C.BACKTEST_START_MAIN, "start_extra": C.BACKTEST_START_EXTRA,
                    "end": max((r["d"] for r in records), default=None)},
         "counts": counts,
