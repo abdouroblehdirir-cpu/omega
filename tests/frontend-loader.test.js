@@ -343,7 +343,7 @@ test("homepage suppresses unvalidated live metrics and malformed rated fixtures"
   assert.match(home, /liveMetricsValid \? \(lr\.pending \|\| 0\) : "—"/);
   assert.match(home, /liveMetricsValid && settled > 0/);
   assert.match(home, /function renderableRatedFixture\(f\)/);
-  assert.match(home, /f\.rated === true/);
+  assert.match(home, /f\.rated !== true/);
   assert.match(home, /renderableRatedFixture\(f\)/);
   assert.match(home, /f\.verified === true && renderableRatedFixture\(f\)/);
 });
