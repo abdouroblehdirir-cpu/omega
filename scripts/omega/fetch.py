@@ -568,8 +568,16 @@ def reconcile_openligadb_history(primary_matches: list[dict], force_fresh: bool 
 
 
 def _deduplicate_history_records(matches: list[dict]) -> list[dict]:
-    """Deduplicate exact fixture keys while quarantining contradictory full-time scores."""
-    grouped: dict[tuple, dict] = {}
+    """Deduplicate exact result observations without collapsing distinct event IDs."""
+    grouped: dict[tuple, list[dict]] = {}
+
+    def event_ids(row: dict) -> dict[str, str]:
+        return {
+            provider_key(provider): str(event_id).strip()
+            for provider, event_id in (row.get("_provider_event_ids") or {}).items()
+            if provider_key(provider) and str(event_id).strip()
+        }
+
     for original in sorted(matches, key=lambda row: (
         row.get("date", ""), row.get("comp", ""), row.get("home", ""), row.get("away", ""),
         str(row.get("_result_source", "")), str(row.get("hg", "")), str(row.get("ag", "")),
@@ -578,20 +586,51 @@ def _deduplicate_history_records(matches: list[dict]) -> list[dict]:
         key = (row.get("comp"), row.get("date"), row.get("home"), row.get("away"))
         if not all(key):
             continue
-        existing = grouped.get(key)
-        if existing is None:
-            grouped[key] = row
+        bucket = grouped.setdefault(key, [])
+        incoming_ids = event_ids(row)
+        compatible = []
+        for candidate in bucket:
+            candidate_ids = event_ids(candidate)
+            if any(
+                provider in candidate_ids and candidate_ids[provider] != event_id
+                for provider, event_id in incoming_ids.items()
+            ):
+                # Different IDs from the same provider establish distinct
+                # event identities even when competition/date/teams coincide.
+                continue
+            compatible.append(candidate)
+
+        if not compatible:
+            bucket.append(row)
             continue
-        sources = set(existing.get("_result_sources") or [existing.get("_result_source", "unknown")])
-        sources.update(row.get("_result_sources") or [row.get("_result_source", "unknown")])
+        if len(compatible) > 1:
+            # A row without enough identity evidence must not be attached to
+            # one of several same-key event records.
+            row["_result_verification"] = "unresolved_duplicate_primary"
+            row["_result_conflict_reason"] = "multiple_event_identity_candidates"
+            bucket.append(row)
+            continue
+
+        existing = compatible[0]
+        sources = set(existing.get("_result_sources") or
+                      [existing.get("_result_source", "unknown")])
+        incoming_sources = set(row.get("_result_sources") or
+                               [row.get("_result_source", "unknown")])
+        sources.update(incoming_sources)
+        existing_ids = event_ids(existing)
+        shared_event_id = any(
+            provider in existing_ids and existing_ids[provider] == event_id
+            for provider, event_id in incoming_ids.items()
+        )
+        same_source_repeat = bool(
+            set(existing.get("_result_sources") or [existing.get("_result_source", "unknown")])
+            & set(row.get("_result_sources") or [row.get("_result_source", "unknown")])
+        ) and not shared_event_id
+
         existing_score = (_goal_count(existing.get("hg")), _goal_count(existing.get("ag")))
         incoming_score = (_goal_count(row.get("hg")), _goal_count(row.get("ag")))
         valid_scores = None not in existing_score and None not in incoming_score
         same_score = valid_scores and existing_score == incoming_score
-        same_source_repeat = bool(
-            set(existing.get("_result_sources") or [existing.get("_result_source", "unknown")])
-            & set(row.get("_result_sources") or [row.get("_result_source", "unknown")])
-        )
         if not same_score:
             observations = existing.setdefault("_duplicate_score_observations", [{
                 "hg": existing.get("hg"), "ag": existing.get("ag"),
@@ -608,8 +647,8 @@ def _deduplicate_history_records(matches: list[dict]) -> list[dict]:
             )
         elif same_source_repeat and existing.get("_result_verification") != "conflict":
             # Repeated rows from one feed may be duplicate records or a genuine
-            # same-day double-header. Without a provider event ID, those cases
-            # cannot be distinguished safely; exclude the collapsed row.
+            # same-day double-header. Without a shared provider event ID, those
+            # cases cannot be distinguished safely; exclude the collapsed row.
             observations = existing.setdefault("_duplicate_score_observations", [{
                 "hg": existing.get("hg"), "ag": existing.get("ag"),
                 "source": existing.get("_result_source", "unknown"),
@@ -620,16 +659,37 @@ def _deduplicate_history_records(matches: list[dict]) -> list[dict]:
                 observations.append(observation)
             existing["_result_verification"] = "unresolved_duplicate_primary"
             existing["_result_conflict_reason"] = "same_provider_duplicate_identity_unresolved"
-        existing["_result_sources"] = sorted(sources)
-        if existing.get("_result_verification") not in {"conflict", "unresolved_duplicate_primary"}:
-            # Preserve raw source labels for audit, but count normalized upstream
-            # providers so endpoint/name aliases cannot manufacture corroboration.
-            independent_providers = {provider_key(source) for source in sources if provider_key(source)}
-            existing["_result_verification"] = (
-                "single_source" if len(independent_providers) <= 1 else "independently_verified"
-            )
-    return list(grouped.values())
 
+        # Retain all provider IDs when the same event is corroborated by
+        # different sources; never overwrite a conflicting provider identity.
+        merged_ids = dict(existing_ids)
+        id_conflicts = set(existing.get("_provider_event_id_conflicts") or [])
+        for provider, event_id in incoming_ids.items():
+            previous_id = merged_ids.get(provider)
+            if previous_id is not None and previous_id != event_id:
+                merged_ids.pop(provider, None)
+                id_conflicts.add(provider)
+            elif provider not in id_conflicts:
+                merged_ids[provider] = event_id
+        if merged_ids:
+            existing["_provider_event_ids"] = dict(sorted(merged_ids.items()))
+        if id_conflicts:
+            existing["_provider_event_id_conflicts"] = sorted(id_conflicts)
+
+        existing["_result_sources"] = sorted(sources)
+        if existing.get("_result_verification") not in {
+            "conflict", "unresolved_duplicate_primary"
+        }:
+            # Count normalized upstream providers, not endpoint aliases.
+            independent_providers = {
+                provider_key(source) for source in sources if provider_key(source)
+            }
+            existing["_result_verification"] = (
+                "single_source" if len(independent_providers) <= 1
+                else "independently_verified"
+            )
+
+    return [row for bucket in grouped.values() for row in bucket]
 
 def fetch_history(force_fresh: bool = False, log=print):
     """Download + parse all historical results. Returns (matches, competitions, status)."""
