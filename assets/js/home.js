@@ -6,10 +6,22 @@
   const $ = O.$, esc = O.esc;
 
   function renderableRatedFixture(f) {
+    if (!f || f.rated !== true || f.selection_eligible !== true) return false;
     const probability = (x) => typeof x === "number" && Number.isFinite(x) && x >= 0 && x <= 1;
-    return !!f && f.rated === true && f.selection_eligible === true &&
+    const pair = (x) => Array.isArray(x) && x.length === 2 && typeof x[0] === "string" && probability(x[1]);
+    const p = f.probs, k = f.picks;
+    return !!p && Array.isArray(p["1x2"]) && p["1x2"].length === 3 &&
+      p["1x2"].every(probability) && !!p.dc && ["1X", "X2", "12"].every((x) => probability(p.dc[x])) &&
+      !!p.dnb && Array.isArray(p.dnb) && p.dnb.length === 2 && p.dnb.every(probability) &&
+      !!p.ou && ["1.5", "2.5", "3.5"].every((x) => Array.isArray(p.ou[x]) && p.ou[x].length === 2 && p.ou[x].every(probability)) &&
+      Array.isArray(p.btts) && p.btts.length === 2 && p.btts.every(probability) &&
+      !!f.xg && ["home", "away", "total"].every((x) => typeof f.xg[x] === "number" && Number.isFinite(f.xg[x])) &&
+      !!f.ratings && typeof f.ratings.elo_diff === "number" && Number.isFinite(f.ratings.elo_diff) &&
+      Array.isArray(f.top_scores) && f.top_scores.length > 0 && f.top_scores.every(pair) &&
+      !!f.top_pick && typeof f.top_pick.pick === "string" && probability(f.top_pick.p) &&
       !!f.safest && typeof f.safest.pick === "string" && probability(f.safest.p) &&
-      typeof f.safest.fair === "number" && Number.isFinite(f.safest.fair) && f.safest.fair > 0;
+      typeof f.safest.fair === "number" && Number.isFinite(f.safest.fair) && f.safest.fair > 0 &&
+      !!k && ["ou15", "ou25", "ou35", "btts", "cs", "1x2", "dc", "dnb"].every((x) => pair(k[x]));
   }
 
   function slate() {
