@@ -94,6 +94,25 @@ def competition_engine_eligibility(by_comp: dict, comps: dict,
         else:
             eligible.add(comp)
             eligible_details.append({"competition": comp, "eligible_matches": len(rows)})
+    known_competitions = sorted(set(by_comp) | set(comps))
+    history_buckets = {
+        "zero": 0, "1_29": 0, "30_59": 0, "60_89": 0,
+        "90_119": 0, "120_plus": 0,
+    }
+    group_coverage = {}
+    for comp in known_competitions:
+        count = len(by_comp.get(comp) or [])
+        bucket = ("zero" if count == 0 else "1_29" if count < 30 else
+                  "30_59" if count < 60 else "60_89" if count < 90 else
+                  "90_119" if count < 120 else "120_plus")
+        history_buckets[bucket] += 1
+        group = (comps.get(comp) or {}).get("group") or "unknown"
+        group_coverage.setdefault(group, {"competitions": 0, "modelled": 0, "excluded": 0})
+        group_coverage[group]["competitions"] += 1
+        if comp in eligible:
+            group_coverage[group]["modelled"] += 1
+        else:
+            group_coverage[group]["excluded"] += 1
     return eligible, {
         "minimum_eligible_matches": threshold,
         "competitions_in_metadata": len(comps),
@@ -103,6 +122,8 @@ def competition_engine_eligibility(by_comp: dict, comps: dict,
         ),
         "competitions_modelled": len(eligible),
         "competitions_excluded": len(excluded),
+        "history_count_buckets": history_buckets,
+        "coverage_by_group": group_coverage,
         "eligible": eligible_details,
         "excluded": excluded,
     }
