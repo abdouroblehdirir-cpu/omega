@@ -146,5 +146,5 @@ jobs:
             echo "A newer run (${latest}) is already queued or running; no dispatch needed."
             exit 0
           fi
-          gh workflow run omega.yml --ref main
+          gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/workflows/omega.yml/dispatches" -f ref=main
           echo "Next run dispatched."
