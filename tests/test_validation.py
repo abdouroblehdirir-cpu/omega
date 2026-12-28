@@ -1828,15 +1828,56 @@ class FrontendSnapshotCoherenceTests(unittest.TestCase):
 
 class SettlementScoreTypeSafetyTests(unittest.TestCase):
     def setUp(self):
-        from omega.settlement import build_result_index
+        from omega.settlement import build_result_index, resolve_result
         self.build_result_index = build_result_index
+        self.resolve_result = resolve_result
 
-    def row(self, hg, ag):
+    def row(self, hg, ag, match_date="2026-12-20"):
         return {
-            "comp": "E0", "date": "2026-12-20", "home": "Home FC",
+            "comp": "E0", "date": match_date, "home": "Home FC",
             "away": "Away FC", "hg": hg, "ag": ag,
             "_result_verification": "independently_verified",
         }
+
+    def entry(self):
+        return {
+            "comp": "E0", "date_eat": "2026-12-20",
+            "home": "Home FC", "away": "Away FC",
+        }
+
+    def test_later_result_outside_window_is_review_not_automatic_settlement(self):
+        row = self.row(2, 1, "2026-12-25")
+        index = self.build_result_index([row])
+        resolver = TeamResolver([row])
+        outcome = self.resolve_result(
+            self.entry(), index, resolver,
+            max_date_days=2, today_eat=date.fromisoformat("2026-12-30"),
+        )
+        self.assertEqual(outcome["status"], "ambiguous")
+        self.assertEqual(outcome["reason"], "possible_reschedule_outside_window")
+        self.assertEqual(outcome["candidate_dates"], ["2026-12-25"])
+
+    def test_result_inside_window_still_settles_normally(self):
+        row = self.row(2, 1, "2026-12-21")
+        index = self.build_result_index([row])
+        resolver = TeamResolver([row])
+        outcome = self.resolve_result(
+            self.entry(), index, resolver,
+            max_date_days=2, today_eat=date.fromisoformat("2026-12-30"),
+        )
+        self.assertEqual(outcome["status"], "settled")
+        self.assertEqual(outcome["score"], [2, 1])
+
+    def test_future_result_is_not_a_reschedule_candidate(self):
+        row = self.row(2, 1, "2026-12-31")
+        index = self.build_result_index([row])
+        resolver = TeamResolver([row])
+        outcome = self.resolve_result(
+            self.entry(), index, resolver,
+            max_date_days=2, today_eat=date.fromisoformat("2026-12-30"),
+        )
+        self.assertEqual(outcome["status"], "not_found")
+        self.assertEqual(outcome["reason"], "no_matching_result")
 
     def test_rejects_fractional_scores_instead_of_truncating(self):
         self.assertEqual(self.build_result_index([self.row(1.5, 0)]), {})
