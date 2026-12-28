@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from omega.fetch import TeamResolver, _parse_fd_extra, _parse_fd_season, _parse_openfootball_result_season, _parse_openligadb_season, reconcile_openligadb_history, _deduplicate_history_records, _num
 from omega.validation import confirmed_fixture_kickoff, agreeing_sources, exclude_conflicted_provider_sources, independent_source_count, provider_observation_conflicts, fixture_identity_status_after_conflicts, reconcile_fixture_sources, reconcile_result_records, result_provenance_summary, reversed_fixture_duplicate_candidates, source_contributed, wilson_interval, fixture_identity_key, fixture_association_decision, validate_predictions_payload_contract
 from omega.engine import calibration_diagnostics, fixture_payload, weighting_diagnostics
-from omega.update import assert_unique_fixture_ids, build_news, collect_fixtures, live_record, pipeline_quality, settle_ledger, walkforward_record
+from omega.update import assert_unique_fixture_ids, build_news, collect_fixtures, competition_engine_eligibility, live_record, pipeline_quality, settle_ledger, walkforward_record
 
 
 class EnsembleWeightingDiagnosticsTests(unittest.TestCase):
@@ -60,6 +60,38 @@ class CalibrationDiagnosticsTests(unittest.TestCase):
         self.assertEqual(diagnostics["one_x_two"]["status"], "fitted")
         self.assertEqual(diagnostics["binary"]["o15"]["status"], "fitted")
         self.assertEqual(diagnostics["binary"]["o35"]["status"], "identity_fallback")
+
+
+class CompetitionHistoryEligibilityTests(unittest.TestCase):
+    def test_minimum_history_boundary_and_missing_competition_metadata_are_reported(self):
+        rows = {
+            "EXACT": [{"id": i} for i in range(120)],
+            "BELOW": [{"id": i} for i in range(119)],
+            "NO_META": [{"id": i} for i in range(150)],
+        }
+        eligible, report = competition_engine_eligibility(
+            rows, {"EXACT": {"group": "main"}, "BELOW": {"group": "main"}}
+        )
+        self.assertEqual(eligible, {"EXACT"})
+        self.assertEqual(report["minimum_eligible_matches"], 120)
+        self.assertEqual(report["competitions_with_eligible_history"], 3)
+        self.assertEqual(report["competitions_modelled"], 1)
+        self.assertEqual(report["competitions_excluded"], 2)
+        self.assertEqual(report["excluded"], [
+            {"competition": "BELOW", "eligible_matches": 119,
+             "reasons": ["below_minimum_history"]},
+            {"competition": "NO_META", "eligible_matches": 150,
+             "reasons": ["competition_metadata_missing"]},
+        ])
+
+    def test_custom_minimum_is_applied_without_mutating_input(self):
+        rows = {"SMALL": [{"id": 1}, {"id": 2}]}
+        eligible, report = competition_engine_eligibility(
+            rows, {"SMALL": {"group": "extra"}}, minimum=2
+        )
+        self.assertEqual(eligible, {"SMALL"})
+        self.assertEqual(report["minimum_eligible_matches"], 2)
+        self.assertEqual(len(rows["SMALL"]), 2)
 
 
 class PipelineQualityDiagnosticsTests(unittest.TestCase):
