@@ -374,7 +374,7 @@ class CommittedPerformanceSnapshotSafetyTests(unittest.TestCase):
             self.assertNotEqual(value.get("status"), "verified")
         performance_js = (root / "assets" / "js" / "performance.js").read_text(encoding="utf-8")
         self.assertIn('const valueVerified = v.status === "verified"', performance_js)
-        self.assertIn('valueVerified && v.roi != null', performance_js)
+        self.assertIn('const valueBody = valueVerified', performance_js)
         self.assertIn('const valueHasUnverifiedRoi = typeof v.roi === "number" && Number.isFinite(v.roi)', performance_js)
         self.assertIn('t("value_unverified_note", { roi: O.pct(v.roi), picks: O.int(v.picks || 0) })', performance_js)
         self.assertIn('t("value_unverified_badge", { roi: O.pct(v.roi) })', performance_js)
