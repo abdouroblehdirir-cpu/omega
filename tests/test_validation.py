@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from omega.fetch import TeamResolver, _parse_fd_extra, _parse_fd_season, _parse_openfootball_result_season, _parse_openligadb_season, reconcile_openligadb_history, _deduplicate_history_records, _num
 from omega.validation import confirmed_fixture_kickoff, agreeing_sources, exclude_conflicted_provider_sources, independent_source_count, provider_observation_conflicts, fixture_identity_status_after_conflicts, reconcile_fixture_sources, reconcile_result_records, result_provenance_summary, reversed_fixture_duplicate_candidates, source_contributed, wilson_interval, fixture_identity_key, fixture_association_decision
 from omega.engine import calibration_diagnostics, fixture_payload, weighting_diagnostics
-from omega.update import assert_unique_fixture_ids, build_news, live_record, pipeline_quality, walkforward_record
+from omega.update import assert_unique_fixture_ids, build_news, live_record, pipeline_quality, settle_ledger, walkforward_record
 
 
 class EnsembleWeightingDiagnosticsTests(unittest.TestCase):
@@ -1878,6 +1878,35 @@ class SettlementScoreTypeSafetyTests(unittest.TestCase):
         )
         self.assertEqual(outcome["status"], "not_found")
         self.assertEqual(outcome["reason"], "no_matching_result")
+
+    def test_possible_reschedule_is_not_auto_voided_after_expiry(self):
+        row = self.row(2, 1, "2026-12-25")
+        index = self.build_result_index([row])
+        resolver = TeamResolver([row])
+        entry = self.entry() | {
+            "id": "E0-home-away-2026-12-20",
+            "status": "pending",
+            "selection_eligible": True,
+            "kickoff_utc": "2026-12-20T15:00:00Z",
+            "top_pick": {"pick": "1"},
+            "safest": {"pick": "1X"},
+            "p1x2": [0.5, 0.3, 0.2],
+        }
+        live = [entry]
+        settle_ledger(
+            live, index, resolver,
+            today_eat=date.fromisoformat("2027-01-10"),
+            now=datetime.fromisoformat("2027-01-10T12:00:00+00:00"),
+        )
+        self.assertEqual(entry["status"], "pending")
+        self.assertEqual(
+            entry["settlement_audit"]["reason"],
+            "possible_reschedule_outside_window",
+        )
+        self.assertEqual(
+            entry["settlement_audit"]["candidate_dates"],
+            ["2026-12-25"],
+        )
 
     def test_rejects_fractional_scores_instead_of_truncating(self):
         self.assertEqual(self.build_result_index([self.row(1.5, 0)]), {})
