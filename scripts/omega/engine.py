@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import math
 from collections import defaultdict
-from datetime import date
+from datetime import date, datetime, timezone
 
 import numpy as np
 
@@ -19,6 +19,39 @@ BOOK_NAMES = {
     "b365": "Bet365", "bf": "Betfair", "bv": "BetVictor", "bw": "Betway",
     "pp": "Pinnacle", "skb": "Sportingbet", "avg": "Market average", "max": "Market maximum",
 }
+
+
+def odds_provenance(fx: dict) -> dict:
+    """Fail closed unless OMEGA retrieved actual odds strictly before kickoff."""
+    retrieved_raw = fx.get("odds_retrieved_at_utc")
+    kickoff_raw = fx.get("kickoff_utc")
+    source = fx.get("odds_source")
+    bks = fx.get("bookmakers") or {}
+    ou = fx.get("ou25") or {}
+
+    def complete(values, expected):
+        return (isinstance(values, (list, tuple)) and len(values) == expected
+                and all(isinstance(v, (int, float)) and not isinstance(v, bool)
+                        and math.isfinite(float(v)) and float(v) > 1.0 for v in values))
+
+    has_odds = any(complete(values, 3) for values in bks.values()) or any(
+        complete(values, 2) for values in ou.values()
+    )
+    eligible = False
+    if has_odds and isinstance(retrieved_raw, str) and isinstance(kickoff_raw, str):
+        try:
+            retrieved = datetime.fromisoformat(retrieved_raw.replace("Z", "+00:00"))
+            kickoff = datetime.fromisoformat(kickoff_raw.replace("Z", "+00:00"))
+            if retrieved.tzinfo is not None and kickoff.tzinfo is not None:
+                eligible = retrieved.astimezone(timezone.utc) < kickoff.astimezone(timezone.utc)
+        except (TypeError, ValueError, OverflowError):
+            eligible = False
+    return {
+        "source": source if isinstance(source, str) and source else None,
+        "retrieved_at_utc": retrieved_raw if isinstance(retrieved_raw, str) else None,
+        "eligible": bool(eligible),
+        "status": "retrieved_before_kickoff" if eligible else "unverified_timing",
+    }
 
 
 def day_ord(s: str) -> int:
@@ -880,6 +913,7 @@ def fixture_payload(fx: dict, eng: CompEngine | None, meta: dict, weights: np.nd
                               and fx.get("identity_status", "resolved" if fx.get("home") and fx.get("away") else "unresolved") == "resolved"
                               and bool(fx.get("kickoff_utc"))
                               and not fx.get("time_tbc", False),
+        "odds_provenance": odds_provenance(fx),
         "rated": False,
     }
     bks = fx.get("bookmakers") or {}
@@ -950,14 +984,14 @@ def fixture_payload(fx: dict, eng: CompEngine | None, meta: dict, weights: np.nd
     # value board: calibrated probability vs best available price
     vals = []
     ox = bks.get("max") or bks.get("avg")
-    if out["selection_eligible"] and ox and all(ox):
+    if out["selection_eligible"] and out["odds_provenance"]["eligible"] and ox and all(ox):
         for i, (lab, pr) in enumerate((("1", h), ("X", d_), ("2", a))):
             ev = pr * ox[i] - 1.0
             if ev > 0.005:
                 vals.append({"market": "1x2", "pick": lab, "p": round(pr, 4), "odds": ox[i],
                              "book": "Market maximum", "ev": round(ev, 4), "fair": _fair(pr)})
     omx = ou.get("max") or ou.get("avg")
-    if out["selection_eligible"] and omx and all(omx):
+    if out["selection_eligible"] and out["odds_provenance"]["eligible"] and omx and all(omx):
         for lab, pr, od in (("O2.5", float(p[4]), omx[0]), ("U2.5", 1 - float(p[4]), omx[1])):
             ev = pr * od - 1.0
             if ev > 0.005:
