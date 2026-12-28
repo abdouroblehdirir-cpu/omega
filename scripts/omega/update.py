@@ -73,17 +73,21 @@ def feed_audit_fields(stats: dict) -> dict:
             "records_seen": records_seen, "fixtures_emitted": fixtures_emitted}
 
 
-def pipeline_quality(history_status: dict, fixture_status: dict, gate_ok: bool) -> dict:
-    """Separate a completed, internally coherent snapshot from its data-quality state."""
+def pipeline_quality(history_status: dict, fixture_status: dict, gate_ok: bool,
+                    result_provenance: dict | None = None) -> dict:
+    """Separate snapshot completion from feed, fixture, and historical-result quality."""
     issues = []
     extra = history_status.get("extra_ingestion") or {}
     rejected_rows = int(extra.get("rows_rejected", 0) or 0)
+    excluded_results = int((result_provenance or {}).get("excluded_from_model_use", 0) or 0)
     if history_status.get("errors"):
         issues.append("historical_feed_errors")
     if history_status.get("ok", 0) < history_status.get("total", 0):
         issues.append("historical_feeds_incomplete")
     if rejected_rows:
         issues.append("historical_rows_quarantined")
+    if excluded_results:
+        issues.append("historical_results_quarantined")
     for name, status in fixture_status.items():
         if status.get("ok") is False or status.get("feed_status") in {"partial", "unavailable"}:
             issues.append(f"fixture_source:{name}")
@@ -1148,7 +1152,7 @@ def main() -> int:
                              "baseline_logloss": rnd(cur_agg["base_ll"]) if cur_agg["n"] else None}
 
     # 8) write files
-    quality = pipeline_quality(hist_status, fix_status, gate_ok)
+    quality = pipeline_quality(hist_status, fix_status, gate_ok, result_provenance)
     meta = {
         "schema": 1, **quality, "generated_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "generated_at_eat": today_eat.strftime("%Y-%m-%d %H:%M"),
