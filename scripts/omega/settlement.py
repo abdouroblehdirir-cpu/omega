@@ -67,14 +67,20 @@ def resolve_result(entry: dict, index: dict, resolver: TeamResolver,
     # Exact provider-scoped event IDs are stronger than date proximity. Use
     # them only when both the forecast and an independently verified result
     # carry the same provider ID; team orientation and competition still apply.
-    forecast_event_ids = {}
+    forecast_event_id_values = defaultdict(set)
     for evidence in entry.get("source_evidence", []):
         if not isinstance(evidence, dict):
             continue
         provider = provider_key(evidence.get("provider") or evidence.get("source"))
         event_id = str(evidence.get("provider_event_id") or "").strip()
         if provider and event_id:
-            forecast_event_ids[provider] = event_id
+            forecast_event_id_values[provider].add(event_id)
+    if any(len(values) > 1 for values in forecast_event_id_values.values()):
+        return {"status": "ambiguous", "reason": "forecast_provider_event_identity_conflict"}
+    forecast_event_ids = {
+        provider: next(iter(values))
+        for provider, values in forecast_event_id_values.items() if values
+    }
     event_matches = []
     event_identity_conflict = False
     for row in index.get(comp, []):
