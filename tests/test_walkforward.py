@@ -27,10 +27,10 @@ class TeamHistoricalCoverageTests(unittest.TestCase):
         engine = CompEngine("TEST", rows)
         engine.advance_until(date(2026, 12, 6).toordinal())
 
-        self.assertEqual(engine.team_history_count("Home FC"), 5)
-        self.assertEqual(engine.team_history_count("Away FC"), 0)
-        self.assertTrue(engine.has_minimum_team_history("Home FC", "Home FC"))
-        self.assertFalse(engine.has_minimum_team_history("Home FC", "Away FC"))
+        self.assertEqual(engine.team_history_count("Home FC", date(2026, 12, 6).toordinal()), 5)
+        self.assertEqual(engine.team_history_count("Away FC", date(2026, 12, 6).toordinal()), 0)
+        self.assertTrue(engine.has_minimum_team_history("Home FC", "Home FC", date(2026, 12, 6).toordinal()))
+        self.assertFalse(engine.has_minimum_team_history("Home FC", "Away FC", date(2026, 12, 6).toordinal()))
 
     def test_newly_promoted_or_unseen_team_has_zero_history(self):
         from omega.engine import CompEngine
@@ -41,8 +41,37 @@ class TeamHistoricalCoverageTests(unittest.TestCase):
         ]
         engine = CompEngine("TEST", rows)
         engine.advance_until( date(2026, 12, 2).toordinal() )
-        self.assertEqual(engine.team_history_count("Newly Promoted FC"), 0)
-        self.assertFalse(engine.has_minimum_team_history("Established FC", "Newly Promoted FC"))
+        self.assertEqual(engine.team_history_count("Newly Promoted FC", date(2026, 12, 2).toordinal()), 0)
+        self.assertFalse(engine.has_minimum_team_history("Established FC", "Newly Promoted FC", date(2026, 12, 2).toordinal()))
+
+    def test_long_absence_excludes_old_matches_and_resets_team_ratings(self):
+        from omega.engine import CompEngine
+
+        rows = [
+            {"date": f"2024-01-{day:02d}", "home": "Returning FC", "away": "Old Rival FC",
+             "hg": 2, "ag": 0}
+            for day in range(1, 7)
+        ]
+        engine = CompEngine("TEST", rows)
+        engine.advance_until(date(2024, 1, 7).toordinal())
+        engine.elo.r["Returning FC"] = 1825.0
+        engine.elo.last["Returning FC"] = date(2024, 1, 6)
+        engine.ts.mu["Returning FC"] = 1.7
+        engine.ts.var["Returning FC"] = 0.12
+        engine.ts.last["Returning FC"] = date(2024, 1, 6)
+        engine.form.att["Returning FC"] = 1.8
+        engine.form.dfn["Returning FC"] = 0.6
+
+        forecast_day = date(2026, 12, 1).toordinal()
+        self.assertEqual(engine.team_history_count("Returning FC", forecast_day), 0)
+        self.assertFalse(engine.has_minimum_team_history(
+            "Returning FC", "New Division Opponent", forecast_day
+        ))
+        self.assertNotIn("Returning FC", engine.elo.r)
+        self.assertNotIn("Returning FC", engine.ts.mu)
+        self.assertNotIn("Returning FC", engine.ts.var)
+        self.assertNotIn("Returning FC", engine.form.att)
+        self.assertNotIn("Returning FC", engine.form.dfn)
 
     def test_same_team_name_in_another_competition_does_not_share_history(self):
         from omega.engine import CompEngine
@@ -60,8 +89,8 @@ class TeamHistoricalCoverageTests(unittest.TestCase):
         league_one.advance_until(date(2026, 12, 3).toordinal())
         league_two.advance_until(date(2026, 12, 2).toordinal())
 
-        self.assertEqual(league_one.team_history_count("Shared FC"), 2)
-        self.assertEqual(league_two.team_history_count("Shared FC"), 1)
+        self.assertEqual(league_one.team_history_count("Shared FC", date(2026, 12, 3).toordinal()), 2)
+        self.assertEqual(league_two.team_history_count("Shared FC", date(2026, 12, 3).toordinal()), 1)
         self.assertNotIn("South FC", league_one.tidx)
         self.assertNotIn("North FC", league_two.tidx)
         self.assertIsNot(league_one.base_counts, league_two.base_counts)
