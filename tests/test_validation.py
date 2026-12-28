@@ -359,7 +359,7 @@ class HistoricalDuplicateScoreTests(unittest.TestCase):
     def test_distinct_same_provider_event_ids_are_not_collapsed(self):
         first = {"comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
                  "away": "RB Leipzig", "hg": 2, "ag": 0,
-                 "_result_source": "provider-a",
+                 "_result_source": "provider-a", "_result_verification": "single_source",
                  "_provider_event_ids": {"provider-a": "event-100"}}
         second = dict(first, _provider_event_ids={"provider-a": "event-200"})
         result = _deduplicate_history_records([first, second])
