@@ -207,3 +207,27 @@ def test_mobile_navigation_uses_short_bilingual_labels_and_hidden_toast():
     assert '.nav .nav-short { display: inline; }' in css
     assert 'opacity: 0; visibility: hidden; pointer-events: none;' in css
     assert '#toast.show { transform: translate(-50%, 0); opacity: 1; visibility: visible; }' in css
+
+
+
+def test_degraded_pipeline_tooltip_uses_bilingual_issue_explanations():
+    root = Path(__file__).parents[1]
+    core = (root / "assets/js/core.js").read_text(encoding="utf-8")
+    i18n = (root / "assets/js/i18n.js").read_text(encoding="utf-8")
+
+    assert "function qualityIssueTitle(issues)" in core
+    assert 'esc(qualityIssueTitle(q.issues))' in core
+    assert 'qb.title = q ? qualityIssueTitle(q.issues) : "";' in core
+    assert "q.issues.join" not in core
+    for key in (
+        "historical_feed_errors",
+        "historical_feeds_incomplete",
+        "historical_rows_quarantined",
+        "historical_results_quarantined",
+        "fixture_source",
+        "model_or_fixture_gate_failed",
+        "other",
+    ):
+        assert f"quality_issue_{key}:" in i18n
+    assert "Un ou plusieurs flux de résultats historiques" in i18n
+    assert "Certains résultats historiques ont été exclus" in i18n
