@@ -83,6 +83,24 @@ class PipelineQualityDiagnosticsTests(unittest.TestCase):
         self.assertEqual(quality["pipeline_status"], "healthy")
         self.assertEqual(quality["pipeline_issues"], [])
 
+    def test_quarantined_historical_results_degrade_pipeline(self):
+        quality = pipeline_quality({
+            "ok": 20, "total": 20, "errors": [],
+            "extra_ingestion": {"rows_received": 100, "rows_accepted": 100,
+                                "rows_rejected": 0},
+        }, {}, True, {"excluded_from_model_use": 3})
+        self.assertEqual(quality["pipeline_status"], "degraded")
+        self.assertEqual(quality["pipeline_issues"], ["historical_results_quarantined"])
+
+    def test_clean_result_provenance_does_not_degrade_pipeline(self):
+        quality = pipeline_quality({
+            "ok": 20, "total": 20, "errors": [],
+            "extra_ingestion": {"rows_received": 100, "rows_accepted": 100,
+                                "rows_rejected": 0},
+        }, {}, True, {"excluded_from_model_use": 0})
+        self.assertEqual(quality["pipeline_status"], "healthy")
+        self.assertEqual(quality["pipeline_issues"], [])
+
 
 class FixtureAssociationDecisionTests(unittest.TestCase):
     def fixture(self, day="2026-12-25", kickoff="2026-12-25T15:00:00Z",
