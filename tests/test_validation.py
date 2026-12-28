@@ -820,6 +820,28 @@ class FixturePayloadProvenanceTests(unittest.TestCase):
         self.assertEqual(payload["source_evidence"][0]["source"], "football-data")
 
 
+class FixturePayloadSerializationContractTests(unittest.TestCase):
+    def test_selection_contract_survives_json_serialization(self):
+        now = datetime.fromisoformat("2026-12-29T16:59:59+00:00")
+        fixture = {
+            "comp": "E0", "home_key": "home", "away_key": "away",
+            "date_eat": "2026-12-29", "kickoff_utc": "2026-12-29T17:00:00Z",
+            "kickoff_eat": "2026-12-29 20:00", "time_tbc": False,
+            "home": "Home FC", "away": "Away FC",
+            "raw_home": "Home FC", "raw_away": "Away FC",
+            "sources": ["football-data", "openfootball"],
+            "verified": True, "identity_status": "resolved",
+            "source_conflicts": [],
+        }
+        payload = fixture_payload(fixture, None, {}, None, {}, 0, now)
+        serialized = json.loads(json.dumps(payload))
+
+        self.assertIs(serialized["verified"], True)
+        self.assertEqual(serialized["identity_status"], "resolved")
+        self.assertIs(serialized["selection_eligible"], True)
+        self.assertEqual(serialized["source_conflicts"], [])
+
+
 class FixturePayloadPreKickoffEligibilityTests(unittest.TestCase):
     def _fixture(self, kickoff):
         return {
