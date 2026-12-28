@@ -922,8 +922,9 @@ def fixture_payload(fx: dict, eng: CompEngine | None, meta: dict, weights: np.nd
     )
     out = {
         "id": (
-            f"{fx['comp']}-{fx.get('home_key')}-{fx.get('away_key')}-{fx.get('date_eat')}"
-            + (f"-{fx['identity_discriminator']}" if fx.get("identity_discriminator") else "")
+            f"{fx['comp']}-{fx.get('home_key')}-{fx.get('away_key')}"
+            + (f"-{fx['identity_discriminator']}" if fx.get("identity_discriminator")
+               else f"-{fx.get('date_eat')}")
         ),
         "comp": fx["comp"],
         "league_en": meta.get("name_en", fx["comp"]), "league_fr": meta.get("name_fr", fx["comp"]),
