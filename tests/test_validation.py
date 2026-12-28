@@ -1245,6 +1245,21 @@ class OpenLigaDBParserTests(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual((rows[0]["hg"], rows[0]["ag"]), (2, 1))
 
+    def test_preserves_provider_event_id_for_result_identity_audit(self):
+        payload = [{
+            "matchID": 98765,
+            "matchIsFinished": True,
+            "matchDateTime": "2025-08-22T20:30:00",
+            "team1": {"teamName": "FC Bayern München"},
+            "team2": {"teamName": "RB Leipzig"},
+            "matchResults": [{
+                "resultTypeKind": "After90Minutes",
+                "pointsTeam1": 2, "pointsTeam2": 1,
+            }],
+        }]
+        rows = _parse_openligadb_season(json.dumps(payload), self.Resolver())
+        self.assertEqual(rows[0]["_provider_event_ids"], {"openligadb": "98765"})
+
     def test_multiple_full_time_results_are_rejected_as_ambiguous(self):
         payload = [{
             "matchIsFinished": True,
@@ -1439,6 +1454,26 @@ class HistoricalReconciliationTests(unittest.TestCase):
         row = reconcile_result_records(self.primary, secondary)[0]
         self.assertEqual(row["_result_verification"], "independently_verified")
         self.assertEqual(row["_result_sources"], ["OpenLigaDB", "football-data.co.uk"])
+
+    def test_exact_secondary_event_id_is_carried_to_reconciled_primary(self):
+        secondary = [{
+            "comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
+            "away": "RB Leipzig", "hg": 6, "ag": 0,
+            "_provider_event_ids": {"openligadb": "match-42"},
+        }]
+        row = reconcile_result_records(self.primary, secondary)[0]
+        self.assertEqual(row["_provider_event_ids"], {"openligadb": "match-42"})
+
+    def test_conflicting_provider_event_ids_are_removed_and_flagged(self):
+        primary = [dict(self.primary[0], _provider_event_ids={"openligadb": "old-id"})]
+        secondary = [{
+            "comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
+            "away": "RB Leipzig", "hg": 6, "ag": 0,
+            "_provider_event_ids": {"openligadb": "new-id"},
+        }]
+        row = reconcile_result_records(primary, secondary)[0]
+        self.assertEqual(row["_provider_event_ids"], {})
+        self.assertEqual(row["_provider_event_id_conflicts"], ["openligadb"])
 
 
     def test_fractional_primary_score_cannot_be_independently_verified(self):
