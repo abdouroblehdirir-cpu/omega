@@ -23,17 +23,18 @@ BOOK_NAMES = {
 
 def valid_decimal_odds(values, expected: int) -> bool:
     """Accept only a complete, finite decimal-odds vector with prices above 1."""
-    return (
-        isinstance(values, (list, tuple))
-        and len(values) == expected
-        and all(
-            isinstance(value, (int, float))
-            and not isinstance(value, bool)
-            and math.isfinite(float(value))
-            and float(value) > 1.0
-            for value in values
-        )
-    )
+    if not isinstance(values, (list, tuple)) or len(values) != expected:
+        return False
+    for value in values:
+        if not isinstance(value, (int, float)) or isinstance(value, bool):
+            return False
+        try:
+            price = float(value)
+        except (TypeError, ValueError, OverflowError):
+            return False
+        if not math.isfinite(price) or price <= 1.0:
+            return False
+    return True
 
 
 def odds_provenance(fx: dict) -> dict:
