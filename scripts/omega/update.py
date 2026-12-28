@@ -542,6 +542,9 @@ def build_live_entry(fixture: dict, now: datetime) -> dict:
         "league_fr": fixture["league_fr"],
         "home": fixture["home"],
         "away": fixture["away"],
+        # Retain the provider-scoped IDs captured at forecast time so a later
+        # independently verified result can be linked without fuzzy team/date matching.
+        "source_evidence": fixture.get("source_evidence", []),
         "selection_eligible": True,
         "top_pick": fixture["top_pick"],
         "safest": fixture["safest"],
