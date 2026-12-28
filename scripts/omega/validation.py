@@ -4,6 +4,41 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta, timezone
 import re
 
+PREDICTIONS_SCHEMA_VERSION = 2
+PREDICTION_IDENTITY_STATUSES = frozenset({"resolved", "ambiguous", "unresolved"})
+
+
+def validate_predictions_payload_contract(payload: dict) -> None:
+    """Reject newly generated snapshots that omit fixture eligibility provenance.
+
+    Legacy committed snapshots remain readable by the frontend, but every
+    snapshot emitted by the current writer is explicitly versioned and must
+    satisfy this contract before it can replace the last good JSON file.
+    """
+    if not isinstance(payload, dict):
+        raise ValueError("predictions payload must be an object")
+    if payload.get("schema_version") != PREDICTIONS_SCHEMA_VERSION:
+        raise ValueError("predictions payload has an unsupported schema_version")
+    fixtures = payload.get("fixtures")
+    if not isinstance(fixtures, list):
+        raise ValueError("predictions payload fixtures must be a list")
+    required = ("verified", "identity_status", "selection_eligible", "source_conflicts")
+    for index, fixture in enumerate(fixtures):
+        label = fixture.get("id") if isinstance(fixture, dict) else None
+        prefix = f"fixture {label or index}"
+        if not isinstance(fixture, dict):
+            raise ValueError(f"{prefix} must be an object")
+        missing = [key for key in required if key not in fixture]
+        if missing:
+            raise ValueError(f"{prefix} missing required fields: {', '.join(missing)}")
+        for key in ("verified", "selection_eligible"):
+            if not isinstance(fixture[key], bool):
+                raise ValueError(f"{prefix} field {key} must be boolean")
+        if fixture["identity_status"] not in PREDICTION_IDENTITY_STATUSES:
+            raise ValueError(f"{prefix} has invalid identity_status")
+        if not isinstance(fixture["source_conflicts"], list):
+            raise ValueError(f"{prefix} field source_conflicts must be a list")
+
 
 def fixture_identity_key(competition: str, fixture_date: str,
                         home: str, away: str) -> tuple[str, str, str, str]:
