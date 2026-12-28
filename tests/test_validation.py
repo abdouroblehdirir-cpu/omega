@@ -2219,11 +2219,13 @@ class FixtureIdentityKeyTests(unittest.TestCase):
 
 
 class PredictionSnapshotSchemaContractTests(unittest.TestCase):
-    def test_writer_validates_prediction_contract_before_snapshot_writes(self):
+    def test_writer_validates_prediction_contract_before_any_persistent_write(self):
         source = (Path(__file__).resolve().parents[1] / "scripts/omega/update.py").read_text()
         validation = source.index("validate_predictions_payload_contract(predictions_payload)")
-        first_snapshot_write = source.index('sizes["settlement_audit"] = write_json')
-        self.assertLess(validation, first_snapshot_write)
+        ledger_write = source.index("write_json(ledger_path")
+        first_output_write = source.index('sizes["settlement_audit"] = write_json')
+        self.assertLess(validation, ledger_write)
+        self.assertLess(validation, first_output_write)
 
     def valid_payload(self):
         return {
