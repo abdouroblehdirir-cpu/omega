@@ -44,9 +44,11 @@ class CompetitionCoverageAuditTests(unittest.TestCase):
         by_comp = {"league-a": [{}] * 120, "league-b": [{}] * 90}
         comps = {"league-a": {"group": "main"}, "league-b": {"group": "extra"}}
         starts = {"league-a": 100, "league-b": 200}
-        with patch.object(update.E, "CompEngine", FakeEngine), \\
-             patch.object(update.E, "run_walkforward", side_effect=fake_walkforward), \\
-             patch.object(update.E, "aggregate", side_effect=fake_aggregate):
+        with (
+            patch.object(update.E, "CompEngine", FakeEngine),
+            patch.object(update.E, "run_walkforward", side_effect=fake_walkforward),
+            patch.object(update.E, "aggregate", side_effect=fake_aggregate),
+        ):
             result = update.competition_threshold_sensitivity(
                 by_comp, comps, starts, thresholds=(90, 120)
             )
