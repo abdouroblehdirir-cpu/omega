@@ -898,8 +898,28 @@ def _fair(p: float) -> float:
     return round(1.0 / max(p, 1e-6), 2)
 
 
-def fixture_payload(fx: dict, eng: CompEngine | None, meta: dict, weights: np.ndarray, calib: dict, today_ord: int) -> dict:
-    """Build the JSON object for one fixture (rated or not)."""
+def fixture_payload(fx: dict, eng: CompEngine | None, meta: dict, weights: np.ndarray, calib: dict, today_ord: int, now_utc: datetime | None = None) -> dict:
+    """Build the JSON object for one fixture (rated or not).
+
+    When a pipeline timestamp is supplied, selection eligibility is strictly
+    pre-kickoff. This prevents a fixture first observed after kickoff from
+    being added to the live forecast ledger as if it were a pre-match forecast.
+    """
+    kickoff_dt = None
+    if fx.get("kickoff_utc"):
+        try:
+            kickoff_dt = datetime.strptime(
+                fx["kickoff_utc"], "%Y-%m-%dT%H:%M:%SZ"
+            ).replace(tzinfo=timezone.utc)
+        except (TypeError, ValueError):
+            kickoff_dt = None
+    before_kickoff = (
+        now_utc is None or (
+            kickoff_dt is not None
+            and kickoff_dt > (now_utc.replace(tzinfo=timezone.utc)
+                              if now_utc.tzinfo is None else now_utc.astimezone(timezone.utc))
+        )
+    )
     out = {
         "id": f"{fx['comp']}-{fx.get('home_key')}-{fx.get('away_key')}-{fx.get('date_eat')}",
         "comp": fx["comp"],
@@ -924,7 +944,8 @@ def fixture_payload(fx: dict, eng: CompEngine | None, meta: dict, weights: np.nd
                               and not fx.get("source_conflicts")
                               and fx.get("identity_status", "resolved" if fx.get("home") and fx.get("away") else "unresolved") == "resolved"
                               and bool(fx.get("kickoff_utc"))
-                              and not fx.get("time_tbc", False),
+                              and not fx.get("time_tbc", False)
+                              and before_kickoff,
         "odds_provenance": odds_provenance(fx),
         "rated": False,
     }
