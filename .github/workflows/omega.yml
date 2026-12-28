@@ -16,6 +16,7 @@ permissions:
   pages: write
   id-token: write
   issues: write
+  actions: write
 
 concurrency:
   group: omega-pipeline
@@ -117,3 +118,33 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+
+  tick:
+    # GitHub's cron scheduler can delay a */30 schedule by hours. This job waits
+    # for the next half-hour slot and dispatches the next run itself, so the site
+    # really refreshes every 30 minutes. The schedule above stays as a backup:
+    # if a newer run already exists at that moment, this job does not dispatch.
+    needs: [update, deploy]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Keep the 30-minute refresh chain alive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          now=$(date +%s)
+          next=$(( (now / 1800 + 1) * 1800 + 45 ))
+          wait=$(( next - now ))
+          echo "Waiting ${wait}s for the next half-hour slot."
+          sleep "$wait"
+          latest=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/omega.yml/runs?per_page=1" --jq '.workflow_runs[0].id' 2>/dev/null || echo "")
+          if [ -n "$latest" ] && [ "$latest" != "${GITHUB_RUN_ID}" ]; then
+            echo "A newer run (${latest}) is already queued or running; no dispatch needed."
+            exit 0
+          fi
+          gh workflow run omega.yml --ref main
+          echo "Next run dispatched."
