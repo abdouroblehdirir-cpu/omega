@@ -231,3 +231,18 @@ def test_degraded_pipeline_tooltip_uses_bilingual_issue_explanations():
         assert f"quality_issue_{key}:" in i18n
     assert "Un ou plusieurs flux de résultats historiques" in i18n
     assert "Certains résultats historiques ont été exclus" in i18n
+
+
+def test_legacy_snapshot_distinguishes_unknown_eligibility_from_rejection():
+    source = (Path(__file__).parents[1] / "assets/js/prediction.js").read_text(
+        encoding="utf-8"
+    )
+    i18n = (Path(__file__).parents[1] / "assets/js/i18n.js").read_text(
+        encoding="utf-8"
+    )
+
+    assert 'typeof f.selection_eligible === "boolean"' in source
+    assert 't("b_eligibility_unavailable")' in source
+    assert 'f.selection_eligible === false ? t("b_not_eligible") : t("b_eligibility_unavailable")' in source
+    assert 'b_eligibility_unavailable: ["Eligibility unavailable", "Admissibilité indisponible"]' in i18n
+    assert 'b_eligibility_unavailable_note:' in i18n
