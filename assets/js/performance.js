@@ -299,6 +299,15 @@
       const evidence = weightingByModel[m.key] || {};
       return '<tr><td class="name">' + esc(I.mname(m.key)) + '<small class="model-desc">' + esc(I.mdesc(m.key)) + '</small></td><td class="num">' + O.int(evidence.matches == null ? weighting.matches_used : evidence.matches) + '</td><td class="num">' + O.num(m.logloss, 4) + '</td><td class="num">' + O.num(m.brier, 4) + '</td><td class="num">' + O.num(evidence.discounted_logloss, 4) + '</td><td class="num">' + O.pct(m.weight) + " " + O.pbar(m.weight * 2.2, "cyan") + "</td></tr>";
     });
+    const stability = (weighting.stability && weighting.stability.windows) || [];
+    const stabilityRows = stability.map((w) => {
+      const sufficient = w.status === "ranked" && Number.isFinite(w.ensemble_logloss) && Number.isFinite(w.best_model_logloss);
+      const delta = sufficient ? w.ensemble_logloss - w.best_model_logloss : null;
+      return '<tr><td class="name">' + esc(String(w.days) + " " + t("days")) + '</td><td class="num">' + O.int(w.matches) + '</td><td class="num">' + O.num(w.ensemble_logloss, 4) + '</td><td class="name">' + esc(w.best_model ? I.mname(w.best_model) : t("insufficient_sample")) + '</td><td class="num">' + O.num(w.best_model_logloss, 4) + '</td><td class="num">' + O.num(delta, 4) + '</td></tr>';
+    }).join("");
+    const stabilityBody = '<h4 class="pixel" style="font-size:10px;color:var(--cyan);margin:16px 0 8px">' + esc(t("stability_title")) + '</h4>' +
+      '<p class="sec-sub">' + esc(t("stability_note")) + '</p>' +
+      tbl([{ label: t("col_window") }, { label: t("col_matches"), num: true }, { label: t("col_ensemble_logloss"), num: true }, { label: t("col_best_model") }, { label: t("col_best_logloss"), num: true }, { label: t("col_gap"), num: true }], stabilityRows);
     const weightingInfo = '<p class="sec-sub">' + esc(t("weighting_method")) + ': ' +
       esc(weighting.matches_used == null ? "—" : O.int(weighting.matches_used)) + ' · ' +
       esc(t("weighting_half_life")) + ': ' +
@@ -319,7 +328,7 @@
     const oneXTwoStatus = calibDiag && calibDiag.one_x_two ? calibStatus(calibDiag.one_x_two.status) : "—";
     const modelsBody = '<p class="sec-sub">' + esc(t("models_note")) + "</p>" +
       tbl([{ label: t("col_model") }, { label: t("col_matches"), num: true }, { label: t("col_logloss"), num: true }, { label: t("col_brier"), num: true }, { label: t("col_discounted_logloss"), num: true }, { label: t("col_weight"), num: true }], modelRows) +
-      weightingInfo +
+      weightingInfo + stabilityBody +
       '<h4 class="pixel" style="font-size:10px;color:var(--cyan);margin:16px 0 8px">' + esc(t("calib_title")) + "</h4>" +
       '<div class="kv">' + kv(t("calib_samples"), calibSamples, "cyan") + kv(t("calib_temp"), O.num(perf.calibration.T, 4), "lime") + kv("1X2", oneXTwoStatus, "cyan") + kv("Hedge η", O.num(22, 1), "cyan") + "</div>" +
       '<div style="margin-top:10px">' + tbl([{ label: t("calib_platt") }, { label: "a", num: true }, { label: "b", num: true }, { label: t("calib_status") }], platt.map((ab, i) => '<tr><td class="name">' + esc(t(plattNames[i])) + '</td><td class="num">' + O.num(ab[0], 3) + '</td><td class="num">' + O.num(ab[1], 3) + '</td><td>' + esc(calibDiag && calibDiag.binary && calibDiag.binary[["o15", "o25", "o35", "btts"][i]] ? calibStatus(calibDiag.binary[["o15", "o25", "o35", "btts"][i]].status) : "—") + "</td></tr>"), 480) + "</div>";
