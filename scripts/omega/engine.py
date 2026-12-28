@@ -290,15 +290,34 @@ class CompEngine:
         self.total_days: list[int] = []
         self.total_vals: list[int] = []
         self.last_fit = 0
+        self.team_last_ord: dict[str, int] = {}
+
+    def prepare_team_state(self, team: str, ordinal: int) -> None:
+        """Reset stale team-specific ratings after a long absence from this competition."""
+        last = self.team_last_ord.get(team)
+        if last is None or ordinal - last <= C.TEAM_HISTORY_MAX_AGE_DAYS:
+            return
+        self.elo.r.pop(team, None)
+        self.elo.last.pop(team, None)
+        self.ts.mu.pop(team, None)
+        self.ts.var.pop(team, None)
+        self.ts.last.pop(team, None)
+        self.form.att.pop(team, None)
+        self.form.dfn.pop(team, None)
 
     # ---- learning ----
     def _learn(self, i: int) -> None:
         r = self.rows[i]
-        dt = date.fromordinal(int(self.arr_ord[i]))
+        ordinal = int(self.arr_ord[i])
+        self.prepare_team_state(r["home"], ordinal)
+        self.prepare_team_state(r["away"], ordinal)
+        dt = date.fromordinal(ordinal)
         hg, ag = int(r["hg"]), int(r["ag"])
         self.elo.update(r["home"], r["away"], hg, ag, dt)
         self.ts.update(r["home"], r["away"], hg, ag, dt)
         self.form.update(r["home"], r["away"], hg, ag, r.get("hs"), r.get("as"), r.get("hst"), r.get("ast"))
+        self.team_last_ord[r["home"]] = ordinal
+        self.team_last_ord[r["away"]] = ordinal
         self.base_counts *= 0.997
         self.base_counts[0 if hg > ag else (1 if hg == ag else 2)] += 1.0
         self.total_days.append(int(self.arr_ord[i]))
@@ -309,21 +328,24 @@ class CompEngine:
             self._learn(self.idx)
             self.idx += 1
 
-    def team_history_count(self, team: str) -> int:
-        """Count this team's completed league matches available before the forecast."""
+    def team_history_count(self, team: str, ordinal: int) -> int:
+        """Count only completed competition matches within the recent-history window."""
         team_idx = self.tidx.get(team)
         if team_idx is None or self.idx <= 0:
             return 0
+        recent = self.arr_ord[:self.idx] >= ordinal - C.TEAM_HISTORY_MAX_AGE_DAYS
         return int(
-            np.count_nonzero(self.arr_hi[:self.idx] == team_idx)
-            + np.count_nonzero(self.arr_ai[:self.idx] == team_idx)
+            np.count_nonzero((self.arr_hi[:self.idx] == team_idx) & recent)
+            + np.count_nonzero((self.arr_ai[:self.idx] == team_idx) & recent)
         )
 
-    def has_minimum_team_history(self, home: str, away: str) -> bool:
+    def has_minimum_team_history(self, home: str, away: str, ordinal: int) -> bool:
+        self.prepare_team_state(home, ordinal)
+        self.prepare_team_state(away, ordinal)
         minimum = C.MIN_TEAM_HISTORY_MATCHES
         return (
-            self.team_history_count(home) >= minimum
-            and self.team_history_count(away) >= minimum
+            self.team_history_count(home, ordinal) >= minimum
+            and self.team_history_count(away, ordinal) >= minimum
         )
 
     def base_probs(self) -> list[float]:
@@ -604,6 +626,8 @@ def run_walkforward(engines: dict[str, CompEngine], starts: dict[str, int], log=
             T = eng.total_goals(day)
             base = eng.base_probs()
             for r in todays:
+                eng.prepare_team_state(r["home"], day)
+                eng.prepare_team_state(r["away"], day)
                 S, raw, p, lams, _, mats = make_prediction(eng, r["home"], r["away"], day, weights, calib, T)
                 mp = []
                 for m in mats:
@@ -978,7 +1002,7 @@ def fixture_payload(fx: dict, eng: CompEngine | None, meta: dict, weights: np.nd
     if not eng.fit_for(today_ord, force=False):
         out["reason"] = "insufficient_history"
         return out
-    if not eng.has_minimum_team_history(fx["home"], fx["away"]):
+    if not eng.has_minimum_team_history(fx["home"], fx["away"], today_ord):
         out["reason"] = "insufficient_team_history"
         return out
     T = eng.total_goals(today_ord)
