@@ -956,10 +956,24 @@ def parse_fd_fixtures(text: str) -> list[dict]:
 
 def fetch_fd_fixtures() -> list[dict]:
     txt = http_get("https://football-data.co.uk/fixtures.csv")
+    retrieved_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     # HTTP 200 is not proof that the provider returned its fixture dataset:
     # reject HTML error pages, empty bodies, and schema drift before parsing.
     _validate_fd_csv_schema(txt, ("Div", "Date", "HomeTeam", "AwayTeam"), "football-data fixtures")
-    return parse_fd_fixtures(txt)
+    fixtures = parse_fd_fixtures(txt)
+    for fixture in fixtures:
+        has_odds = any(
+            isinstance(values, list) and any(value is not None for value in values)
+            for values in (fixture.get("bookmakers") or {}).values()
+        ) or any(
+            isinstance(values, list) and any(value is not None for value in values)
+            for values in (fixture.get("ou25") or {}).values()
+        )
+        if has_odds:
+            # This is OMEGA's retrieval time, not the bookmaker's quote timestamp.
+            fixture["odds_retrieved_at_utc"] = retrieved_at
+            fixture["odds_source"] = "football-data.co.uk"
+    return fixtures
 
 
 def fetch_openfootball(audit: dict | None = None) -> list[dict]:
