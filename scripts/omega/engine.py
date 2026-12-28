@@ -48,7 +48,8 @@ def odds_provenance(fx: dict) -> dict:
         valid_decimal_odds(values, 2) for values in ou.values()
     )
     eligible = False
-    if has_odds and isinstance(retrieved_raw, str) and isinstance(kickoff_raw, str):
+    if (has_odds and isinstance(source, str) and source.strip()
+            and isinstance(retrieved_raw, str) and isinstance(kickoff_raw, str)):
         try:
             retrieved = datetime.fromisoformat(retrieved_raw.replace("Z", "+00:00"))
             kickoff = datetime.fromisoformat(kickoff_raw.replace("Z", "+00:00"))
