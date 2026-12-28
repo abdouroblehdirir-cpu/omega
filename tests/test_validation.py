@@ -570,11 +570,7 @@ class FixturePayloadIdentityTests(unittest.TestCase):
         }
         first = fixture_payload(first_fx, None, {}, None, {}, 0)
         rescheduled = fixture_payload(rescheduled_fx, None, {}, None, {}, 0)
-        self.assertNotEqual(first["id"], rescheduled["id"])
-        self.assertEqual(
-            first["id"].rsplit("-", 1)[-1],
-            rescheduled["id"].rsplit("-", 1)[-1],
-        )
+        self.assertEqual(first["id"], rescheduled["id"])
 
     def test_ordinary_fixture_id_remains_backward_compatible(self):
         payload = fixture_payload(self.base_fixture(), None, {}, None, {}, 0)
