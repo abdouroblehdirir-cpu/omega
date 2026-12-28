@@ -303,11 +303,11 @@
     const stabilityRows = stability.map((w) => {
       const sufficient = w.status === "ranked" && Number.isFinite(w.ensemble_logloss) && Number.isFinite(w.best_model_logloss);
       const delta = sufficient ? w.ensemble_logloss - w.best_model_logloss : null;
-      return '<tr><td class="name">' + esc(String(w.days) + " " + t("days")) + '</td><td class="num">' + O.int(w.matches) + '</td><td class="num">' + O.num(w.ensemble_logloss, 4) + '</td><td class="name">' + esc(w.best_model ? I.mname(w.best_model) : t("insufficient_sample")) + '</td><td class="num">' + O.num(w.best_model_logloss, 4) + '</td><td class="num">' + O.num(delta, 4) + '</td></tr>';
+      return '<tr><td class="name">' + esc(String(w.days) + " " + t("days")) + '</td><td class="num">' + O.int(w.matches) + '</td><td class="num">' + O.num(w.ensemble_logloss, 4) + '</td><td class="num">' + O.num(w.equal_weight_logloss, 4) + '</td><td class="num">' + O.num(w.equal_weight_gap, 4) + '</td><td class="num">' + O.num(w.league_baseline_logloss, 4) + '</td><td class="num">' + O.num(w.league_baseline_gap, 4) + '</td><td class="name">' + esc(w.best_model ? I.mname(w.best_model) : t("insufficient_sample")) + '</td><td class="num">' + O.num(w.best_model_logloss, 4) + '</td></tr>';
     }).join("");
     const stabilityBody = '<h4 class="pixel" style="font-size:10px;color:var(--cyan);margin:16px 0 8px">' + esc(t("stability_title")) + '</h4>' +
       '<p class="sec-sub">' + esc(t("stability_note")) + '</p>' +
-      tbl([{ label: t("col_window") }, { label: t("col_matches"), num: true }, { label: t("col_ensemble_logloss"), num: true }, { label: t("col_best_model") }, { label: t("col_best_logloss"), num: true }, { label: t("col_gap"), num: true }], stabilityRows);
+      tbl([{ label: t("col_window") }, { label: t("col_matches"), num: true }, { label: t("col_ensemble_logloss"), num: true }, { label: t("col_equal_weight"), num: true }, { label: t("col_equal_gap"), num: true }, { label: t("col_league_baseline"), num: true }, { label: t("col_baseline_gap"), num: true }, { label: t("col_best_model") }, { label: t("col_best_logloss"), num: true }], stabilityRows, 900);
     const weightingInfo = '<p class="sec-sub">' + esc(t("weighting_method")) + ': ' +
       esc(weighting.matches_used == null ? "—" : O.int(weighting.matches_used)) + ' · ' +
       esc(t("weighting_half_life")) + ': ' +
