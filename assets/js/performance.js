@@ -365,6 +365,29 @@
     const c = perf.counts || meta.counts || {};
     const srcFix = (meta.sources && meta.sources.fixtures) || {};
     const hist = (meta.sources && meta.sources.history) || {};
+    const extraHist = hist.extra_ingestion;
+    const extraReasons = extraHist && extraHist.rejected_by_reason && typeof extraHist.rejected_by_reason === "object"
+      ? extraHist.rejected_by_reason : null;
+    const reasonLabels = {
+      invalid_fixture: t("hist_reject_invalid_fixture"),
+      invalid_league_slug: t("hist_reject_invalid_league"),
+      competition_slug_collision: t("hist_reject_slug_collision"),
+      invalid_score: t("hist_reject_invalid_score")
+    };
+    const reasonRows = extraReasons
+      ? Object.keys(reasonLabels).map((key) => '<tr><td>' + esc(reasonLabels[key]) + '</td><td class="num">' + O.int(Number(extraReasons[key]) || 0) + '</td></tr>')
+      : [];
+    const countryRows = extraHist && Array.isArray(extraHist.countries)
+      ? extraHist.countries.map((item) => '<tr><td>' + esc(item.country_code || "—") + '</td><td class="num">' + O.int(item.rows_received) + '</td><td class="num">' + O.int(item.rows_accepted) + '</td><td class="num">' + O.int(item.rows_rejected) + '</td></tr>')
+      : [];
+    const historyIngestionBody = extraHist
+      ? '<p class="tbl-note">' + esc(t("hist_ingestion_summary", {
+          received: O.int(extraHist.rows_received), accepted: O.int(extraHist.rows_accepted),
+          rejected: O.int(extraHist.rows_rejected)
+        })) + '</p>' +
+        (reasonRows.length ? tbl([{ label: t("hist_rejection_reason") }, { label: t("hist_rejected"), num: true }], reasonRows, 360) : "") +
+        (countryRows.length ? tbl([{ label: t("hist_country") }, { label: t("hist_received"), num: true }, { label: t("hist_accepted"), num: true }, { label: t("hist_rejected"), num: true }], countryRows, 480) : "")
+      : '<p class="disclaimer">' + esc(t("hist_ingestion_unreported")) + '</p>';
     const srcRows = Object.keys(srcFix).map((k) => {
       const s = srcFix[k] || {};
       const freshness = s.freshness === "fresh" ? t("src_fresh") : (s.freshness === "unavailable" ? t("src_unavailable") : t("src_unknown"));
@@ -399,7 +422,9 @@
       '<h4 class="pixel" style="font-size:10px;color:var(--cyan);margin:18px 0 8px">' + esc(t("cov_sources")) + "</h4>" +
       '<p class="tbl-note">' + esc(t("cov_source_freshness_note")) + "</p>" +
       tbl([{ label: t("col_source") }, { label: t("col_status") }, { label: t("col_fixtures"), num: true }, { label: "" }], srcRows, 480) +
-      '<div class="kv" style="margin-top:12px">' + kv(t("hist_status"), O.int(hist.ok || 0) + "/" + O.int(hist.total || 0) + " CSV", "lime") + "</div>";
+      '<div class="kv" style="margin-top:12px">' + kv(t("hist_status"), O.int(hist.ok || 0) + "/" + O.int(hist.total || 0) + " CSV", "lime") + "</div>" +
+      '<h4 class="pixel" style="font-size:10px;color:var(--cyan);margin:18px 0 8px">' + esc(t("hist_ingestion_title")) + "</h4>" +
+      historyIngestionBody;
 
     // ------------------------------------------------------------ ledger
     function validPickSummary(pick) {
