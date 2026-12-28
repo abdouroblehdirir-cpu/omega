@@ -6,6 +6,7 @@ from collections import defaultdict
 import re
 
 from .fetch import TeamResolver
+from .validation import provider_key
 
 
 _SCORE_TEXT = re.compile(r"(?:0|[1-9][0-9]*)\Z", re.ASCII)
@@ -63,6 +64,61 @@ def resolve_result(entry: dict, index: dict, resolver: TeamResolver,
     away = resolver.resolve(comp, str(entry.get("away", "")))
     if not home or not away:
         return {"status": "not_found", "reason": "team_identity_unresolved"}
+    # Exact provider-scoped event IDs are stronger than date proximity. Use
+    # them only when both the forecast and an independently verified result
+    # carry the same provider ID; team orientation and competition still apply.
+    forecast_event_ids = {}
+    for evidence in entry.get("source_evidence", []):
+        if not isinstance(evidence, dict):
+            continue
+        provider = provider_key(evidence.get("provider") or evidence.get("source"))
+        event_id = str(evidence.get("provider_event_id") or "").strip()
+        if provider and event_id:
+            forecast_event_ids[provider] = event_id
+    event_matches = []
+    event_identity_conflict = False
+    for row in index.get(comp, []):
+        result_event_ids = row.get("_provider_event_ids") or {}
+        conflicted_providers = set(row.get("_provider_event_id_conflicts") or [])
+        for provider, event_id in forecast_event_ids.items():
+            if provider in conflicted_providers:
+                if provider in result_event_ids:
+                    event_identity_conflict = True
+                continue
+            if str(result_event_ids.get(provider) or "").strip() == event_id:
+                event_matches.append((row, provider))
+    if event_identity_conflict:
+        return {"status": "ambiguous", "reason": "provider_event_identity_conflict"}
+    if event_matches:
+        if len(event_matches) != 1:
+            return {
+                "status": "ambiguous", "reason": "provider_event_id_not_unique",
+                "candidate_count": len(event_matches),
+                "candidate_dates": sorted({str(row.get("date")) for row, _ in event_matches}),
+            }
+        row, provider = event_matches[0]
+        row_home = resolver.resolve(comp, str(row.get("home", "")))
+        row_away = resolver.resolve(comp, str(row.get("away", "")))
+        if row_home != home or row_away != away:
+            return {"status": "ambiguous", "reason": "provider_event_team_mismatch"}
+        if row.get("_result_verification") != "independently_verified":
+            return {"status": "ambiguous", "reason": "provider_event_result_unverified"}
+        try:
+            match_date = date.fromisoformat(str(row["date"]))
+        except (TypeError, ValueError):
+            return {"status": "ambiguous", "reason": "provider_event_result_date_invalid"}
+        if today_eat is not None and match_date > today_eat:
+            return {"status": "not_found", "reason": "forecast_not_due"}
+        return {
+            "status": "settled", "date": match_date.isoformat(),
+            "score": [int(row["hg"]), int(row["ag"])],
+            "source": row.get("_result_source", "unclassified"),
+            "verification": row.get("_result_verification", "unclassified"),
+            "candidate_count": 1,
+            "identity_match": "provider_event_id",
+            "identity_provider": provider,
+        }
+
     candidates = []
     later_outside_window = []
     for row in index.get(comp, []):
