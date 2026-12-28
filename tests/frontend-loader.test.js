@@ -353,3 +353,13 @@ test("fixture summary counts only fully renderable rated predictions", () => {
   const source = fs.readFileSync(path.join(__dirname, "..", "assets", "js", "prediction.js"), "utf8");
   assert.match(source, /const rated = list\.filter\(isRenderableRatedFixture\);/);
 });
+
+
+test("homepage rated-fixture gate matches the complete prediction payload contract", () => {
+  const home = fs.readFileSync(path.join(__dirname, "..", "assets", "js", "home.js"), "utf8");
+  assert.match(home, /p\["1x2"\]\.every\(probability\)/);
+  assert.match(home, /\["1X", "X2", "12"\]\.every\(\(x\) => probability\(p\.dc\[x\]\)\)/);
+  assert.match(home, /f\.top_scores\.every\(pair\)/);
+  assert.match(home, /\["ou15", "ou25", "ou35", "btts", "cs", "1x2", "dc", "dnb"\]\.every\(\(x\) => pair\(k\[x\]\)\)/);
+  assert.match(home, /f\.selection_eligible !== true/);
+});
