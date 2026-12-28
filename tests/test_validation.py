@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from omega.fetch import TeamResolver, _parse_fd_extra, _parse_fd_season, _parse_openfootball_result_season, _parse_openligadb_season, reconcile_openligadb_history, _deduplicate_history_records, _num
 from omega.validation import confirmed_fixture_kickoff, agreeing_sources, exclude_conflicted_provider_sources, independent_source_count, provider_observation_conflicts, fixture_identity_status_after_conflicts, reconcile_fixture_sources, reconcile_result_records, result_provenance_summary, reversed_fixture_duplicate_candidates, source_contributed, wilson_interval, fixture_identity_key, fixture_association_decision, validate_predictions_payload_contract
 from omega.engine import calibration_diagnostics, fixture_payload, weighting_diagnostics
-from omega.update import assert_unique_fixture_ids, build_news, live_record, pipeline_quality, settle_ledger, walkforward_record
+from omega.update import assert_unique_fixture_ids, build_news, collect_fixtures, live_record, pipeline_quality, settle_ledger, walkforward_record
 
 
 class EnsembleWeightingDiagnosticsTests(unittest.TestCase):
@@ -874,6 +874,26 @@ class FixturePayloadPreKickoffEligibilityTests(unittest.TestCase):
         now = datetime.fromisoformat("2026-12-29T16:00:00+00:00")
         payload = fixture_payload(self._fixture("2026-12-29 17:00"), None, {}, None, {}, 0, now)
         self.assertFalse(payload["selection_eligible"])
+
+
+class FixtureIdentityTrustBoundaryTests(unittest.TestCase):
+    def test_fixture_team_resolver_uses_only_eligible_historical_records(self):
+        disputed = [{"comp": "E0", "home": "Untrusted Alias FC", "away": "Opponent"}]
+        eligible = [{"comp": "E0", "home": "Trusted Club", "away": "Trusted Opponent"}]
+        empty_feeds = (
+            "fetch_fd_fixtures", "fetch_fixturedownload", "fetch_openfootball",
+            "fetch_tsdb_next", "fetch_openligadb", "fetch_tsdb",
+        )
+        with patch("omega.update.eligible_result_records", return_value=eligible) as filter_rows, \
+             patch("omega.update.F.TeamResolver") as resolver, \
+             patch("omega.update.log"):
+            for name in empty_feeds:
+                patcher = patch(f"omega.update.F.{name}", return_value=[])
+                patcher.start()
+                self.addCleanup(patcher.stop)
+            collect_fixtures(disputed + eligible, datetime.now().astimezone())
+        filter_rows.assert_called_once_with(disputed + eligible)
+        resolver.assert_called_once_with(eligible)
 
 
 class FixtureSourceReconciliationTests(unittest.TestCase):
