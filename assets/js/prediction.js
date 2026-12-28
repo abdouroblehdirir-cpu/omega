@@ -283,7 +283,7 @@
       const pMin = parseFloat(st.valMinP || "0");
       const vals = allVals.filter((x) => x.v.ev >= evMin - 1e-9 && x.v.p >= pMin - 1e-9);
       const perfV = (O.state.performance && O.state.performance.value) || {};
-      const roiTxt = perfV.roi == null ? "—" : (perfV.roi >= 0 ? "+" : "") + O.pct(perfV.roi);
+      const roiTxt = perfV.status !== "verified" || perfV.roi == null ? "—" : (perfV.roi >= 0 ? "+" : "") + O.pct(perfV.roi);
       const evSel = [["0", "min_edge_any"], ["0.05", "min_edge_5"], ["0.10", "min_edge_10"], ["0.15", "min_edge_15"]]
         .map((o) => '<option value="' + o[0] + '"' + (o[0] === String(st.valEv) ? " selected" : "") + ">" + esc(t(o[1])) + "</option>").join("");
       const pSel = [["0", "val_any_p"], ["0.3", "min_prob_30"], ["0.4", "min_prob_40"], ["0.5", "min_prob_50"]]
