@@ -78,6 +78,7 @@ def competition_engine_eligibility(by_comp: dict, comps: dict,
     """Make the historical competition threshold explicit and report every exclusion."""
     threshold = C.MIN_COMPETITION_HISTORY_MATCHES if minimum is None else int(minimum)
     eligible = set()
+    eligible_details = []
     excluded = []
     for comp, rows in sorted(by_comp.items()):
         reasons = []
@@ -89,11 +90,13 @@ def competition_engine_eligibility(by_comp: dict, comps: dict,
             excluded.append({"competition": comp, "eligible_matches": len(rows), "reasons": reasons})
         else:
             eligible.add(comp)
+            eligible_details.append({"competition": comp, "eligible_matches": len(rows)})
     return eligible, {
         "minimum_eligible_matches": threshold,
         "competitions_with_eligible_history": len(by_comp),
         "competitions_modelled": len(eligible),
         "competitions_excluded": len(excluded),
+        "eligible": eligible_details,
         "excluded": excluded,
     }
 
