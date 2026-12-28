@@ -483,9 +483,13 @@ def rolling_model_stability(records: list[dict], windows: tuple[int, ...] = (30,
             "models": model_scores,
         })
 
+    # Normalize absent/blank identifiers before sorting. Walk-forward records
+    # normally carry a string competition key, but diagnostics must remain
+    # renderable for legacy or partially populated records too.
+    competition_keys = [str(r.get("c") or "unknown") for r in records]
     by_competition = []
-    for comp in sorted({r.get("c", "unknown") for r in records}):
-        item = score([r for r in records if r.get("c", "unknown") == comp])
+    for comp in sorted(set(competition_keys)):
+        item = score([r for r, key in zip(records, competition_keys) if key == comp])
         by_competition.append({"competition": comp, **item})
     by_season = []
     for season in sorted({_season_of(r["d"]) for r in records}):
