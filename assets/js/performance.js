@@ -295,14 +295,22 @@
     // ----------------------------------------------------------- models
     const modelRows = (perf.models || []).slice().sort((a, b) => b.weight - a.weight).map((m) =>
       '<tr><td class="name">' + esc(I.mname(m.key)) + '<small class="model-desc">' + esc(I.mdesc(m.key)) + '</small></td><td class="num">' + O.num(m.logloss, 4) + '</td><td class="num">' + O.num(m.brier, 4) + '</td><td class="num">' + O.pct(m.weight) + " " + O.pbar(m.weight * 2.2, "cyan") + "</td></tr>");
-    const plattNames = ["platt_o15", "platt_o25", "platt_o35", "platt_btts", "platt_dc1x", "platt_dcx2", "platt_dc12"];
+    const plattNames = ["platt_o15", "platt_o25", "platt_o35", "platt_btts"];
     const platt = (perf.calibration && perf.calibration.platt) || [];
-    const calibRows = platt.map((ab, i) => '<tr><td class="name">' + esc(t(plattNames[i])) + '</td><td class="num cyan">' + O.num(ab[0], 3) + '</td><td class="num cyan">' + O.num(ab[1], 3) + "</td></tr>").join("");
+    const calibDiag = (perf.calibration && perf.calibration.diagnostics) || null;
+    const calibStatus = (status) => status === "fitted" ? t("calib_fitted") : t("calib_identity");
+    const calibRows = platt.map((ab, i) => {
+      const key = ["o15", "o25", "o35", "btts"][i];
+      const status = calibDiag && calibDiag.binary && calibDiag.binary[key] ? calibStatus(calibDiag.binary[key].status) : "—";
+      return '<tr><td class="name">' + esc(t(plattNames[i])) + '</td><td class="num cyan">' + O.num(ab[0], 3) + '</td><td class="num cyan">' + O.num(ab[1], 3) + '</td><td>' + esc(status) + "</td></tr>";
+    }).join("");
+    const calibSamples = calibDiag ? O.int(calibDiag.samples) : "—";
+    const oneXTwoStatus = calibDiag && calibDiag.one_x_two ? calibStatus(calibDiag.one_x_two.status) : "—";
     const modelsBody = '<p class="sec-sub">' + esc(t("models_note")) + "</p>" +
       tbl([{ label: t("col_model") }, { label: t("col_logloss"), num: true }, { label: t("col_brier"), num: true }, { label: t("col_weight"), num: true }], modelRows) +
       '<h4 class="pixel" style="font-size:10px;color:var(--cyan);margin:16px 0 8px">' + esc(t("calib_title")) + "</h4>" +
-      '<div class="kv">' + kv(t("calib_temp"), O.num(perf.calibration.T, 4), "lime") + kv("Hedge η", O.num(22, 1), "cyan") + "</div>" +
-      '<div style="margin-top:10px">' + tbl([{ label: t("calib_platt") }, { label: "a", num: true }, { label: "b", num: true }], platt.map((ab, i) => '<tr><td class="name">' + esc(t(plattNames[i])) + '</td><td class="num">' + O.num(ab[0], 3) + '</td><td class="num">' + O.num(ab[1], 3) + "</td></tr>"), 360) + "</div>";
+      '<div class="kv">' + kv(t("calib_samples"), calibSamples, "cyan") + kv(t("calib_temp"), O.num(perf.calibration.T, 4), "lime") + kv("1X2", oneXTwoStatus, "cyan") + kv("Hedge η", O.num(22, 1), "cyan") + "</div>" +
+      '<div style="margin-top:10px">' + tbl([{ label: t("calib_platt") }, { label: "a", num: true }, { label: "b", num: true }, { label: t("calib_status") }], platt.map((ab, i) => '<tr><td class="name">' + esc(t(plattNames[i])) + '</td><td class="num">' + O.num(ab[0], 3) + '</td><td class="num">' + O.num(ab[1], 3) + '</td><td>' + esc(calibDiag && calibDiag.binary && calibDiag.binary[["o15", "o25", "o35", "btts"][i]] ? calibStatus(calibDiag.binary[["o15", "o25", "o35", "btts"][i]].status) : "—") + "</td></tr>"), 480) + "</div>";
 
     // ---------------------------------------------------------- markets
     const marketSource = Array.isArray(perf.markets) ? perf.markets : [];
