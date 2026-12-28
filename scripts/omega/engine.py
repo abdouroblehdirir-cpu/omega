@@ -304,6 +304,11 @@ class CompEngine:
         self.ts.last.pop(team, None)
         self.form.att.pop(team, None)
         self.form.dfn.pop(team, None)
+        team_idx = self.tidx.get(team)
+        if team_idx is not None:
+            for fit in (self.pois, self.dc, self.bp):
+                fit.theta[2 + team_idx] = 0.0
+                fit.theta[2 + fit.n + team_idx] = 0.0
 
     # ---- learning ----
     def _learn(self, i: int) -> None:
