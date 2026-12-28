@@ -37,7 +37,7 @@ class FixtureCollectorAssociationTests(unittest.TestCase):
             patch.object(update.F, "fetch_tsdb", side_effect=empty_feed),
         ):
             fixtures, _ = update.collect_fixtures(
-                [{"comp": "E0", "home": "Home FC", "away": "Away FC"}],
+                [{"comp": "E0", "home": "Home FC", "away": "Away FC", "hg": 1, "ag": 0, "_result_verification": "single_source"}],
                 datetime(2026, 12, 26, 10, 0, tzinfo=timezone.utc),
                 log=lambda *args: None,
             )
@@ -88,7 +88,7 @@ class FixtureCollectorAssociationTests(unittest.TestCase):
             patch.object(update.F, "fetch_tsdb", side_effect=audit_feed),
         ):
             fixtures, _ = update.collect_fixtures(
-                [{"comp": "E0", "home": "Home FC", "away": "Away FC"}],
+                [{"comp": "E0", "home": "Home FC", "away": "Away FC", "hg": 1, "ag": 0, "_result_verification": "single_source"}],
                 datetime(2026, 12, 26, 10, 0, tzinfo=timezone.utc),
                 log=lambda *args: None,
             )
@@ -127,7 +127,7 @@ class FixtureCollectorAssociationTests(unittest.TestCase):
                 patch.object(update.F, "fetch_tsdb", side_effect=empty_feed),
             ):
                 fixtures, _ = update.collect_fixtures(
-                    [{"comp": "E0", "home": "Home FC", "away": "Away FC"}],
+                    [{"comp": "E0", "home": "Home FC", "away": "Away FC", "hg": 1, "ag": 0, "_result_verification": "single_source"}],
                     datetime(2026, 12, 26, 10, 0, tzinfo=timezone.utc),
                     log=lambda *args: None,
                 )
@@ -188,7 +188,7 @@ class FixtureCollectorAssociationTests(unittest.TestCase):
                 patch.object(update.F, "fetch_tsdb", side_effect=empty_feed),
             ):
                 fixtures, _ = update.collect_fixtures(
-                    [{"comp": "E0", "home": "Home FC", "away": "Away FC"}],
+                    [{"comp": "E0", "home": "Home FC", "away": "Away FC", "hg": 1, "ag": 0, "_result_verification": "single_source"}],
                     datetime(2026, 12, 26, 10, 0, tzinfo=timezone.utc),
                     log=lambda *args: None,
                 )
@@ -237,7 +237,7 @@ class FixtureCollectorAssociationTests(unittest.TestCase):
             patch.object(update.F, "fetch_tsdb", side_effect=empty_feed),
         ):
             fixtures, _ = update.collect_fixtures(
-                [{"comp": "E0", "home": "Home FC", "away": "Away FC"}],
+                [{"comp": "E0", "home": "Home FC", "away": "Away FC", "hg": 1, "ag": 0, "_result_verification": "single_source"}],
                 datetime(2026, 12, 26, 10, 0, tzinfo=timezone.utc),
                 log=lambda *args: None,
             )
@@ -274,7 +274,7 @@ class FixtureCollectorAssociationTests(unittest.TestCase):
             patch.object(update.F, "fetch_tsdb", side_effect=empty_feed),
         ):
             fixtures, _ = update.collect_fixtures(
-                [{"comp": "E0", "home": "Home FC", "away": "Away FC"}],
+                [{"comp": "E0", "home": "Home FC", "away": "Away FC", "hg": 1, "ag": 0, "_result_verification": "single_source"}],
                 datetime(2026, 12, 26, 10, 0, tzinfo=timezone.utc),
                 log=lambda *args: None,
             )
