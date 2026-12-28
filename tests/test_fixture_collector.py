@@ -15,8 +15,11 @@ class FixtureCollectorAssociationTests(unittest.TestCase):
         primary = {
             "comp": "E0", "date": "2026-12-27",
             "home": "Home FC", "away": "Away FC",
-            "kickoff_utc": "2026-12-27T20:00:00Z", "bookmakers": {},
-            "ou25": {}, "ah": {},
+            "kickoff_utc": "2026-12-27T20:00:00Z",
+            "bookmakers": {"avg": [2.1, 3.2, 3.4]},
+            "ou25": {"avg": [1.9, 1.9]}, "ah": {},
+            "odds_retrieved_at_utc": "2026-12-27T19:00:00Z",
+            "odds_source": "football-data.co.uk",
         }
         secondary = {
             "comp": "E0", "date": "2026-12-28",
@@ -53,6 +56,8 @@ class FixtureCollectorAssociationTests(unittest.TestCase):
             fixtures[0]["sources"], sorted(fixtures[0]["sources"])
         )
         self.assertTrue(fixtures[0]["verified"])
+        self.assertEqual(fixtures[0]["odds_retrieved_at_utc"], "2026-12-27T19:00:00Z")
+        self.assertEqual(fixtures[0]["odds_source"], "football-data.co.uk")
 
     def test_same_provider_double_header_is_preserved_and_quarantined(self):
         kickoff_one = "2026-12-27T15:00:00Z"
