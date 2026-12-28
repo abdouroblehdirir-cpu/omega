@@ -594,8 +594,10 @@ def result_provenance_summary(matches: list[dict]) -> dict:
     )
     model_eligible = len(eligible_result_records(matches))
     duplicate = sum(1 for m in matches if m.get("_result_verification") == "unresolved_duplicate_secondary")
+    duplicate_primary = sum(1 for m in matches if m.get("_result_verification") == "unresolved_duplicate_primary")
     unknown = sum(1 for m in matches if m.get("_result_verification") not in
-                  {"single_source", "independently_verified", "conflict", "unresolved_duplicate_secondary"})
+                  {"single_source", "independently_verified", "conflict",
+                   "unresolved_duplicate_secondary", "unresolved_duplicate_primary"})
     return {
         "total": total,
         "model_eligible": model_eligible,
@@ -605,6 +607,7 @@ def result_provenance_summary(matches: list[dict]) -> dict:
         "single_source": sum(1 for m in matches if m.get("_result_verification") == "single_source"),
         "conflicts": conflicts,
         "unresolved_duplicate_secondary": duplicate,
+        "unresolved_duplicate_primary": duplicate_primary,
         "unclassified": unknown,
         "providers": providers,
         "status": "unavailable" if total == 0 else ("single_source" if verified == 0 else ("mixed" if verified < total else "independently_verified")),
