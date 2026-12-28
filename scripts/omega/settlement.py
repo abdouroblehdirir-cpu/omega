@@ -64,6 +64,7 @@ def resolve_result(entry: dict, index: dict, resolver: TeamResolver,
     if not home or not away:
         return {"status": "not_found", "reason": "team_identity_unresolved"}
     candidates = []
+    later_outside_window = []
     for row in index.get(comp, []):
         if resolver.resolve(comp, str(row.get("home", ""))) != home:
             continue
@@ -75,9 +76,21 @@ def resolve_result(entry: dict, index: dict, resolver: TeamResolver,
             continue
         if today_eat is not None and match_date > today_eat:
             continue
-        if abs((match_date - target).days) <= max_date_days:
+        delta_days = (match_date - target).days
+        if abs(delta_days) <= max_date_days:
             candidates.append(row)
+        elif delta_days > max_date_days:
+            # A later same-team result may be postponed, or a separate meeting.
+            # Keep it for review; never widen the automatic settlement window.
+            later_outside_window.append(row)
     if not candidates:
+        if later_outside_window:
+            return {
+                "status": "ambiguous",
+                "reason": "possible_reschedule_outside_window",
+                "candidate_count": len(later_outside_window),
+                "candidate_dates": sorted({str(row["date"]) for row in later_outside_window}),
+            }
         return {"status": "not_found", "reason": "no_matching_result"}
     # A matching score is not sufficient when its source reconciliation has
     # already identified a conflict or unresolved duplicate provider record.
@@ -173,10 +186,11 @@ def build_settlement_diagnostics(live: list[dict], index: dict, resolver: TeamRe
                     continue
                 if today_eat is not None and result_date > today_eat:
                     continue
-                if abs(delta) <= max_date_days:
+                if abs(delta) <= max_date_days or delta > max_date_days:
                     candidates.append({
                         "date": result_date.isoformat(),
                         "date_delta_days": delta,
+                        "outside_matching_window": abs(delta) > max_date_days,
                         "score": [int(row["hg"]), int(row["ag"])],
                         "source": row.get("_result_source", "unclassified"),
                         "verification": row.get("_result_verification", "unclassified"),
