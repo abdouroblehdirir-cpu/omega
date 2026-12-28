@@ -750,8 +750,15 @@ def aggregate(records: list[dict], comps_meta: dict) -> dict:
             if sp >= float(t):
                 counts[0] += sh; counts[1] += 1
         # league
-        c = agg["league"].setdefault(r["c"], [0, 0, 0.0, 0.0, 0, 0])
+        # Per-league model and baseline scores share the same settled OOS fixtures.
+        # Keep the prior league-frequency baseline and equal-weight model baseline
+        # separate; neither may use same-day or future outcomes.
+        c = agg["league"].setdefault(r["c"], [0, 0, 0.0, 0.0, 0, 0, 0.0, 0.0, 0.0, 0])
         c[0] += 1; c[1] += int(bool(hit12)); c[2] += brier; c[3] += ll; c[4] += sh; c[5] += 1
+        c[6] += -math.log(max(float(bp[y]), 1e-9))
+        c[7] += float(((np.asarray(bp, dtype=float) - onehot) ** 2).sum())
+        c[8] += -math.log(max(float(p12[y]), 1e-9))
+        c[9] += int(int(np.argmax(bp)) == y)
         # season & month
         s = agg["season"].setdefault(_season_of(r["d"]), [0, 0, 0.0, 0.0])
         s[0] += 1; s[1] += int(bool(hit12)); s[2] += brier; s[3] += ll
