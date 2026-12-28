@@ -371,10 +371,12 @@
             : "Market statistics are hidden because their denominators do not match the evaluation sample size.") + "</b></p>");
 
     // ----------------------------------------------------------- leagues
+    const skillCell = (x) => x == null ? "—" : '<span class="' + (x >= 0 ? "lime" : "red") + '">' + (x >= 0 ? "+" : "") + O.num(x, 4) + "</span>";
     const leagueRows = (leagueMetricsValid ? leagueSource : []).slice().sort((a, b) => b.n - a.n).map((l) =>
-      '<tr><td class="name">' + O.flag(l.country_en) + " " + esc(O.lname(l)) + '</td><td class="num">' + O.int(l.n) + '</td><td class="num">' + O.num(l.brier, 4) + '</td><td class="num">' + O.num(l.logloss, 4) + '</td><td class="num lime">' + O.pct(l.hit_rate) + " " + O.asciiBar(l.hit_rate, 6) + '</td><td class="num gold">' + O.pct(l.safest_hit_rate) + "</td></tr>");
+      '<tr><td class="name">' + O.flag(l.country_en) + " " + esc(O.lname(l)) + '</td><td class="num">' + O.int(l.n) + '</td><td class="num">' + O.num(l.brier, 4) + '</td><td class="num">' + O.num(l.logloss, 4) + '</td><td class="num">' + O.num(l.baseline_logloss, 4) + '</td><td class="num">' + skillCell(l.skill_vs_baseline) + '</td><td class="num">' + skillCell(l.skill_vs_prev12) + '</td><td class="num lime">' + O.pct(l.hit_rate) + " " + O.asciiBar(l.hit_rate, 6) + '</td><td class="num gold">' + O.pct(l.safest_hit_rate) + "</td></tr>");
     const leaguesBody = '<p class="sec-sub">' + esc(t("leagues_note")) + "</p>" +
-      tbl([{ label: t("col_league") }, { label: t("col_matches"), num: true }, { label: t("col_brier"), num: true }, { label: t("col_logloss"), num: true }, { label: t("hit_rate"), num: true }, { label: t("col_safest"), num: true }], leagueRows, 640) + (leagueMetricsValid ? "" : '<p class="disclaimer">League statistics are unavailable because their sample counts or metrics are inconsistent.</p>');
+      '<p class="tbl-note">' + esc(t("league_skill_note")) + "</p>" +
+      tbl([{ label: t("col_league") }, { label: t("col_matches"), num: true }, { label: t("col_brier"), num: true }, { label: t("col_logloss"), num: true }, { label: t("league_base"), num: true }, { label: t("league_skill"), num: true }, { label: t("league_skill12"), num: true }, { label: t("hit_rate"), num: true }, { label: t("col_safest"), num: true }], leagueRows, 860) + (leagueMetricsValid ? "" : '<p class="disclaimer">League statistics are unavailable because their sample counts or metrics are inconsistent.</p>');
 
     // ------------------------------------------------------------- value
     const v = perf.value || {};
