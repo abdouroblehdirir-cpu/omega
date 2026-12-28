@@ -409,15 +409,12 @@ def weighting_diagnostics(records: list[dict], weights: np.ndarray) -> dict:
 
 
 def rolling_model_stability(records: list[dict], windows: tuple[int, ...] = (30, 90, 365)) -> dict:
-    """Compare OOS ensemble forecasts with equal-weight and prior league-frequency baselines."""
+    """Compare OOS forecasts with equal-weight and prior league-frequency baselines."""
     if not records:
-        return {"trained_through": None, "windows": []}
-    end = max(day_ord(r["d"]) for r in records)
-    results = []
-    for days in windows:
-        sample = [r for r in records if end - days < day_ord(r["d"]) <= end]
+        return {"trained_through": None, "windows": [], "by_competition": [], "by_season": []}
+
+    def score(sample: list[dict]) -> dict:
         n = len(sample)
-        model_scores = []
         ensemble_ll = ensemble_brier = equal_ll = equal_brier = 0.0
         base_ll = base_brier = 0.0
         base_n = 0
@@ -441,6 +438,32 @@ def rolling_model_stability(records: list[dict], windows: tuple[int, ...] = (30,
                     base_ll += -math.log(max(float(base_p[outcome]), 1e-9))
                     base_brier += float(np.sum((base_p - onehot) ** 2))
                     base_n += 1
+        ensemble_mean = ensemble_ll / n if n else None
+        equal_mean = equal_ll / n if n else None
+        base_mean = base_ll / base_n if base_n else None
+        enough = n >= 20
+        return {
+            "matches": n,
+            "ensemble_logloss": round(ensemble_mean, 6) if ensemble_mean is not None else None,
+            "ensemble_brier": round(ensemble_brier / n, 6) if n else None,
+            "equal_weight_logloss": round(equal_mean, 6) if equal_mean is not None else None,
+            "equal_weight_brier": round(equal_brier / n, 6) if n else None,
+            "equal_weight_gap": round(ensemble_mean - equal_mean, 6) if enough and equal_mean is not None else None,
+            "league_baseline_matches": base_n,
+            "league_baseline_logloss": round(base_mean, 6) if base_mean is not None else None,
+            "league_baseline_brier": round(base_brier / base_n, 6) if base_n else None,
+            "league_baseline_gap": round(ensemble_mean - base_mean, 6)
+                if enough and base_n >= 20 and base_mean is not None else None,
+            "status": "ranked" if enough else "insufficient_sample",
+        }
+
+    end = max(day_ord(r["d"]) for r in records)
+    results = []
+    for days in windows:
+        sample = [r for r in records if end - days < day_ord(r["d"]) <= end]
+        summary = score(sample)
+        model_scores = []
+        n = len(sample)
         for i, name in enumerate(MODEL_NAMES):
             ll = brier = 0.0
             for rec in sample:
@@ -453,26 +476,25 @@ def rolling_model_stability(records: list[dict], windows: tuple[int, ...] = (30,
             model_scores.append({"key": name, "logloss": round(ll / n, 6) if n else None,
                                  "brier": round(brier / n, 6) if n else None})
         ranked = sorted(model_scores, key=lambda item: item["logloss"] if item["logloss"] is not None else math.inf)
-        enough = n >= 20
-        ensemble_mean = ensemble_ll / n if n else None
-        equal_mean = equal_ll / n if n else None
-        base_mean = base_ll / base_n if base_n else None
         results.append({
-            "days": days, "matches": n, "status": "ranked" if enough else "insufficient_sample",
-            "ensemble_logloss": round(ensemble_mean, 6) if ensemble_mean is not None else None,
-            "ensemble_brier": round(ensemble_brier / n, 6) if n else None,
-            "equal_weight_logloss": round(equal_mean, 6) if equal_mean is not None else None,
-            "equal_weight_brier": round(equal_brier / n, 6) if n else None,
-            "equal_weight_gap": round(ensemble_mean - equal_mean, 6) if enough and equal_mean is not None else None,
-            "league_baseline_matches": base_n,
-            "league_baseline_logloss": round(base_mean, 6) if base_mean is not None else None,
-            "league_baseline_brier": round(base_brier / base_n, 6) if base_n else None,
-            "league_baseline_gap": round(ensemble_mean - base_mean, 6) if enough and base_mean is not None else None,
-            "best_model": ranked[0]["key"] if enough and ranked and ranked[0]["logloss"] is not None else None,
-            "best_model_logloss": ranked[0]["logloss"] if enough and ranked else None,
+            "days": days, **summary,
+            "best_model": ranked[0]["key"] if summary["status"] == "ranked" and ranked and ranked[0]["logloss"] is not None else None,
+            "best_model_logloss": ranked[0]["logloss"] if summary["status"] == "ranked" and ranked else None,
             "models": model_scores,
         })
-    return {"trained_through": max((r.get("d", "") for r in records), default=None) or None, "windows": results}
+
+    by_competition = []
+    for comp in sorted({r.get("c", "unknown") for r in records}):
+        item = score([r for r in records if r.get("c", "unknown") == comp])
+        by_competition.append({"competition": comp, **item})
+    by_season = []
+    for season in sorted({_season_of(r["d"]) for r in records}):
+        item = score([r for r in records if _season_of(r["d"]) == season])
+        by_season.append({"season": season, **item})
+    return {
+        "trained_through": max((r.get("d", "") for r in records), default=None) or None,
+        "windows": results, "by_competition": by_competition, "by_season": by_season,
+    }
 
 
 
