@@ -2,6 +2,7 @@ from datetime import date
 import json
 import sys
 import unittest
+import numpy as np
 from unittest.mock import patch
 from pathlib import Path
 
@@ -9,8 +10,29 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from omega.fetch import TeamResolver, _parse_fd_extra, _parse_fd_season, _parse_openfootball_result_season, _parse_openligadb_season, reconcile_openligadb_history, _deduplicate_history_records, _num
 from omega.validation import confirmed_fixture_kickoff, agreeing_sources, exclude_conflicted_provider_sources, independent_source_count, provider_observation_conflicts, fixture_identity_status_after_conflicts, reconcile_fixture_sources, reconcile_result_records, result_provenance_summary, reversed_fixture_duplicate_candidates, source_contributed, wilson_interval, fixture_identity_key, fixture_association_decision
-from omega.engine import fixture_payload
+from omega.engine import calibration_diagnostics, fixture_payload
 from omega.update import build_news, live_record, pipeline_quality, walkforward_record
+
+
+class CalibrationDiagnosticsTests(unittest.TestCase):
+    def test_identity_fallback_is_explicit_when_no_prior_oos_samples_exist(self):
+        diagnostics = calibration_diagnostics([])
+        self.assertEqual(diagnostics["samples"], 0)
+        self.assertEqual(diagnostics["one_x_two"]["status"], "identity_fallback")
+        self.assertTrue(all(item["status"] == "identity_fallback" for item in diagnostics["binary"].values()))
+
+    def test_calibration_diagnostics_report_market_specific_sparse_classes(self):
+        buffer = []
+        scores = [(2, 0), (1, 0), (1, 1), (0, 0), (0, 2), (0, 1)]
+        outcomes = [scores[i % len(scores)] for i in range(250)]
+        for index, (hg, ag) in enumerate(outcomes):
+            raw = np.array([0.4, 0.3, 0.3, 0.6, 0.5, 0.4, 0.5, 0.7, 0.6, 0.7])
+            buffer.append((raw, hg, ag))
+        diagnostics = calibration_diagnostics(buffer)
+        self.assertEqual(diagnostics["samples"], 250)
+        self.assertEqual(diagnostics["one_x_two"]["status"], "fitted")
+        self.assertEqual(diagnostics["binary"]["o15"]["status"], "fitted")
+        self.assertEqual(diagnostics["binary"]["o35"]["status"], "identity_fallback")
 
 
 class PipelineQualityDiagnosticsTests(unittest.TestCase):
