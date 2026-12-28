@@ -28,7 +28,7 @@ def build_result_index(matches: list[dict]) -> dict:
     # Keep explicitly disputed records in the index so resolution can report
     # an ambiguous provenance conflict instead of disguising it as no result.
     # Unknown and secondary-only records are not valid settlement candidates.
-    indexable = {"single_source", "independently_verified", "conflict",
+    indexable = {"independently_verified", "conflict",
                  "unresolved_duplicate_secondary"}
     for row in matches:
         if not isinstance(row, dict) or row.get("_result_verification") not in indexable:
