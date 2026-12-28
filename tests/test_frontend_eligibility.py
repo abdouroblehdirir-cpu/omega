@@ -163,3 +163,26 @@ def test_performance_ledger_rows_require_render_safe_pick_summaries():
     assert "function validLiveEntry(e)" in source
     assert "validPickSummary(e.top_pick) && validPickSummary(e.safest)" in source
     assert ".filter((e) => validLiveEntry(e) && (e.status !== \"settled\" || validSettledEntry(e)))" in source
+
+
+
+def test_editorial_value_and_market_comparison_require_odds_provenance():
+    source = (Path(__file__).parents[1] / "scripts/omega/update.py").read_text(
+        encoding="utf-8"
+    )
+    news_start = source.index("def build_news(")
+    news_end = source.index("\\n\\n# ", news_start + 1)
+    news = source[news_start:news_end]
+    assert 'if (f.get("odds_provenance") or {}).get("eligible") is not True:' in news
+    assert "Market-disagreement highlights are odds-derived too" in news
+    assert news.count('if (f.get("odds_provenance") or {}).get("eligible") is not True:') == 2
+
+
+def test_historical_roi_remains_suppressed_without_selection_level_odds_capture():
+    source = (Path(__file__).parents[1] / "scripts/omega/update.py").read_text(
+        encoding="utf-8"
+    )
+    assert 'value = {"status": "unavailable"' in source
+    assert "Historical odds lack per-selection capture timestamps" in source
+    assert '"roi": None' in source
+    assert '"by_market": {}, "by_ev": [], "by_conf": []' in source
