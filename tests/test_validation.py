@@ -1597,7 +1597,7 @@ class LiveLedgerEligibilityTests(unittest.TestCase):
     def test_live_metrics_ignore_legacy_and_unverified_entries(self):
         eligible = {
             "selection_eligible": True, "status": "settled",
-            "settlement_verification": "single_source",
+            "settlement_verification": "independently_verified",
             "date_eat": "2026-12-20", "score": [1, 0],
             "p1x2": [0.6, 0.25, 0.15],
             "top_hit": True, "safest_hit": True,
