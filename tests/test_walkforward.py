@@ -582,6 +582,29 @@ class RollingModelStabilityTests(unittest.TestCase):
         self.assertAlmostEqual(by_days[30]["equal_weight_gap"], -np.log(0.65) + np.log(0.70), places=5)
         self.assertEqual(by_days[30]["league_baseline_matches"], 25)
 
+    def test_competition_and_season_breakdowns_keep_sample_counts(self):
+        from omega.engine import rolling_model_stability
+        from omega.models import MODEL_NAMES
+
+        records = []
+        for day in range(1, 26):
+            for comp in ("A", "B"):
+                records.append({
+                    "d": f"2025-07-{day:02d}", "c": comp, "hg": 1, "ag": 0,
+                    "raw": [0.65, 0.20, 0.15],
+                    "mp": [[0.70, 0.20, 0.10] for _ in MODEL_NAMES],
+                    "base": [0.45, 0.25, 0.30],
+                })
+        result = rolling_model_stability(records)
+        competitions = {item["competition"]: item for item in result["by_competition"]}
+        seasons = {item["season"]: item for item in result["by_season"]}
+        self.assertEqual(competitions["A"]["matches"], 25)
+        self.assertEqual(competitions["B"]["matches"], 25)
+        self.assertEqual(competitions["A"]["status"], "ranked")
+        self.assertEqual(seasons["2025/26"]["matches"], 50)
+        self.assertEqual(seasons["2025/26"]["status"], "ranked")
+        self.assertAlmostEqual(competitions["A"]["league_baseline_logloss"], -np.log(0.45), places=5)
+
     def test_sparse_window_is_not_ranked(self):
         from omega.engine import rolling_model_stability
         from omega.models import MODEL_NAMES
