@@ -363,17 +363,47 @@ def make_prediction(eng: CompEngine, home: str, away: str, ordinal: int, weights
 
 # ------------------------------------------------------------ backtest ------
 def weighting_diagnostics(records: list[dict], weights: np.ndarray) -> dict:
-    """Expose the evidence horizon behind the final online ensemble weights."""
+    """Expose comparable OOS skill and discounted scores behind ensemble weights."""
     decay = 0.997
+    n_models = len(MODEL_NAMES)
+    logloss_sum = np.zeros(n_models, dtype=float)
+    brier_sum = np.zeros(n_models, dtype=float)
+    dloss = np.full(n_models, 0.95, dtype=float)
+    by_day = defaultdict(list)
+    for record in records:
+        by_day[record.get("d", "")].append(record)
+        outcome = 0 if int(record["hg"]) > int(record["ag"]) else (1 if int(record["hg"]) == int(record["ag"]) else 2)
+        for i, probabilities in enumerate(record["mp"][:n_models]):
+            p = np.asarray(probabilities, dtype=float)
+            logloss_sum[i] += -math.log(max(float(p[outcome]), 1e-9))
+            onehot = np.zeros(3, dtype=float)
+            onehot[outcome] = 1.0
+            brier_sum[i] += float(np.sum((p - onehot) ** 2))
+    for day in sorted(by_day):
+        dloss = _update_daily_model_losses(dloss, by_day[day])
+    n = len(records)
+    per_model = [
+        {
+            "key": name,
+            "matches": n,
+            "mean_logloss": round(float(logloss_sum[i] / n), 6) if n else None,
+            "mean_brier": round(float(brier_sum[i] / n), 6) if n else None,
+            "discounted_logloss": round(float(dloss[i]), 6),
+            "final_weight": round(float(weights[i]), 8),
+        }
+        for i, name in enumerate(MODEL_NAMES)
+    ]
     return {
         "method": "daily_batch_exponential_weights_on_mean_realised_1x2_logloss",
+        "comparison_basis": "same_walkforward_fixtures_for_all_models",
         "learning_rate": C.HEDGE_ETA,
         "per_match_decay": decay,
         "effective_half_life_matches": round(math.log(0.5) / math.log(decay), 1),
-        "matches_used": len(records),
+        "matches_used": n,
         "trained_through": max((r.get("d", "") for r in records), default=None) or None,
         "initial_model_logloss": 0.95,
         "final_weight_sum": round(float(np.sum(weights)), 8),
+        "per_model": per_model,
     }
 
 
