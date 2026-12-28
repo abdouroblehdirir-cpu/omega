@@ -119,7 +119,7 @@
       (nextRated ? '<a class="btn small" href="prediction-center.html?date=' + encodeURIComponent(nextRated) + '">' + esc(t("home_next_rated_btn", { d: O.fmtDateShort(nextRated) })) + "</a>" : "") +
       '<a class="btn small ghost" href="prediction-center.html?date=' + encodeURIComponent(sl.date) + '">' + esc(t("nav_pred")) + " →</a>" +
       "</div></div>";
-    const liveLine = settled > 0
+    const liveLine = liveMetricsValid && settled > 0
       ? t("live_strip_settled", { settled: settled, hits: lr.hits || 0, rate: O.pct(lr.hit_rate), pending: pend })
       : t("live_strip_started", { pending: pend, settled: settled });
 
