@@ -1595,9 +1595,9 @@ class TeamIdentityBoundaryTests(unittest.TestCase):
 
     def test_all_guarded_generic_aliases_remain_ambiguous(self):
         teams = [
-            "Ath Bilbao", "Ath Madrid", "La Coruna", "Ein Frankfurt",
-            "Rot-Weiss Essen", "Hansa Rostock", "Dresden", "Duisburg",
-            "Aachen", "Hamburg",
+            "Ath Bilbao", "Ath Madrid", "La Coruna", "Eintracht Frankfurt",
+            "Rot-Weiss Essen", "Hansa Rostock", "Dynamo Dresden",
+            "MSV Duisburg", "Alemannia Aachen", "Hamburger SV",
         ]
         matches = [
             {"comp": "GUARD", "home": team, "away": f"Opponent {index}"}
