@@ -36,19 +36,19 @@ def test_value_board_and_simple_view_require_pre_kickoff_odds_provenance():
         encoding="utf-8"
     )
     board_start = source.index("function boardHTML(list)")
-    board_end = source.index("\\n  function ", board_start + 1)
+    board_end = source.index("\n  function ", board_start + 1)
     board = source[board_start:board_end]
     assert "eligible.filter((f) => f.odds_provenance && f.odds_provenance.eligible === true)" in board
 
     simple_start = source.index("function simpleView(list)")
-    simple_end = source.index("\\n  function ", simple_start + 1)
+    simple_end = source.index("\n  function ", simple_start + 1)
     simple = source[simple_start:simple_end]
     assert "const best = (f.odds_provenance && f.odds_provenance.eligible === true ? (f.value || [])" in simple
     assert "eligible && f.odds_provenance && f.odds_provenance.eligible === true && best" in simple
 
     # Model probabilities remain available; only odds-derived value signals are gated.
     card_start = source.index("function card(f)")
-    card_end = source.index("\\n  function ", card_start + 1)
+    card_end = source.index("\n  function ", card_start + 1)
     card = source[card_start:card_end]
     assert 'probRow(O.pickLabel("1"), p["1x2"][0]' in card
 
