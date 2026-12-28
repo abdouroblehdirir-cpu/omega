@@ -212,7 +212,8 @@
           ? '<div class="picks-row">' +
             '<div class="pick-box"><span class="pb-lab">' + esc(t("top_pick")) + '</span><span class="pb-pick">' + esc(O.pickLabel(tp.pick)) + '</span><div class="pb-meta">' + O.pct(tp.p) + " · " + esc(t("fair_odds")) + " " + O.num(tp.fair) + "</div></div>" +
             '<div class="pick-box safest"><span class="pb-lab">' + esc(t("safest_pick")) + '</span><span class="pb-pick">' + esc(O.pickLabel(s.pick)) + '</span><div class="pb-meta">' + O.pct(s.p) + " · " + esc(t("fair_odds")) + " " + O.num(s.fair) + " · " + esc(t("mkt_" + s.market).split(" (")[0]) + "</div></div>" +
-            "</div>"
+            "</div>" +
+            '<p class="tiny dim">' + esc(t("safest_note")) + "</p>"
           : '<p class="tiny dim">' + esc(t("b_not_eligible")) + "</p>") +
         '<div class="value-strip">' + (vals || '<span class="chip">' + esc(eligible ? t("no_value") : t("b_not_eligible")) + "</span>") + "</div>" +
         '<div class="fx-actions">' +
