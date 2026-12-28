@@ -533,7 +533,11 @@ class EnsembleWeightingDiagnosticsTests(unittest.TestCase):
                     [0.20, 0.30, 0.50],
                 ]
                 records.append({"d": day, "hg": hg, "ag": ag, "mp": probabilities})
-        weights = np.ones(len(MODEL_NAMES), dtype=float) / len(MODEL_NAMES)
+        dloss = np.full(len(MODEL_NAMES), 0.95, dtype=float)
+        dloss = _update_daily_model_losses(dloss, records[:2])
+        dloss = _update_daily_model_losses(dloss, records[2:])
+        raw_weights = np.exp(np.clip(-22.0 * (dloss - dloss.min()), -30, 0))
+        weights = raw_weights / raw_weights.sum()
         diagnostic = weighting_diagnostics(records, weights)
 
         self.assertEqual(diagnostic["matches_used"], 3)
@@ -548,3 +552,6 @@ class EnsembleWeightingDiagnosticsTests(unittest.TestCase):
             rtol=0,
             atol=1e-8,
         )
+        scores = np.array([item["discounted_logloss"] for item in diagnostic["per_model"]])
+        expected_raw = np.exp(np.clip(-22.0 * (scores - scores.min()), -30, 0))
+        np.testing.assert_allclose(weights, expected_raw / expected_raw.sum(), rtol=0, atol=1e-7)
