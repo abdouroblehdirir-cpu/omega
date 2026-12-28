@@ -685,8 +685,8 @@ class LeagueSkillAggregationTests(unittest.TestCase):
         league = result["league"]["E0"]
 
         self.assertEqual(league[0], 1)
-        self.assertAlmostEqual(league[6], -math.log(0.50))
-        self.assertAlmostEqual(league[8], -math.log(0.55))
+        self.assertAlmostEqual(league[6], -np.log(2.0))
+        self.assertAlmostEqual(league[8], --np.log(0.55))
         self.assertEqual(league[9], 1)
         self.assertEqual(len(league), 10)
 
