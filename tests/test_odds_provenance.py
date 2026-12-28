@@ -40,10 +40,22 @@ class OddsProvenanceTests(unittest.TestCase):
         fx["bookmakers"] = {"avg": [2.1, None, 3.4]}
         self.assertFalse(odds_provenance(fx)["eligible"])
 
+    def test_missing_source_is_ineligible(self):
+        fx = self.fixture("2026-12-30T17:00:00Z")
+        fx["odds_source"] = ""
+        self.assertFalse(odds_provenance(fx)["eligible"])
+
     def test_missing_kickoff_is_ineligible(self):
         fx = self.fixture("2026-12-30T17:00:00Z")
         fx["kickoff_utc"] = None
         self.assertFalse(odds_provenance(fx)["eligible"])
+
+    def test_non_finite_or_non_numeric_odds_are_ineligible(self):
+        for odds in ([float("nan"), 3.2, 3.4], [float("inf"), 3.2, 3.4],
+                     ["2.1", 3.2, 3.4], [1.0, 3.2, 3.4]):
+            fx = self.fixture("2026-12-30T17:00:00Z")
+            fx["bookmakers"] = {"avg": odds}
+            self.assertFalse(odds_provenance(fx)["eligible"], odds)
 
 
 if __name__ == "__main__":
