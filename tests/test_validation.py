@@ -346,6 +346,16 @@ class HistoricalDuplicateScoreTests(unittest.TestCase):
         self.assertEqual(result[0]["_result_conflict_reason"],
                          "same_provider_duplicate_identity_unresolved")
 
+    def test_unresolved_primary_duplicate_is_excluded_and_reported(self):
+        row = {"comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
+               "away": "RB Leipzig", "hg": 2, "ag": 0,
+               "_result_source": "football-data.co.uk", "_result_verification": "single_source"}
+        matches = _deduplicate_history_records([row, dict(row)])
+        summary = result_provenance_summary(matches)
+        self.assertEqual(summary["unresolved_duplicate_primary"], 1)
+        self.assertEqual(summary["model_eligible"], 0)
+        self.assertEqual(summary["unclassified"], 0)
+
     def test_provider_aliases_do_not_create_independent_verification(self):
         row = {"comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
                "away": "RB Leipzig", "hg": 2, "ag": 0,
