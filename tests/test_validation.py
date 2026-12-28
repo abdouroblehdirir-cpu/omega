@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from omega.fetch import TeamResolver, _parse_fd_extra, _parse_fd_season, _parse_openfootball_result_season, _parse_openligadb_season, reconcile_openligadb_history, _deduplicate_history_records, _num
 from omega.validation import confirmed_fixture_kickoff, agreeing_sources, exclude_conflicted_provider_sources, independent_source_count, provider_observation_conflicts, fixture_identity_status_after_conflicts, reconcile_fixture_sources, reconcile_result_records, result_provenance_summary, reversed_fixture_duplicate_candidates, source_contributed, wilson_interval, fixture_identity_key, fixture_association_decision
 from omega.engine import calibration_diagnostics, fixture_payload, weighting_diagnostics
-from omega.update import build_news, live_record, pipeline_quality, walkforward_record
+from omega.update import assert_unique_fixture_ids, build_news, live_record, pipeline_quality, walkforward_record
 
 
 class EnsembleWeightingDiagnosticsTests(unittest.TestCase):
@@ -575,6 +575,25 @@ class FixturePayloadIdentityTests(unittest.TestCase):
     def test_ordinary_fixture_id_remains_backward_compatible(self):
         payload = fixture_payload(self.base_fixture(), None, {}, None, {}, 0)
         self.assertEqual(payload["id"], "E0-home-away-2026-12-25")
+
+
+class FixturePublicIdUniquenessTests(unittest.TestCase):
+    def test_distinct_fixture_ids_pass(self):
+        assert_unique_fixture_ids([
+            {"id": "E0-home-away-2026-12-25"},
+            {"id": "E0-home-away-provider-a-1002"},
+        ])
+
+    def test_duplicate_fixture_ids_fail_closed(self):
+        with self.assertRaisesRegex(ValueError, "duplicate public IDs"):
+            assert_unique_fixture_ids([
+                {"id": "E0-home-away-2026-12-25"},
+                {"id": "E0-home-away-2026-12-25"},
+            ])
+
+    def test_missing_fixture_id_fails_closed(self):
+        with self.assertRaisesRegex(ValueError, "missing or invalid public ID"):
+            assert_unique_fixture_ids([{"home": "Home FC", "away": "Away FC"}])
 
 
 class FixturePayloadProvenanceTests(unittest.TestCase):
