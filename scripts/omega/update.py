@@ -851,7 +851,7 @@ def main() -> int:
         c = fx["comp"]
         meta_c = comps.get(c) or {"name_en": fx.get("ts_league") or c, "name_fr": fx.get("ts_league") or c,
                                   "country_en": "Other", "country_fr": "Autres"}
-        payload = E.fixture_payload(fx, engines.get(c), meta_c, weights, calib, today_ord)
+        payload = E.fixture_payload(fx, engines.get(c), meta_c, weights, calib, today_ord, now)
         if not payload.get("rated"):
             payload["league_en"] = payload["league_en"] or meta_c.get("name_en")
         fixtures_payload.append(payload)
