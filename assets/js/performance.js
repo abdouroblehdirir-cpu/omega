@@ -410,7 +410,7 @@
       ? valueBodyDetails
       : '<p class="disclaimer">' + esc(valueHasUnverifiedRoi
           ? t("value_unverified_note", { roi: O.pct(v.roi), picks: O.int(v.picks || 0) })
-          : t("value_note")) + "</p>";
+          : t("value_unavailable_note")) + "</p>";
 
     // ---------------------------------------------------------- coverage
     const c = perf.counts || meta.counts || {};
