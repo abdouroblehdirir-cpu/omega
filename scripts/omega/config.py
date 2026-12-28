@@ -86,6 +86,7 @@ UK_TZ = "Europe/London"
 
 # --------------------------------------------------------------- fixtures ----
 FIXTURE_HORIZON_DAYS = 12     # show / predict fixtures in the next N days
+MIN_COMPETITION_HISTORY_MATCHES = 120  # minimum eligible results before a competition enters walk-forward
 MIN_TEAM_HISTORY_MATCHES = 5  # each side must have this many recent prior league matches to be rated
 TEAM_HISTORY_MAX_AGE_DAYS = 540  # ignore and reset team state after 18 months outside a competition
 
