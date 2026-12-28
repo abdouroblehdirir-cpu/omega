@@ -375,7 +375,13 @@ class CommittedPerformanceSnapshotSafetyTests(unittest.TestCase):
         performance_js = (root / "assets" / "js" / "performance.js").read_text(encoding="utf-8")
         self.assertIn('const valueVerified = v.status === "verified"', performance_js)
         self.assertIn('valueVerified && v.roi != null', performance_js)
-        self.assertIn(': \'<p class="disclaimer">\' + esc(t("value_note"))', performance_js)
+        self.assertIn('const valueHasUnverifiedRoi = typeof v.roi === "number" && Number.isFinite(v.roi)', performance_js)
+        self.assertIn('t("value_unverified_note", { roi: O.pct(v.roi), picks: O.int(v.picks || 0) })', performance_js)
+        self.assertIn('t("value_unverified_badge", { roi: O.pct(v.roi) })', performance_js)
+        i18n_js = (root / "assets" / "js" / "i18n.js").read_text(encoding="utf-8")
+        self.assertIn('value_unverified_note: ["Unverified historical simulation:', i18n_js)
+        self.assertIn('Simulation historique non vérifiée', i18n_js)
+        self.assertIn('value_unverified_badge: ["Unverified {roi}", "Non vérifié {roi}"]', i18n_js)
 
 
 
