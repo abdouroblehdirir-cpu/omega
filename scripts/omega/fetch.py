@@ -371,10 +371,18 @@ def _parse_openligadb_season(payload: str, resolver: "TeamResolver", comp: str =
             datetime.strptime(match_date, "%Y-%m-%d")
         except (TypeError, ValueError):
             continue
+        match_id = match.get("matchID")
+        event_id = (
+            str(match_id).strip()
+            if isinstance(match_id, (str, int)) and not isinstance(match_id, bool)
+            and str(match_id).strip()
+            else None
+        )
         out.append({
             "comp": comp, "date": match_date, "home": home, "away": away,
             "hg": hg, "ag": ag, "_result_source": "OpenLigaDB",
             "_result_verification": "secondary_candidate",
+            "_provider_event_ids": ({"openligadb": event_id} if event_id else {}),
         })
     return out
 
