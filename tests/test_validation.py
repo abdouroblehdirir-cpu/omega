@@ -1868,6 +1868,64 @@ class SettlementScoreTypeSafetyTests(unittest.TestCase):
         self.assertEqual(outcome["status"], "settled")
         self.assertEqual(outcome["score"], [2, 1])
 
+    def test_exact_provider_event_id_settles_verified_result_outside_date_window(self):
+        row = self.row(2, 1, "2026-12-25") | {
+            "_provider_event_ids": {"openligadb": "match-777"},
+        }
+        entry = self.entry() | {
+            "source_evidence": [{
+                "source": "openligadb", "provider": "openligadb",
+                "provider_event_id": "match-777",
+            }],
+        }
+        index = self.build_result_index([row])
+        outcome = self.resolve_result(
+            entry, index, TeamResolver([row]),
+            max_date_days=2, today_eat=date.fromisoformat("2026-12-30"),
+        )
+        self.assertEqual(outcome["status"], "settled")
+        self.assertEqual(outcome["score"], [2, 1])
+        self.assertEqual(outcome["identity_match"], "provider_event_id")
+        self.assertEqual(outcome["identity_provider"], "openligadb")
+
+    def test_event_id_from_different_provider_does_not_bypass_date_window(self):
+        row = self.row(2, 1, "2026-12-25") | {
+            "_provider_event_ids": {"openligadb": "match-777"},
+        }
+        entry = self.entry() | {
+            "source_evidence": [{
+                "source": "thesportsdb", "provider": "thesportsdb",
+                "provider_event_id": "match-777",
+            }],
+        }
+        outcome = self.resolve_result(
+            entry, self.build_result_index([row]), TeamResolver([row]),
+            max_date_days=2, today_eat=date.fromisoformat("2026-12-30"),
+        )
+        self.assertEqual(outcome["status"], "ambiguous")
+        self.assertEqual(outcome["reason"], "possible_reschedule_outside_window")
+
+    def test_duplicate_provider_event_id_results_are_ambiguous(self):
+        first = self.row(2, 1, "2026-12-25") | {
+            "_provider_event_ids": {"openligadb": "match-777"},
+        }
+        second = self.row(1, 0, "2026-12-26") | {
+            "_provider_event_ids": {"openligadb": "match-777"},
+        }
+        entry = self.entry() | {
+            "source_evidence": [{
+                "source": "openligadb", "provider": "openligadb",
+                "provider_event_id": "match-777",
+            }],
+        }
+        outcome = self.resolve_result(
+            entry, self.build_result_index([first, second]),
+            TeamResolver([first, second]), max_date_days=2,
+            today_eat=date.fromisoformat("2026-12-30"),
+        )
+        self.assertEqual(outcome["status"], "ambiguous")
+        self.assertEqual(outcome["reason"], "provider_event_id_not_unique")
+
     def test_future_result_is_not_a_reschedule_candidate(self):
         row = self.row(2, 1, "2026-12-31")
         index = self.build_result_index([row])
