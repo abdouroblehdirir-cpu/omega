@@ -363,3 +363,9 @@ test("homepage rated-fixture gate matches the complete prediction payload contra
   assert.match(home, /\["ou15", "ou25", "ou35", "btts", "cs", "1x2", "dc", "dnb"\]\.every\(\(x\) => pair\(k\[x\]\)\)/);
   assert.match(home, /f\.selection_eligible !== true/);
 });
+
+
+test("prediction value board hides historical ROI unless explicitly verified", () => {
+  const source = fs.readFileSync(path.join(__dirname, "..", "assets", "js", "prediction.js"), "utf8");
+  assert.match(source, /perfV\.status !== "verified" \|\| perfV\.roi == null/);
+});
