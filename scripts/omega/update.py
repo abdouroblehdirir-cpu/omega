@@ -1037,6 +1037,7 @@ def main() -> int:
         "value": value,
         "bookmaker_margins": margins, "live_record": lr, "gate": gate,
         "calibration": calib, "weights": mw,
+        "weighting": E.weighting_diagnostics(records, weights),
         "window": {"start_main": C.BACKTEST_START_MAIN, "start_extra": C.BACKTEST_START_EXTRA,
                    "end": max((r["d"] for r in records), default=None)},
         "counts": counts,
@@ -1063,7 +1064,7 @@ def main() -> int:
         "today_eat": today_eat.strftime("%Y-%m-%d"), "refresh_minutes": 30,
         "site": C.SITE_URL, "repo": C.REPO,
         "counts": counts, "result_provenance": result_provenance, "sources": {"history": hist_status, "fixtures": fix_status},
-        "weights": mw, "calibration": calib, "gate_ok": gate_ok, "gate": gate,
+        "weights": mw, "weighting": perf["weighting"], "calibration": calib, "gate_ok": gate_ok, "gate": gate,
         "current_season": perf["season_record"]["season"],
     }
     sizes = {}
