@@ -1566,6 +1566,27 @@ class TeamIdentityBoundaryTests(unittest.TestCase):
         self.assertEqual(detail["reason"], "generic_alias_requires_exact_identity")
         self.assertIsNone(detail["team"])
 
+    def test_all_guarded_generic_aliases_remain_ambiguous(self):
+        teams = [
+            "Ath Bilbao", "Ath Madrid", "La Coruna", "Ein Frankfurt",
+            "Rot-Weiss Essen", "Hansa Rostock", "Dresden", "Duisburg",
+            "Aachen", "Hamburg",
+        ]
+        matches = [
+            {"comp": "GUARD", "home": team, "away": f"Opponent {index}"}
+            for index, team in enumerate(teams)
+        ]
+        resolver = TeamResolver(matches)
+        for raw in (
+            "Athletic", "Atletico", "Deportivo", "Eintracht", "Frankfurt",
+            "Essen", "Rostock", "Dresden", "Duisburg", "Aachen", "Hamburg",
+        ):
+            with self.subTest(raw=raw):
+                detail = resolver.resolve_detail("GUARD", raw)
+                self.assertEqual(detail["status"], "ambiguous")
+                self.assertEqual(detail["reason"], "generic_alias_requires_exact_identity")
+                self.assertIsNone(detail["team"])
+
     def test_explicit_alias_only_resolves_inside_its_competition(self):
         resolver = TeamResolver([
             {"comp": "E0", "home": "Man United", "away": "Arsenal"},
