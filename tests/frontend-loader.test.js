@@ -318,8 +318,8 @@ const PERFORMANCE_RENDERER_PATH = path.join(__dirname, "..", "assets", "js", "pe
 
 test("performance renderer fails closed on legacy live and value metrics", () => {
   const source = fs.readFileSync(PERFORMANCE_RENDERER_PATH, "utf8");
-  assert.match(source, /const liveMetricsValid = lr\\.metrics_validated === true;/);
-  assert.match(source, /const valueVerified = v\\.status === "verified";/);
+  assert.match(source, /const liveMetricsValid = lr\.metrics_validated === true;/);
+  assert.match(source, /const valueVerified = v\.status === "verified";/);
   assert.match(source, /const valueBody = valueVerified/);
   assert.doesNotMatch(source, /clvKv|lr\\.clv_n|lr\\.clv_avg/);
 
@@ -335,3 +335,15 @@ test("performance renderer fails closed on legacy live and value metrics", () =>
   assert.equal(validatedSnapshot.value.status === "verified", true);
 });
 
+
+
+test("homepage suppresses unvalidated live metrics and malformed rated fixtures", () => {
+  const home = fs.readFileSync(path.join(__dirname, "..", "assets", "js", "home.js"), "utf8");
+  assert.match(home, /const liveMetricsValid = lr\\.metrics_validated === true;/);
+  assert.match(home, /liveMetricsValid \? \(lr\.pending \|\| 0\) : "—"/);
+  assert.match(home, /liveMetricsValid && settled > 0/);
+  assert.match(home, /function renderableRatedFixture\(f\)/);
+  assert.match(home, /f\.rated === true/);
+  assert.match(home, /renderableRatedFixture\(f\)/);
+  assert.match(home, /f\.verified === true && renderableRatedFixture\(f\)/);
+});
