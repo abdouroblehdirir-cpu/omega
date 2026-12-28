@@ -71,6 +71,23 @@ function harness({ responses, cache } = {}) {
   return { omega: window.OMEGA, storage };
 }
 
+test("keeps data quality visible independently from snapshot age", () => {
+  const { omega } = harness();
+  omega.state.data.meta = {
+    generated_at: "2026-12-26T12:00:00Z",
+    pipeline_status: "degraded",
+    pipeline_issues: ["historical_rows_quarantined"],
+  };
+  assert.deepEqual(JSON.parse(JSON.stringify(omega.qualityStatus())), {
+    cls: "warn", key: "data_degraded",
+    issues: ["historical_rows_quarantined"],
+  });
+  assert.equal(omega.freshness().key, "data_fresh");
+  omega.state.data.meta.generated_at = "2026-12-26T10:00:00Z";
+  assert.equal(omega.qualityStatus().key, "data_degraded");
+  assert.equal(omega.freshness().key, "data_stale");
+});
+
 test("accepts a complete coherent download and updates the local cache", async () => {
   const { omega, storage } = harness();
   await omega.loadData(false);
