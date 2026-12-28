@@ -319,8 +319,8 @@ class WalkforwardHistoricalOddsIsolationTests(unittest.TestCase):
         raw = np.array([0.4, 0.3, 0.3, 0.7, 0.45, 0.25, 0.35, 0.8, 0.45, 0.75])
         mats = [matrix.copy() for _ in range(6)]
         with patch("omega.engine.make_prediction",
-                   return_value=(matrix, raw, raw, {}, 2.6, mats)):
-            records, _, _, _ = run_walkforward(
+                   return_value=(matrix, raw, raw, {}, 2.6, mats)) as make_prediction_mock:
+            records, _, _, buffer = run_walkforward(
                 {"TEST": StubEngine()},
                 {"TEST": date(2026, 12, 20).toordinal()},
                 log=lambda *_: None,
@@ -329,6 +329,11 @@ class WalkforwardHistoricalOddsIsolationTests(unittest.TestCase):
         self.assertEqual(len(records), 1)
         self.assertEqual(records[0]["odds"], [None, None, None, None, None])
         self.assertEqual(records[0]["odds_max"], [None, None, None])
+        # Historical prices must not enter either prediction calibration or its
+        # rolling calibration buffer: their quote-capture times are unverified.
+        self.assertEqual(len(make_prediction_mock.call_args.args), 7)
+        self.assertEqual(len(buffer), 1)
+        self.assertEqual(len(buffer[0]), 3)
 
 
 class HistoricalOddsBacktestSafetyTests(unittest.TestCase):
