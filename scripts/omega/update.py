@@ -954,6 +954,17 @@ def main() -> int:
     rated = [f for f in fixtures_payload if f.get("rated")]
     log(f"[predictions] {len(rated)} rated fixtures of {len(fixtures_payload)} upcoming")
 
+    # Build and validate the current prediction contract before mutating any
+    # persistent public snapshot, including the live ledger.
+    predictions_payload = {
+        "schema_version": 2,
+        "generated_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "today_eat": today_eat.strftime("%Y-%m-%d"),
+        "dates": sorted({f["date_eat"] for f in fixtures_payload}),
+        "fixtures": fixtures_payload,
+    }
+    validate_predictions_payload_contract(predictions_payload)
+
     # 5) ledger
     ledger_path = C.DATA_DIR / "ledger.json"
     ledger = read_json(ledger_path, {"live": []}) or {"live": []}
@@ -1166,16 +1177,6 @@ def main() -> int:
         key: value for key, value in settlement_diagnostics.items()
         if key != "entries"
     }
-    predictions_payload = {
-        "schema_version": 2,
-        "generated_at": meta["generated_at"], "today_eat": meta["today_eat"],
-        "dates": sorted({f["date_eat"] for f in fixtures_payload}),
-        "fixtures": fixtures_payload,
-    }
-    # Validate the complete prediction contract before writing any public
-    # snapshot in this output phase. A rejected payload must not leave meta or
-    # settlement diagnostics newer than the last good predictions snapshot.
-    validate_predictions_payload_contract(predictions_payload)
     sizes = {}
     sizes["settlement_audit"] = write_json(
         C.DATA_DIR / "settlement-audit.json", {
