@@ -10,7 +10,32 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from omega.fetch import TeamResolver, _parse_fd_extra, _parse_fd_season, _parse_openfootball_result_season, _parse_openligadb_season, reconcile_openligadb_history, _deduplicate_history_records, _num
 from omega.validation import confirmed_fixture_kickoff, agreeing_sources, exclude_conflicted_provider_sources, independent_source_count, provider_observation_conflicts, fixture_identity_status_after_conflicts, reconcile_fixture_sources, reconcile_result_records, result_provenance_summary, reversed_fixture_duplicate_candidates, source_contributed, wilson_interval, fixture_identity_key, fixture_association_decision
 from omega.engine import fixture_payload
-from omega.update import build_news, live_record, walkforward_record
+from omega.update import build_news, live_record, pipeline_quality, walkforward_record
+
+
+class PipelineQualityDiagnosticsTests(unittest.TestCase):
+    def test_quarantined_historical_rows_degrade_pipeline_and_are_counted(self):
+        quality = pipeline_quality({
+            "ok": 20, "total": 20, "errors": [],
+            "extra_ingestion": {"rows_received": 100, "rows_accepted": 96,
+                                "rows_rejected": 4},
+        }, {}, True)
+        self.assertEqual(quality, {
+            "pipeline_status": "degraded",
+            "pipeline_issues": ["historical_rows_quarantined"],
+            "history_rows_rejected": 4,
+            "history_rows_accepted_extra": 96,
+        })
+
+    def test_clean_history_does_not_add_quarantine_issue(self):
+        quality = pipeline_quality({
+            "ok": 20, "total": 20, "errors": [],
+            "extra_ingestion": {"rows_received": 100, "rows_accepted": 100,
+                                "rows_rejected": 0},
+        }, {}, True)
+        self.assertEqual(quality["pipeline_status"], "healthy")
+        self.assertEqual(quality["pipeline_issues"], [])
+        self.assertEqual(quality["history_rows_rejected"], 0)
 
 
 class FixtureAssociationDecisionTests(unittest.TestCase):
