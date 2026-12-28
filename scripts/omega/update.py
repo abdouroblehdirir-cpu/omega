@@ -501,6 +501,24 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
     return out, sources
 
 
+def assert_unique_fixture_ids(fixtures: list[dict]) -> None:
+    """Fail the refresh before publishing cards or ledger rows with colliding IDs."""
+    seen = set()
+    duplicates = set()
+    for fixture in fixtures:
+        fixture_id = fixture.get("id") if isinstance(fixture, dict) else None
+        if not isinstance(fixture_id, str) or not fixture_id.strip():
+            raise ValueError("Fixture payload contains a missing or invalid public ID")
+        if fixture_id in seen:
+            duplicates.add(fixture_id)
+        seen.add(fixture_id)
+    if duplicates:
+        raise ValueError(
+            "Fixture payload contains duplicate public IDs: "
+            + ", ".join(sorted(duplicates))
+        )
+
+
 # ---------------------------------------------------------- ledger ----------
 LEDGER_EXPIRE_DAYS = 14  # only unmatched results age out; ambiguity and identity failures require review
 
@@ -924,6 +942,7 @@ def main() -> int:
         if not payload.get("rated"):
             payload["league_en"] = payload["league_en"] or meta_c.get("name_en")
         fixtures_payload.append(payload)
+    assert_unique_fixture_ids(fixtures_payload)
     rated = [f for f in fixtures_payload if f.get("rated")]
     log(f"[predictions] {len(rated)} rated fixtures of {len(fixtures_payload)} upcoming")
 
