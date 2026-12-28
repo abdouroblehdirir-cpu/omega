@@ -582,6 +582,24 @@ class RollingModelStabilityTests(unittest.TestCase):
         self.assertAlmostEqual(by_days[30]["equal_weight_gap"], -np.log(0.65) + np.log(0.70), places=5)
         self.assertEqual(by_days[30]["league_baseline_matches"], 25)
 
+    def test_league_baseline_excludes_same_day_and_future_results(self):
+        from omega.engine import CompEngine, day_ord
+
+        rows = [
+            {"date": "2025-01-01", "home": "A", "away": "B", "hg": 2, "ag": 0},
+            {"date": "2025-01-02", "home": "C", "away": "D", "hg": 0, "ag": 0},
+            {"date": "2025-01-03", "home": "E", "away": "F", "hg": 0, "ag": 1},
+        ]
+        engine = CompEngine("TEST", rows)
+        engine.advance_until(day_ord("2025-01-02"))
+        first_day_prior = engine.base_probs()
+        expected_counts = np.array([4.0 * 0.997 + 1.0, 3.0 * 0.997, 4.0 * 0.997])
+        expected = expected_counts / expected_counts.sum()
+        np.testing.assert_allclose(first_day_prior, expected, rtol=0, atol=1e-6)
+        engine.advance_until(day_ord("2025-01-03"))
+        second_day_prior = engine.base_probs()
+        self.assertNotEqual(first_day_prior, second_day_prior)
+
     def test_competition_and_season_breakdowns_keep_sample_counts(self):
         from omega.engine import rolling_model_stability
         from omega.models import MODEL_NAMES
