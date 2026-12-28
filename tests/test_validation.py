@@ -1602,6 +1602,53 @@ class HistoricalReconciliationTests(unittest.TestCase):
         row = reconcile_result_records(self.primary, [duplicate, dict(duplicate)])[0]
         self.assertEqual(row["_result_verification"], "unresolved_duplicate_secondary")
 
+    def test_ambiguous_later_provider_score_disagreement_overrides_prior_verification(self):
+        first = dict(
+            self.primary[0], _result_source="football-data.co.uk+OpenLigaDB",
+            _result_sources=["OpenLigaDB", "football-data.co.uk"],
+            _result_verification="independently_verified",
+        )
+        candidates = [
+            {"comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
+             "away": "RB Leipzig", "hg": 6, "ag": 0, "_result_source": "OpenFootball"},
+            {"comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
+             "away": "RB Leipzig", "hg": 5, "ag": 0, "_result_source": "OpenFootball"},
+        ]
+        row = reconcile_result_records([first], candidates)[0]
+        self.assertEqual(row["_result_verification"], "conflict")
+        self.assertEqual(row["_result_conflict_reason"],
+                         "ambiguous_secondary_score_disagreement")
+
+    def test_ambiguous_later_provider_invalid_score_overrides_prior_verification(self):
+        first = dict(
+            self.primary[0], _result_source="football-data.co.uk+OpenLigaDB",
+            _result_sources=["OpenLigaDB", "football-data.co.uk"],
+            _result_verification="independently_verified",
+        )
+        candidates = [
+            {"comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
+             "away": "RB Leipzig", "hg": 6, "ag": 0, "_result_source": "OpenFootball"},
+            {"comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
+             "away": "RB Leipzig", "hg": 6.5, "ag": 0, "_result_source": "OpenFootball"},
+        ]
+        row = reconcile_result_records([first], candidates)[0]
+        self.assertEqual(row["_result_verification"], "conflict")
+        self.assertEqual(row["_result_conflict_reason"],
+                         "ambiguous_secondary_invalid_score")
+
+    def test_ambiguous_later_provider_duplicate_scores_preserve_prior_verification(self):
+        first = dict(
+            self.primary[0], _result_source="football-data.co.uk+OpenLigaDB",
+            _result_sources=["OpenLigaDB", "football-data.co.uk"],
+            _result_verification="independently_verified",
+        )
+        candidate = {
+            "comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
+            "away": "RB Leipzig", "hg": 6, "ag": 0, "_result_source": "OpenFootball",
+        }
+        row = reconcile_result_records([first], [candidate, dict(candidate)])[0]
+        self.assertEqual(row["_result_verification"], "independently_verified")
+
     def test_second_provider_preserves_first_provider_verification(self):
         first = {
             "comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
