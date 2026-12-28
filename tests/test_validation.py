@@ -14,6 +14,22 @@ from omega.engine import calibration_diagnostics, fixture_payload
 from omega.update import build_news, live_record, pipeline_quality, walkforward_record
 
 
+class EnsembleWeightingDiagnosticsTests(unittest.TestCase):
+    def test_weighting_diagnostics_expose_sample_horizon_and_normalized_weights(self):
+        records = [{"d": "2026-01-01"}, {"d": "2026-01-03"}, {"d": "2026-01-02"}]
+        diagnostics = E.weighting_diagnostics(records, np.array([0.2, 0.3, 0.5]))
+        self.assertEqual(diagnostics["matches_used"], 3)
+        self.assertEqual(diagnostics["trained_through"], "2026-01-03")
+        self.assertAlmostEqual(diagnostics["effective_half_life_matches"], 230.7, places=1)
+        self.assertEqual(diagnostics["final_weight_sum"], 1.0)
+        self.assertEqual(diagnostics["learning_rate"], 22.0)
+
+    def test_weighting_diagnostics_handles_empty_history(self):
+        diagnostics = E.weighting_diagnostics([], np.ones(6) / 6)
+        self.assertEqual(diagnostics["matches_used"], 0)
+        self.assertIsNone(diagnostics["trained_through"])
+
+
 class CalibrationDiagnosticsTests(unittest.TestCase):
     def test_identity_fallback_is_explicit_when_no_prior_oos_samples_exist(self):
         diagnostics = calibration_diagnostics([])
