@@ -407,6 +407,48 @@ def weighting_diagnostics(records: list[dict], weights: np.ndarray) -> dict:
     }
 
 
+
+def rolling_model_stability(records: list[dict], windows: tuple[int, ...] = (30, 90, 365)) -> dict:
+    """Descriptive calendar-window OOS scores; windows below 20 matches are not ranked."""
+    if not records:
+        return {"trained_through": None, "windows": []}
+    end = max(day_ord(r["d"]) for r in records)
+    results = []
+    for days in windows:
+        sample = [r for r in records if end - days < day_ord(r["d"]) <= end]
+        n = len(sample)
+        model_scores = []
+        ensemble_ll = ensemble_brier = 0.0
+        for rec in sample:
+            outcome = 0 if int(rec["hg"]) > int(rec["ag"]) else (1 if int(rec["hg"]) == int(rec["ag"]) else 2)
+            p = np.asarray(rec["raw"][:3], dtype=float)
+            onehot = np.zeros(3, dtype=float); onehot[outcome] = 1.0
+            ensemble_ll += -math.log(max(float(p[outcome]), 1e-9))
+            ensemble_brier += float(np.sum((p - onehot) ** 2))
+        for i, name in enumerate(MODEL_NAMES):
+            ll = brier = 0.0
+            for rec in sample:
+                outcome = 0 if int(rec["hg"]) > int(rec["ag"]) else (1 if int(rec["hg"]) == int(rec["ag"]) else 2)
+                p = np.asarray(rec["mp"][i], dtype=float)
+                onehot = np.zeros(3, dtype=float); onehot[outcome] = 1.0
+                ll += -math.log(max(float(p[outcome]), 1e-9))
+                brier += float(np.sum((p - onehot) ** 2))
+            model_scores.append({"key": name, "logloss": round(ll / n, 6) if n else None,
+                                 "brier": round(brier / n, 6) if n else None})
+        ranked = sorted(model_scores, key=lambda item: item["logloss"] if item["logloss"] is not None else math.inf)
+        enough = n >= 20
+        results.append({
+            "days": days, "matches": n, "status": "ranked" if enough else "insufficient_sample",
+            "ensemble_logloss": round(ensemble_ll / n, 6) if n else None,
+            "ensemble_brier": round(ensemble_brier / n, 6) if n else None,
+            "best_model": ranked[0]["key"] if enough and ranked and ranked[0]["logloss"] is not None else None,
+            "best_model_logloss": ranked[0]["logloss"] if enough and ranked else None,
+            "models": model_scores,
+        })
+    return {"trained_through": max((r.get("d", "") for r in records), default=None) or None, "windows": results}
+
+
+
 def _update_daily_model_losses(dloss: np.ndarray, day_records: list[dict]) -> np.ndarray:
     """Update online model losses once per day, independent of row ordering."""
     if not day_records:
