@@ -173,11 +173,14 @@
       return "<tr><td class=\"name\">" + esc(nm) + '</td><td class="num">' + O.num(b.odds[0]) + " (" + O.pct(b.implied[0]) + ')</td><td class="num">' + O.num(b.odds[1]) + " (" + O.pct(b.implied[1]) + ')</td><td class="num orange">' + O.pct(b.overround) + "</td></tr>";
     }).join("");
     const vals = (f.selection_eligible === true && f.odds_provenance && f.odds_provenance.eligible === true ? (f.value || []) : []).map((v) => '<span class="chip"><b>' + esc(O.pickLabel(v.pick)) + "</b> @ " + O.num(v.odds) + " · " + esc(v.book) + " · " + esc(t("ev_label")) + " +" + O.pct(v.ev) + " · " + esc(t("col_prob")) + " " + O.pct(v.p) + " (" + esc(t("fair")) + " " + O.num(v.fair) + ")</span>").join("");
-    return '<div class="fx-drawer' + (st.openOdds.has(f.id) ? " open" : "") + '" id="od-' + esc(f.id) + '">' +
+    const timingNote = f.odds_provenance && f.odds_provenance.eligible === true
+      ? '<p class="tiny dim">'+ esc(t("odds_retrieved_note")) + " · " + esc(f.odds_provenance.retrieved_at_utc || "") + "</p>"
+      : '<p class="tiny dim">'+ esc(t("odds_timing_unverified")) + "</p>";
+    return '<div class="fx-drawer' + (st.openOdds.has(f.id) ? " open" : "") + '" id="od-' + esc(f.id) + '">' + timingNote +
       '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>' + esc(t("col_book")) + '</th><th class="num">1</th><th class="num">X</th><th class="num">2</th><th class="num">' + esc(t("col_implied")) + " 1</th><th class=\"num\">" + esc(t("col_implied")) + ' X</th><th class="num">' + esc(t("col_implied")) + ' 2</th><th class="num">' + esc(t("col_margin")) + "</th></tr></thead><tbody>" + bookRows + "</tbody></table></div>" +
       (ouRows ? '<div class="tbl-wrap" style="margin-top:10px"><table class="tbl"><thead><tr><th>O/U 2.5</th><th class="num">' + esc(t("pick_O2_5")) + '</th><th class="num">' + esc(t("pick_U2_5")) + '</th><th class="num">' + esc(t("col_margin")) + "</th></tr></thead><tbody>" + ouRows + "</tbody></table></div>" : "") +
       '<div class="value-strip">' + (vals || '<span class="chip">' + esc(t(f.books && f.books.length ? (f.odds_provenance && f.odds_provenance.eligible ? "no_value" : "odds_timing_unverified") : "odds_unavailable")) + "</span>") + "</div>" +
-      '<p class="tiny dim" style="margin:6px 0 0">' + esc(t("best_price")) + " · " + esc(t("ev_label")) + " = " + esc(t("col_prob")) + " × " + esc(t("col_odds")) + " − 1</p>" + (f.odds_provenance && f.odds_provenance.eligible ? '<p class="tiny dim">' + esc(t("odds_retrieved_note")) + " · " + esc(f.odds_provenance.retrieved_at_utc || "") + '</p>' : "") + "</div>";
+      '<p class="tiny dim" style="margin:6px 0 0">' + esc(t("best_price")) + " · " + esc(t("ev_label")) + " = " + esc(t("col_prob")) + " × " + esc(t("col_odds")) + " − 1</p>" + "</div>";
   }
 
   function card(f) {
@@ -190,7 +193,8 @@
     if (f.source_conflicts && f.source_conflicts.length) badges.push('<span class="badge bad" title="' + esc(t("b_source_conflict_note")) + '"><span class="dot"></span>' + esc(t("b_source_conflict")) + " · " + f.source_conflicts.length + "</span>");
     if (rated && f.selection_eligible !== true) badges.push('<span class="badge bad" title="' + esc(t("b_not_eligible_note")) + '"><span class="dot"></span>' + esc(t("b_not_eligible")) + "</span>");
     if (f.identity_status && f.identity_status !== "resolved") badges.push('<span class="badge bad" title="' + esc(t("b_identity_note")) + '"><span class="dot"></span>' + esc(t("b_identity_unresolved")) + "</span>");
-    if (f.books && f.books.length) badges.push('<span class="badge info"><span class="dot"></span>' + esc(t("b_odds")) + "</span>");
+    if (f.books && f.books.length && f.odds_provenance && f.odds_provenance.eligible === true) badges.push('<span class="badge info"><span class="dot"></span>' + esc(t("b_odds")) + "</span>");
+    else if (f.books && f.books.length) badges.push('<span class="badge warn"><span class="dot"></span>' + esc(t("b_odds_unverified")) + "</span>");
     else badges.push('<span class="badge warn"><span class="dot"></span>' + esc(t("b_no_odds")) + "</span>");
     if (ls.live) badges.push('<span class="badge hot"><span class="dot"></span>' + esc(t("b_live")) + "</span>");
     else if (ls.soon) badges.push('<span class="badge hot"><span class="dot"></span>' + esc(t("b_soon")) + "</span>");
