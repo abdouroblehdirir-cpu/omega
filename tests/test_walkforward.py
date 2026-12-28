@@ -689,4 +689,18 @@ class LeagueSkillAggregationTests(unittest.TestCase):
         self.assertAlmostEqual(league[8], -np.log(0.5375))
         self.assertEqual(league[9], 1)
         self.assertEqual(len(league), 10)
+        self.assertIsNone(league_skill_metrics(league)["skill_vs_baseline"])
+
+    def test_league_skill_is_suppressed_until_twenty_matches(self):
+        from omega.engine import league_skill_metrics
+
+        values = [19, 10, 12.0, 15.0, 8, 19, 14.0, 18.0, 13.0, 11]
+        below = league_skill_metrics(values)
+        self.assertIsNone(below["skill_vs_baseline"])
+        self.assertIsNone(below["skill_vs_prev12"])
+
+        values[0] = 20
+        eligible = league_skill_metrics(values)
+        self.assertIsNotNone(eligible["skill_vs_baseline"])
+        self.assertIsNotNone(eligible["skill_vs_prev12"])
 
