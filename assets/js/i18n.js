@@ -173,6 +173,8 @@
     b_source_conflict_note: ["Source reconciliation or a cross-fixture check flagged inconsistent fixture evidence. Excluded from safest and value shortlists.", "La réconciliation des sources ou un contrôle entre matchs a signalé des données incohérentes. Exclu des sélections les plus sûres et de valeur."],
     b_not_eligible: ["Not shortlist-eligible", "Non admissible aux sélections"],
     b_not_eligible_note: ["Model outputs may be shown for inspection, but this fixture is excluded from all safest and value selections because its identity or source evidence failed validation.", "Les sorties du modèle peuvent être consultées, mais ce match est exclu de toutes les sélections sûres et de valeur car son identité ou ses preuves de source n'ont pas passé la validation."],
+    b_eligibility_unavailable: ["Eligibility unavailable", "Admissibilité indisponible"],
+    b_eligibility_unavailable_note: ["This snapshot does not contain the selection-eligibility field. The fixture remains excluded from shortlists until data is regenerated with the current contract.", "Cet instantané ne contient pas le champ d’admissibilité aux sélections. Ce match reste exclu des listes jusqu’à la régénération des données selon le contrat actuel."],
     b_identity_unresolved: ["Team identity unresolved", "Identité de l’équipe non résolue"],
     b_identity_note: ["At least one team could not be matched unambiguously to a canonical competition team. This fixture is not verified or eligible for prediction shortlists.", "Au moins une équipe n’a pas pu être associée sans ambiguïté à une équipe officielle de la compétition. Ce match n’est ni vérifié ni admissible aux sélections."],
     b_odds: ["Odds retrieved before kick-off", "Cotes récupérées avant le coup d’envoi"],
