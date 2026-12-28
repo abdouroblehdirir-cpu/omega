@@ -129,6 +129,51 @@ def competition_engine_eligibility(by_comp: dict, comps: dict,
     }
 
 
+
+def competition_threshold_sensitivity(by_comp: dict, comps: dict, starts: dict,
+                                       thresholds=(60, 90, 120, 150), log=print) -> dict:
+    """Re-run isolated walk-forward cohorts at each history threshold.
+
+    Each threshold gets fresh competition engines and fresh walk-forward
+    calibration/ensemble state. The caller supplies identical per-competition
+    forecast start ordinals for every run; this is an offline diagnostic and
+    is intentionally not part of the production refresh path.
+    """
+    values = sorted({int(value) for value in thresholds})
+    if not values or any(value <= 0 for value in values):
+        raise ValueError("thresholds must contain positive match counts")
+    results = []
+    for threshold in values:
+        selected, coverage = competition_engine_eligibility(by_comp, comps, threshold)
+        engines = {
+            comp: E.CompEngine(comp, by_comp[comp])
+            for comp in sorted(selected)
+        }
+        run_starts = {comp: starts[comp] for comp in engines}
+        records, _, _, _ = E.run_walkforward(engines, run_starts, log)
+        metrics = E.aggregate(records, comps)
+        n = int(metrics.get("n") or 0)
+        baseline_ll = metrics.get("base_ll")
+        baseline_brier = metrics.get("base_brier")
+        results.append({
+            "minimum_history_matches": threshold,
+            "competitions_modelled": len(selected),
+            "walkforward_matches": n,
+            "logloss": round(float(metrics["logloss"]) / n, 6) if n else None,
+            "brier": round(float(metrics["brier"]) / n, 6) if n else None,
+            "league_baseline_logloss": round(float(baseline_ll) / n, 6)
+                if n and baseline_ll is not None else None,
+            "league_baseline_brier": round(float(baseline_brier) / n, 6)
+                if n and baseline_brier is not None else None,
+            "coverage": coverage,
+        })
+    return {
+        "method": "independent_fresh_engine_walkforward_per_threshold",
+        "same_forecast_start_ordinals": True,
+        "thresholds": results,
+    }
+
+
 def pipeline_quality(history_status: dict, fixture_status: dict, gate_ok: bool,
                     result_provenance: dict | None = None) -> dict:
     """Separate snapshot completion from feed, fixture, and historical-result quality."""
