@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 import json
 import sys
 import unittest
@@ -707,6 +707,40 @@ class FixturePayloadProvenanceTests(unittest.TestCase):
         self.assertFalse(payload["selection_eligible"])
         self.assertEqual(payload["source_conflicts"][0]["reason"], "kickoff_mismatch")
         self.assertEqual(payload["source_evidence"][0]["source"], "football-data")
+
+
+class FixturePayloadPreKickoffEligibilityTests(unittest.TestCase):
+    def _fixture(self, kickoff):
+        return {
+            "comp": "E0", "home_key": "home", "away_key": "away",
+            "date_eat": "2026-12-29", "kickoff_utc": kickoff,
+            "kickoff_eat": "2026-12-29 20:00", "time_tbc": False,
+            "home": "Home FC", "away": "Away FC",
+            "raw_home": "Home FC", "raw_away": "Away FC",
+            "sources": ["football-data", "openfootball"],
+            "verified": True, "identity_status": "resolved",
+        }
+
+    def test_fixture_first_observed_after_kickoff_is_not_selection_eligible(self):
+        now = datetime.fromisoformat("2026-12-29T17:01:00+00:00")
+        payload = fixture_payload(self._fixture("2026-12-29T17:00:00Z"), None, {}, None, {}, 0, now)
+        self.assertTrue(payload["verified"])
+        self.assertFalse(payload["selection_eligible"])
+
+    def test_fixture_at_exact_kickoff_is_not_selection_eligible(self):
+        now = datetime.fromisoformat("2026-12-29T17:00:00+00:00")
+        payload = fixture_payload(self._fixture("2026-12-29T17:00:00Z"), None, {}, None, {}, 0, now)
+        self.assertFalse(payload["selection_eligible"])
+
+    def test_future_fixture_remains_selection_eligible(self):
+        now = datetime.fromisoformat("2026-12-29T16:59:59+00:00")
+        payload = fixture_payload(self._fixture("2026-12-29T17:00:00Z"), None, {}, None, {}, 0, now)
+        self.assertTrue(payload["selection_eligible"])
+
+    def test_malformed_kickoff_fails_closed_when_pipeline_time_is_supplied(self):
+        now = datetime.fromisoformat("2026-12-29T16:00:00+00:00")
+        payload = fixture_payload(self._fixture("2026-12-29 17:00"), None, {}, None, {}, 0, now)
+        self.assertFalse(payload["selection_eligible"])
 
 
 class FixtureSourceReconciliationTests(unittest.TestCase):
