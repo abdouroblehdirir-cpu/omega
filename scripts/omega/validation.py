@@ -509,6 +509,24 @@ def reconcile_result_records(primary_matches: list[dict], secondary_matches: lis
 
         if len(candidates) == 1:
             other = candidates[0]
+            # Preserve provider-scoped event identity only when the exact
+            # competition/date/team result row has one unambiguous counterpart.
+            event_ids = dict(row.get("_provider_event_ids") or {})
+            event_id_conflicts = set(row.get("_provider_event_id_conflicts") or [])
+            for provider, event_id in (other.get("_provider_event_ids") or {}).items():
+                provider = provider_key(provider)
+                event_id = str(event_id).strip()
+                if not provider or not event_id:
+                    continue
+                previous_id = event_ids.get(provider)
+                if previous_id is not None and str(previous_id) != event_id:
+                    event_ids.pop(provider, None)
+                    event_id_conflicts.add(provider)
+                elif provider not in event_id_conflicts:
+                    event_ids[provider] = event_id
+            row["_provider_event_ids"] = dict(sorted(event_ids.items()))
+            if event_id_conflicts:
+                row["_provider_event_id_conflicts"] = sorted(event_id_conflicts)
             other_sources = set(other.get("_result_sources") or
                                 [other.get("_result_source") or "OpenLigaDB"])
             sources.update(other_sources)
