@@ -604,6 +604,7 @@ def settle_ledger(live: list[dict], results_index: dict, resolver, today_eat: da
             "status": outcome["status"],
             "reason": outcome.get("reason"),
             "candidate_count": outcome.get("candidate_count", 0),
+            "candidate_dates": outcome.get("candidate_dates", []),
             "age_days": age_days,
             "kickoff_utc": kickoff_text if kickoff_valid else None,
         }
