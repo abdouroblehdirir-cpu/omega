@@ -362,6 +362,21 @@ def make_prediction(eng: CompEngine, home: str, away: str, ordinal: int, weights
 
 
 # ------------------------------------------------------------ backtest ------
+def weighting_diagnostics(records: list[dict], weights: np.ndarray) -> dict:
+    """Expose the evidence horizon behind the final online ensemble weights."""
+    decay = 0.997
+    return {
+        "method": "daily_batch_exponential_weights_on_mean_realised_1x2_logloss",
+        "learning_rate": C.HEDGE_ETA,
+        "per_match_decay": decay,
+        "effective_half_life_matches": round(math.log(0.5) / math.log(decay), 1),
+        "matches_used": len(records),
+        "trained_through": max((r.get("d", "") for r in records), default=None) or None,
+        "initial_model_logloss": 0.95,
+        "final_weight_sum": round(float(np.sum(weights)), 8),
+    }
+
+
 def _update_daily_model_losses(dloss: np.ndarray, day_records: list[dict]) -> np.ndarray:
     """Update online model losses once per day, independent of row ordering."""
     if not day_records:
