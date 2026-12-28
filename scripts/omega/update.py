@@ -25,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from omega import config as C          # noqa: E402
 from omega import engine as E          # noqa: E402
 from omega import fetch as F           # noqa: E402
-from omega.validation import fixture_identity_status_after_conflicts, confirmed_fixture_kickoff, exclude_conflicted_provider_sources, independent_source_count, provider_observation_conflicts, reconcile_fixture_sources, result_provenance_summary, eligible_result_records, reversed_fixture_duplicate_candidates, source_contributed, wilson_interval, fixture_identity_key, fixture_association_decision, provider_key  # noqa: E402
+from omega.validation import validate_predictions_payload_contract, fixture_identity_status_after_conflicts, confirmed_fixture_kickoff, exclude_conflicted_provider_sources, independent_source_count, provider_observation_conflicts, reconcile_fixture_sources, result_provenance_summary, eligible_result_records, reversed_fixture_duplicate_candidates, source_contributed, wilson_interval, fixture_identity_key, fixture_association_decision, provider_key  # noqa: E402
 from omega.models import MODEL_NAMES   # noqa: E402
 from omega.settlement import build_result_index, build_settlement_diagnostics, resolve_result  # noqa: E402
 
@@ -1174,11 +1174,14 @@ def main() -> int:
         if key != "entries"
     }
     sizes["meta"] = write_json(C.DATA_DIR / "meta.json", meta)
-    sizes["predictions"] = write_json(C.DATA_DIR / "predictions.json", {
+    predictions_payload = {
+        "schema_version": 2,
         "generated_at": meta["generated_at"], "today_eat": meta["today_eat"],
         "dates": sorted({f["date_eat"] for f in fixtures_payload}),
         "fixtures": fixtures_payload,
-    })
+    }
+    validate_predictions_payload_contract(predictions_payload)
+    sizes["predictions"] = write_json(C.DATA_DIR / "predictions.json", predictions_payload)
     sizes["performance"] = write_json(C.DATA_DIR / "performance.json", perf)
     news = build_news(fixtures_payload, perf, meta, gate)
     sizes["news"] = write_json(C.DATA_DIR / "news.json", {"generated_at": meta["generated_at"], "items": news})
