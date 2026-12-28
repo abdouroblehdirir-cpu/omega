@@ -588,6 +588,10 @@ def _deduplicate_history_records(matches: list[dict]) -> list[dict]:
         incoming_score = (_goal_count(row.get("hg")), _goal_count(row.get("ag")))
         valid_scores = None not in existing_score and None not in incoming_score
         same_score = valid_scores and existing_score == incoming_score
+        same_source_repeat = bool(
+            set(existing.get("_result_sources") or [existing.get("_result_source", "unknown")])
+            & set(row.get("_result_sources") or [row.get("_result_source", "unknown")])
+        )
         if not same_score:
             observations = existing.setdefault("_duplicate_score_observations", [{
                 "hg": existing.get("hg"), "ag": existing.get("ag"),
@@ -602,8 +606,22 @@ def _deduplicate_history_records(matches: list[dict]) -> list[dict]:
                 "duplicate_fixture_score_disagreement" if valid_scores
                 else "invalid_duplicate_score"
             )
+        elif same_source_repeat and existing.get("_result_verification") != "conflict":
+            # Repeated rows from one feed may be duplicate records or a genuine
+            # same-day double-header. Without a provider event ID, those cases
+            # cannot be distinguished safely; exclude the collapsed row.
+            observations = existing.setdefault("_duplicate_score_observations", [{
+                "hg": existing.get("hg"), "ag": existing.get("ag"),
+                "source": existing.get("_result_source", "unknown"),
+            }])
+            observation = {"hg": row.get("hg"), "ag": row.get("ag"),
+                           "source": row.get("_result_source", "unknown")}
+            if observation not in observations:
+                observations.append(observation)
+            existing["_result_verification"] = "unresolved_duplicate_primary"
+            existing["_result_conflict_reason"] = "same_provider_duplicate_identity_unresolved"
         existing["_result_sources"] = sorted(sources)
-        if existing.get("_result_verification") != "conflict":
+        if existing.get("_result_verification") not in {"conflict", "unresolved_duplicate_primary"}:
             # Preserve raw source labels for audit, but count normalized upstream
             # providers so endpoint/name aliases cannot manufacture corroboration.
             independent_providers = {provider_key(source) for source in sources if provider_key(source)}
