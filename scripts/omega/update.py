@@ -76,17 +76,23 @@ def feed_audit_fields(stats: dict) -> dict:
 def pipeline_quality(history_status: dict, fixture_status: dict, gate_ok: bool) -> dict:
     """Separate a completed, internally coherent snapshot from its data-quality state."""
     issues = []
+    extra = history_status.get("extra_ingestion") or {}
+    rejected_rows = int(extra.get("rows_rejected", 0) or 0)
     if history_status.get("errors"):
         issues.append("historical_feed_errors")
     if history_status.get("ok", 0) < history_status.get("total", 0):
         issues.append("historical_feeds_incomplete")
+    if rejected_rows:
+        issues.append("historical_rows_quarantined")
     for name, status in fixture_status.items():
         if status.get("ok") is False or status.get("feed_status") in {"partial", "unavailable"}:
             issues.append(f"fixture_source:{name}")
     if not gate_ok:
         issues.append("model_or_fixture_gate_failed")
     return {"pipeline_status": "degraded" if issues else "healthy",
-            "pipeline_issues": sorted(set(issues))}
+            "pipeline_issues": sorted(set(issues)),
+            "history_rows_rejected": rejected_rows,
+            "history_rows_accepted_extra": int(extra.get("rows_accepted", 0) or 0)}
 
 
 def read_json(path, default=None):
