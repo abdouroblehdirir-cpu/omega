@@ -840,6 +840,8 @@ a:focus-visible, button:focus-visible, summary:focus-visible, select:focus-visib
   .brand { gap: 5px; }
   .brand-omega { font-size: 21px; }
   .brand-name { display: inline; font-size: 8px; letter-spacing: 0.08em; }
+  .nav { gap: 4px; }
+  .nav a { font-size: 8px; padding: 11px 8px; }
   .gate-pill { font-size: 6.5px; padding: 5px 5px; }
   .edge-row { padding: 9px; }
   .what-grid { gap: 12px; }
