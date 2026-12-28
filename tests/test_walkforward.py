@@ -665,3 +665,28 @@ class RollingModelStabilityTests(unittest.TestCase):
         self.assertEqual(short["matches"], 9)
         self.assertEqual(short["status"], "insufficient_sample")
         self.assertIsNone(short["best_model"])
+
+
+class LeagueSkillAggregationTests(unittest.TestCase):
+    def test_league_skill_tracks_model_and_baselines_on_same_oos_sample(self):
+        from omega.engine import aggregate, MODEL_NAMES
+
+        record = {
+            "d": "2026-12-20", "c": "E0", "h": "Home FC", "a": "Away FC",
+            "hg": 2, "ag": 0,
+            "p": [0.60, 0.25, 0.15, 0.70, 0.65, 0.30, 0.55, 0.85, 0.40, 0.75],
+            "mp": [[0.55, 0.25, 0.20] for _ in MODEL_NAMES],
+            "base": [0.50, 0.30, 0.20],
+            "cs": [["2-0", 0.20], ["1-0", 0.15], ["2-1", 0.10]],
+            "odds": [None, None, None, None, None],
+            "odds_max": [None, None, None],
+        }
+        result = aggregate([record], {})
+        league = result["league"]["E0"]
+
+        self.assertEqual(league[0], 1)
+        self.assertAlmostEqual(league[6], -math.log(0.50))
+        self.assertAlmostEqual(league[8], -math.log(0.55))
+        self.assertEqual(league[9], 1)
+        self.assertEqual(len(league), 10)
+
