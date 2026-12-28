@@ -191,7 +191,12 @@
     if (f.verified) badges.push('<span class="badge ok" title="' + esc(t("b_verification_note")) + '"><span class="dot"></span>' + esc(t("b_verified")) + "</span>");
     else badges.push('<span class="badge warn"><span class="dot"></span>' + esc(t("b_single")) + "</span>");
     if (f.source_conflicts && f.source_conflicts.length) badges.push('<span class="badge bad" title="' + esc(t("b_source_conflict_note")) + '"><span class="dot"></span>' + esc(t("b_source_conflict")) + " · " + f.source_conflicts.length + "</span>");
-    if (rated && f.selection_eligible !== true) badges.push('<span class="badge bad" title="' + esc(t("b_not_eligible_note")) + '"><span class="dot"></span>' + esc(t("b_not_eligible")) + "</span>");
+    if (rated && f.selection_eligible !== true) {
+      const known = typeof f.selection_eligible === "boolean";
+      const label = known ? t("b_not_eligible") : t("b_eligibility_unavailable");
+      const note = known ? t("b_not_eligible_note") : t("b_eligibility_unavailable_note");
+      badges.push('<span class="badge ' + (known ? "bad" : "warn") + '" title="' + esc(note) + '"><span class="dot"></span>' + esc(label) + "</span>");
+    }
     if (f.identity_status && f.identity_status !== "resolved") badges.push('<span class="badge bad" title="' + esc(t("b_identity_note")) + '"><span class="dot"></span>' + esc(t("b_identity_unresolved")) + "</span>");
     if (f.books && f.books.length && f.odds_provenance && f.odds_provenance.eligible === true) badges.push('<span class="badge info"><span class="dot"></span>' + esc(t("b_odds")) + "</span>");
     else if (f.books && f.books.length) badges.push('<span class="badge warn"><span class="dot"></span>' + esc(t("b_odds_unverified")) + "</span>");
@@ -218,8 +223,8 @@
             '<div class="pick-box safest"><span class="pb-lab">' + esc(t("safest_pick")) + '</span><span class="pb-pick">' + esc(O.pickLabel(s.pick)) + '</span><div class="pb-meta">' + O.pct(s.p) + " · " + esc(t("fair_odds")) + " " + O.num(s.fair) + " · " + esc(t("mkt_" + s.market).split(" (")[0]) + "</div></div>" +
             "</div>" +
             '<p class="tiny dim">' + esc(t("safest_note")) + "</p>"
-          : '<p class="tiny dim">' + esc(t("b_not_eligible")) + "</p>") +
-        '<div class="value-strip">' + (vals || '<span class="chip">' + esc(eligible ? t("no_value") : t("b_not_eligible")) + "</span>") + "</div>" +
+          : '<p class="tiny dim">' + esc(f.selection_eligible === false ? t("b_not_eligible") : t("b_eligibility_unavailable")) + "</p>") +
+        '<div class="value-strip">' + (vals || '<span class="chip">' + esc(eligible ? t("no_value") : (f.selection_eligible === false ? t("b_not_eligible") : t("b_eligibility_unavailable"))) + "</span>") + "</div>" +
         '<div class="fx-actions">' +
         '<button type="button" class="btn small ghost" data-act="markets" data-id="' + esc(f.id) + '" aria-expanded="' + (st.open.has(f.id) ? "true" : "false") + '" aria-controls="mk-' + esc(f.id) + '">' + esc(st.open.has(f.id) ? t("hide_markets") : t("all_markets")) + " ▾</button>" +
         (f.books && f.books.length ? '<button type="button" class="btn small ghost" data-act="odds" data-id="' + esc(f.id) + '" aria-expanded="' + (st.openOdds.has(f.id) ? "true" : "false") + '" aria-controls="od-' + esc(f.id) + '">' + esc(st.openOdds.has(f.id) ? t("hide_odds") : t("odds_value")) + " ▾</button>" : "") +
@@ -253,7 +258,7 @@
         '<span class="fr-match"><b>' + esc(f.home) + " vs " + esc(f.away) + "</b><small>" + O.flag(f.country_en) + " " + esc(O.lname(f, "league")) + " · " + esc(f.verified ? t("b_verified") : t("b_single")) + "</small></span>" +
         (eligible
           ? '<span class="fr-pick"><b class="lime">' + esc(O.pickLabel(s.pick)) + "</b><small>" + O.pct(s.p) + " · " + esc(t("fair_odds")) + " <b>" + O.num(s.fair) + "</b>" + (isShort(s) ? ' · <span class="orange">' + esc(t("short_price")) + "</span>" : "") + "</small></span>"
-          : '<span class="fr-pick"><span class="badge bad">' + esc(t("b_not_eligible")) + "</span></span>") +
+          : '<span class="fr-pick"><span class="badge bad">' + esc(f.selection_eligible === false ? t("b_not_eligible") : t("b_eligibility_unavailable")) + "</span></span>") +
         '<span class="fr-value">' + (eligible && f.odds_provenance && f.odds_provenance.eligible === true && best ? '<span class="chip"><b>' + esc(O.pickLabel(best.pick)) + "</b> @ " + O.num(best.odds) + " · EV +" + O.pct(best.ev) + "</span>" : "") + "</span>" +
         '<span class="fr-go"><button type="button" class="btn small ghost" data-open-match="' + esc(f.id) + '">' + esc(t("view_details")) + " ▸</button></span></div>";
     }).join("");
