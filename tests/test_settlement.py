@@ -51,6 +51,10 @@ class SettlementResolverTests(unittest.TestCase):
         self.assertEqual(result["status"], "not_found")
         self.assertEqual(result["reason"], "no_matching_result")
 
+    def test_single_source_result_is_excluded_from_settlement_index(self):
+        rows = [dict(self.history[0], _result_verification="single_source")]
+        self.assertEqual(build_result_index(rows), {})
+
     def test_only_explicitly_eligible_provenance_enters_model_training(self):
         rows = [
             dict(self.history[0], _result_verification="single_source"),
