@@ -258,7 +258,7 @@
         '<span class="fr-match"><b>' + esc(f.home) + " vs " + esc(f.away) + "</b><small>" + O.flag(f.country_en) + " " + esc(O.lname(f, "league")) + " · " + esc(f.verified ? t("b_verified") : t("b_single")) + "</small></span>" +
         (eligible
           ? '<span class="fr-pick"><b class="lime">' + esc(O.pickLabel(s.pick)) + "</b><small>" + O.pct(s.p) + " · " + esc(t("fair_odds")) + " <b>" + O.num(s.fair) + "</b>" + (isShort(s) ? ' · <span class="orange">' + esc(t("short_price")) + "</span>" : "") + "</small></span>"
-          : '<span class="fr-pick"><span class="badge bad">' + esc(f.selection_eligible === false ? t("b_not_eligible") : t("b_eligibility_unavailable")) + "</span></span>") +
+          : '<span class="fr-pick"><span class="badge ' + (f.selection_eligible === false ? "bad" : "warn") + '">' + esc(f.selection_eligible === false ? t("b_not_eligible") : t("b_eligibility_unavailable")) + "</span></span>") +
         '<span class="fr-value">' + (eligible && f.odds_provenance && f.odds_provenance.eligible === true && best ? '<span class="chip"><b>' + esc(O.pickLabel(best.pick)) + "</b> @ " + O.num(best.odds) + " · EV +" + O.pct(best.ev) + "</span>" : "") + "</span>" +
         '<span class="fr-go"><button type="button" class="btn small ghost" data-open-match="' + esc(f.id) + '">' + esc(t("view_details")) + " ▸</button></span></div>";
     }).join("");
