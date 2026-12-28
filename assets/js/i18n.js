@@ -175,7 +175,7 @@
     b_not_eligible_note: ["Model outputs may be shown for inspection, but this fixture is excluded from all safest and value selections because its identity or source evidence failed validation.", "Les sorties du modèle peuvent être consultées, mais ce match est exclu de toutes les sélections sûres et de valeur car son identité ou ses preuves de source n'ont pas passé la validation."],
     b_identity_unresolved: ["Team identity unresolved", "Identité de l’équipe non résolue"],
     b_identity_note: ["At least one team could not be matched unambiguously to a canonical competition team. This fixture is not verified or eligible for prediction shortlists.", "Au moins une équipe n’a pas pu être associée sans ambiguïté à une équipe officielle de la compétition. Ce match n’est ni vérifié ni admissible aux sélections."],
-    b_odds: ["Verified odds available", "Cotes vérifiées disponibles"],
+    b_odds: ["Odds retrieved before kick-off", "Cotes récupérées avant le coup d’envoi"],
     b_odds_unverified: ["Odds timing unverified", "Horaire des cotes non vérifié"],
     b_no_odds: ["No verified odds", "Aucune cote vérifiée"],
     odds_unavailable: ["No bookmaker prices: value not assessed.", "Aucune cote bookmaker : valeur non évaluée."],
