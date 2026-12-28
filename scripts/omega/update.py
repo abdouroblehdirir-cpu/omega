@@ -497,6 +497,47 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
 # ---------------------------------------------------------- ledger ----------
 LEDGER_EXPIRE_DAYS = 14  # only unmatched results age out; ambiguity and identity failures require review
 
+def build_live_entry(fixture: dict, now: datetime) -> dict:
+    """Capture an immutable pre-match forecast with explicit lifecycle timestamps."""
+    snapshot_utc = now.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    average = next((book for book in fixture.get("books", []) if book.get("key") == "avg"), None)
+    return {
+        "id": fixture["id"],
+        # Keep added_utc for existing consumers; snapshot_utc states its meaning.
+        "added_utc": snapshot_utc,
+        "forecast_snapshot_utc": snapshot_utc,
+        # This is the scheduled kickoff boundary, not a claim that a refresh
+        # observed the match starting at precisely this instant.
+        "scheduled_freeze_utc": fixture.get("kickoff_utc"),
+        "date_eat": fixture["date_eat"],
+        "kickoff_eat": fixture["kickoff_eat"],
+        "kickoff_utc": fixture.get("kickoff_utc"),
+        "comp": fixture["comp"],
+        "league_en": fixture["league_en"],
+        "league_fr": fixture["league_fr"],
+        "home": fixture["home"],
+        "away": fixture["away"],
+        "selection_eligible": True,
+        "top_pick": fixture["top_pick"],
+        "safest": fixture["safest"],
+        "p1x2": fixture["probs"]["1x2"],
+        "odds_avg": average["odds"] if average else None,
+        "status": "pending",
+    }
+
+
+def add_new_live_forecasts(live: list[dict], rated: list[dict], now: datetime) -> list[dict]:
+    """Append eligible fixture IDs once; never refresh an existing forecast snapshot."""
+    existing = {entry.get("id") for entry in live}
+    for fixture in rated:
+        fixture_id = fixture.get("id")
+        if fixture.get("selection_eligible") is not True or fixture_id in existing:
+            continue
+        live.append(build_live_entry(fixture, now))
+        existing.add(fixture_id)
+    return live
+
+
 
 def settle_ledger(live: list[dict], results_index: dict, resolver, today_eat: date, now: datetime) -> list[dict]:
     """Settle only unique, identity-resolved result candidates; retain audit metadata."""
@@ -900,21 +941,7 @@ def main() -> int:
         )
     )
     live = settle_ledger(live, results_index, settlement_resolver, today_eat.date(), now)
-    existing = {e["id"] for e in live}
-    for f in rated:
-        if f.get("selection_eligible") is not True:
-            continue
-        if f["id"] in existing:
-            continue
-        avg = next((b for b in f.get("books", []) if b["key"] == "avg"), None)
-        live.append({
-            "id": f["id"], "added_utc": now.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"), "date_eat": f["date_eat"],
-            "kickoff_eat": f["kickoff_eat"], "kickoff_utc": f.get("kickoff_utc"),
-            "comp": f["comp"], "league_en": f["league_en"], "league_fr": f["league_fr"],
-            "home": f["home"], "away": f["away"], "selection_eligible": True,
-            "top_pick": f["top_pick"], "safest": f["safest"], "p1x2": f["probs"]["1x2"],
-            "odds_avg": avg["odds"] if avg else None, "status": "pending",
-        })
+    live = add_new_live_forecasts(live, rated, now)
     pending = [e for e in live if e.get("status") == "pending"]
     void = sorted([e for e in live if e.get("status") == "void"], key=lambda e: e.get("settled_utc") or "", reverse=True)
     settled = sorted([e for e in live if e.get("status") == "settled"], key=lambda e: e.get("settled_utc") or "", reverse=True)
