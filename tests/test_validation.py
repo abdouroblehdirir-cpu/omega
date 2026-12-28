@@ -335,6 +335,17 @@ class HistoricalDuplicateScoreTests(unittest.TestCase):
         self.assertEqual(result[0]["_result_sources"],
                          ["OpenLigaDB", "football-data.co.uk"])
 
+    def test_repeated_same_provider_history_key_is_quarantined_even_when_score_matches(self):
+        row = {"comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
+               "away": "RB Leipzig", "hg": 2, "ag": 0,
+               "_result_source": "football-data.co.uk", "_result_verification": "single_source"}
+        duplicate = dict(row)
+        result = _deduplicate_history_records([row, duplicate])
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["_result_verification"], "unresolved_duplicate_primary")
+        self.assertEqual(result[0]["_result_conflict_reason"],
+                         "same_provider_duplicate_identity_unresolved")
+
     def test_provider_aliases_do_not_create_independent_verification(self):
         row = {"comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
                "away": "RB Leipzig", "hg": 2, "ag": 0,
