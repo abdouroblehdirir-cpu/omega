@@ -5,6 +5,13 @@
   const t = I.t;
   const $ = O.$, esc = O.esc;
 
+  function renderableRatedFixture(f) {
+    const probability = (x) => typeof x === "number" && Number.isFinite(x) && x >= 0 && x <= 1;
+    return !!f && f.rated === true && f.selection_eligible === true &&
+      !!f.safest && typeof f.safest.pick === "string" && probability(f.safest.p) &&
+      typeof f.safest.fair === "number" && Number.isFinite(f.safest.fair) && f.safest.fair > 0;
+  }
+
   function slate() {
     const pred = O.state.predictions;
     if (!pred || !pred.fixtures) return null;
@@ -12,7 +19,7 @@
     const dates = (pred.dates || []).slice().sort();
     const date = dates.includes(today) ? today : (dates.find((d) => d >= today) || dates[dates.length - 1] || today);
     const all = pred.fixtures.filter((f) => f.date_eat === date);
-    const rated = all.filter((f) => f.rated && f.selection_eligible === true).sort((a, b) => (b.safest ? b.safest.p : 0) - (a.safest ? a.safest.p : 0));
+    const rated = all.filter(renderableRatedFixture).sort((a, b) => (b.safest ? b.safest.p : 0) - (a.safest ? a.safest.p : 0));
     return { date: date, isToday: date === today, all: all, rated: rated };
   }
 
@@ -31,7 +38,7 @@
     vals.sort((a, b) => b.v.ev - a.v.ev);
     vals.slice(0, 5).forEach((x) => { used.add(x.f.id); picks.push({ kind: "value", f: x.f, v: x.v }); });
     // Do not label below-threshold predictions as safest homepage picks.
-    const safe = sl.rated.filter((f) => f.safest && f.safest.qualified === true).slice().sort((a, b) => b.safest.p - a.safest.p);
+    const safe = sl.rated.filter((f) => f.safest.qualified === true && Number.isFinite(f.safest.p) && f.safest.p >= 0 && f.safest.p <= 1).slice().sort((a, b) => b.safest.p - a.safest.p);
     for (let i = 0; i < safe.length && picks.length < 7; i++) {
       const f = safe[i];
       if (used.has(f.id)) continue;
@@ -91,17 +98,17 @@
     const gate = perf.gate || { ok: false, checks: [] };
     const slTitle = sl.isToday ? t("slate_today", { d: O.fmtDateShort(sl.date) }) : t("slate_next", { d: O.fmtDateShort(sl.date) });
     const verified = sl.all.filter((f) => f.verified);
-    const upcoming = pred.fixtures.filter((f) => f.verified && f.rated && f.selection_eligible === true && f.date_eat >= sl.date).slice().sort((a, b) => String(a.kickoff_utc || "9").localeCompare(String(b.kickoff_utc || "9"))).slice(0, 8);
+    const upcoming = pred.fixtures.filter((f) => f.verified === true && renderableRatedFixture(f) && f.date_eat >= sl.date).slice().sort((a, b) => String(a.kickoff_utc || "9").localeCompare(String(b.kickoff_utc || "9"))).slice(0, 8);
     const newsItems = (news && news.items) || [];
     const models = (perf.models || []).slice().sort((a, b) => b.weight - a.weight);
     const ledgerLive = ((O.state.ledger && O.state.ledger.live) || []).filter((e) => e.selection_eligible === true);
     const pendingLive = ledgerLive.filter((e) => e.status === "pending").slice().sort((a, b) => String(a.kickoff_eat || a.date_eat).localeCompare(String(b.kickoff_eat || b.date_eat)));
     const fp = pendingLive[0] || null;
     const firstKo = fp ? O.fmtDateShort(fp.date_eat) + (fp.kickoff_eat ? " · " + fp.kickoff_eat.slice(11) + " EAT" : "") : "—";
-    const pend = lr.pending || 0, settled = lr.settled || 0;
+    const liveMetricsValid = lr.metrics_validated === true;\n    const pend = liveMetricsValid ? (lr.pending || 0) : "—";\n    const settled = liveMetricsValid ? (lr.settled || 0) : "—";
     const nextRated = (function () {
       const by = {};
-      (pred.fixtures || []).forEach((f) => { if (f.rated && f.selection_eligible === true && f.date_eat > sl.date) by[f.date_eat] = (by[f.date_eat] || 0) + 1; });
+      (pred.fixtures || []).forEach((f) => { if (renderableRatedFixture(f) && f.date_eat > sl.date) by[f.date_eat] = (by[f.date_eat] || 0) + 1; });
       const ds = Object.keys(by).sort();
       return ds.find((d) => by[d] > sl.rated.length) || ds[0] || null;
     })();
@@ -136,11 +143,11 @@
 
       // ------------------------------------------------ live track record
       '<section class="section live-strip-sec" id="live" aria-labelledby="live-strip-title">' +
-      '<div class="live-strip ' + (settled ? "has" : "waiting") + '">' +
+      '<div class="live-strip ' + (liveMetricsValid && settled > 0 ? "has" : "waiting") + '">' +
       '<div class="ls-main"><span class="kicker">▸ ' + esc(t("live_record_title")) + '</span>' +
       '<h2 class="ls-title" id="live-strip-title">' + esc(t("live_strip_title")) + "</h2>" +
       '<p class="ls-line">' + esc(liveLine) + "</p>" +
-      (settled ? "" : '<p class="ls-sub">' + esc(t("live_strip_first", { d: firstKo })) + "</p>") + "</div>" +
+      (liveMetricsValid && settled > 0 ? "" : '<p class="ls-sub">' + esc(t("live_strip_first", { d: firstKo })) + "</p>") + "</div>" +
       '<div class="ls-side">' +
       '<a class="badge ' + (gate.ok ? "ok" : "bad") + '" href="performance.html#gate"><span class="dot"></span>' + esc(t("gate_title")) + ": " + esc(gate.ok ? t("gate_pass_short") : t("gate_fail_short")) + "</a>" +
       '<span class="badge warn"><span class="dot"></span>' + pend + " " + esc(t("pending")) + "</span>" +
