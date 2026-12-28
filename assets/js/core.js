@@ -104,6 +104,25 @@
           issues: Array.isArray(m.pipeline_issues) ? m.pipeline_issues.slice() : [] }
       : null;
   }
+
+  function qualityIssueTitle(issues) {
+    const labels = {
+      historical_feed_errors: "quality_issue_historical_feed_errors",
+      historical_feeds_incomplete: "quality_issue_historical_feeds_incomplete",
+      historical_rows_quarantined: "quality_issue_historical_rows_quarantined",
+      historical_results_quarantined: "quality_issue_historical_results_quarantined",
+      model_or_fixture_gate_failed: "quality_issue_model_or_fixture_gate_failed",
+    };
+    const rows = Array.isArray(issues) ? issues : [];
+    if (!rows.length) return t("quality_issue_other");
+    return rows.map((issue) => {
+      if (typeof issue === "string" && issue.indexOf("fixture_source:") === 0) {
+        return t("quality_issue_fixture_source", { source: issue.slice("fixture_source:".length) });
+      }
+      const key = Object.prototype.hasOwnProperty.call(labels, issue) ? labels[issue] : "quality_issue_other";
+      return t(key);
+    }).join(" · ");
+  }
   function howto(page) {
     const rows = I.D.howto;
     const idx = I.getLang() === "fr" ? 1 : 0;
@@ -271,7 +290,7 @@
       '<button type="button" data-lang="fr" class="' + (I.getLang() === "fr" ? "on" : "") + '" aria-pressed="' + (I.getLang() === "fr") + '">FR</button></div>' +
       '<div class="clock" title="' + esc(t("eat_zone")) + '"><span class="time" id="eat-time">--:--:--</span><span class="date" id="eat-date">EAT · UTC+3</span></div>' +
       '<span class="badge ' + f.cls + '" id="fresh-badge" title="' + esc(m ? t("updated", { t: m.generated_at_eat }) : "") + '"><span class="dot" aria-hidden="true"></span><span id="fresh-text">' + esc(t(f.key)) + "</span></span>" +
-      (q ? '<span class="badge ' + q.cls + '" id="quality-badge" title="' + esc(q.issues.join(", ")) + '"><span class="dot" aria-hidden="true"></span>' + esc(t(q.key)) + '</span>' : "") +
+      (q ? '<span class="badge ' + q.cls + '" id="quality-badge" title="' + esc(qualityIssueTitle(q.issues)) + '"><span class="dot" aria-hidden="true"></span>' + esc(t(q.key)) + '</span>' : "") +
       '<button type="button" class="icon-btn" id="refresh-btn" title="' + esc(t("refresh_now_title")) + '" aria-label="' + esc(t("refresh_now")) + '">↻</button>' +
       "</div></div>";
   }
@@ -308,7 +327,7 @@
     const qb = $("#quality-badge");
     if (qb) {
       qb.hidden = !q;
-      qb.title = q ? q.issues.join(", ") : "";
+      qb.title = q ? qualityIssueTitle(q.issues) : "";
     }
   }
   function updateCountdown() {
