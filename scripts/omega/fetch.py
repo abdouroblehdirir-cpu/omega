@@ -243,7 +243,7 @@ def _parse_fd_season(text: str, code: str) -> list[dict]:
     return out
 
 
-def _parse_fd_extra(text: str, code: str) -> list[dict]:
+def _parse_fd_extra(text: str, code: str, diagnostics: dict | None = None) -> list[dict]:
     c_en, c_fr = C.EXTRA_COUNTRIES[code]
     out = []
     rows = list(csv.DictReader(io.StringIO(text.lstrip("\ufeff"))))
@@ -258,14 +258,28 @@ def _parse_fd_extra(text: str, code: str) -> list[dict]:
     colliding_slugs = {
         league_slug for league_slug, names in league_names_by_slug.items() if len(names) > 1
     }
+    rejected = {
+        "invalid_fixture": 0, "invalid_league_slug": 0,
+        "competition_slug_collision": 0, "invalid_score": 0,
+    }
     for row in rows:
         d = _ddmmyyyy(row.get("Date", ""))
         home, away = (row.get("Home") or "").strip(), (row.get("Away") or "").strip()
         hg_i, ag_i = _goal_count(row.get("HG")), _goal_count(row.get("AG"))
         league = (row.get("League") or "").strip()
         league_slug = slug(league)
-        if (not _valid_fixture_fields(d, home, away) or not league_slug
-                or league_slug in colliding_slugs or hg_i is None or ag_i is None):
+        # Count each rejected row once, using a stable first-failure reason.
+        if not _valid_fixture_fields(d, home, away):
+            rejected["invalid_fixture"] += 1
+            continue
+        if not league_slug:
+            rejected["invalid_league_slug"] += 1
+            continue
+        if league_slug in colliding_slugs:
+            rejected["competition_slug_collision"] += 1
+            continue
+        if hg_i is None or ag_i is None:
+            rejected["invalid_score"] += 1
             continue
         key = f"X-{code}-{league_slug}"
         out.append({
@@ -283,6 +297,16 @@ def _parse_fd_extra(text: str, code: str) -> list[dict]:
             "b365_a": _odds_triplet(row, (("B365CH", "B365CD", "B365CA"), ("B365H", "B365D", "B365A")))[2],
             "odd_over": None, "odd_under": None,
             "_league": league, "_country_en": c_en, "_country_fr": c_fr,
+        })
+    if diagnostics is not None:
+        diagnostics.clear()
+        diagnostics.update({
+            "country_code": code,
+            "rows_received": len(rows),
+            "rows_accepted": len(out),
+            "rows_rejected": sum(rejected.values()),
+            "rejected_by_reason": rejected,
+            "colliding_competition_slugs": len(colliding_slugs),
         })
     return out
 
@@ -596,20 +620,24 @@ def fetch_history(force_fresh: bool = False, log=print):
             url = f"https://football-data.co.uk/mmz4281/{season}/{code}.csv"
             txt = cached_get(url, f"hist_{season}_{code}.csv", max_age_h=10, fresh=force_fresh)
             _validate_fd_csv_schema(txt, ("Date", "HomeTeam", "AwayTeam", "FTHG", "FTAG"), f"football-data.co.uk {season}/{code}")
-            return _parse_fd_season(txt, code)
+            return _parse_fd_season(txt, code), None
         url = f"https://football-data.co.uk/new/{code}.csv"
         txt = cached_get(url, f"extra_{code}.csv", max_age_h=10, fresh=force_fresh)
         _validate_fd_csv_schema(txt, ("Date", "Home", "Away", "HG", "AG", "League"), f"football-data.co.uk extra/{code}")
-        return _parse_fd_extra(txt, code)
+        diagnostics = {}
+        rows = _parse_fd_extra(txt, code, diagnostics)
+        return rows, diagnostics
 
-    matches, errors, comps_seen = [], [], {}
+    matches, errors, comps_seen, extra_ingestion = [], [], {}, []
     with ThreadPoolExecutor(max_workers=10) as ex:
         futs = {ex.submit(run, j): j for j in jobs}
         for fut in as_completed(futs):
             job = futs[fut]
             try:
-                rows = fut.result()
+                rows, diagnostics = fut.result()
                 matches.extend(rows)
+                if diagnostics is not None:
+                    extra_ingestion.append(diagnostics)
                 if rows:
                     k = (job[0], job[1], rows[0]["comp"], job[2])
                     comps_seen[k] = len(rows)
@@ -625,6 +653,17 @@ def fetch_history(force_fresh: bool = False, log=print):
     )
     competitions = build_competitions(uniq)
     status = {"ok": len(jobs) - len(errors), "total": len(jobs), "errors": errors[:6],
+              "extra_ingestion": {
+                  "countries": extra_ingestion,
+                  "rows_received": sum(item["rows_received"] for item in extra_ingestion),
+                  "rows_accepted": sum(item["rows_accepted"] for item in extra_ingestion),
+                  "rows_rejected": sum(item["rows_rejected"] for item in extra_ingestion),
+                  "rejected_by_reason": {
+                      reason: sum(item["rejected_by_reason"][reason] for item in extra_ingestion)
+                      for reason in ("invalid_fixture", "invalid_league_slug",
+                                     "competition_slug_collision", "invalid_score")
+                  },
+              },
               "result_reconciliation": result_reconciliation,
               "openfootball_reconciliation": openfootball_reconciliation}
     log(f"[history] {len(uniq)} matches, {len(competitions)} competitions, errors={len(errors)}")
