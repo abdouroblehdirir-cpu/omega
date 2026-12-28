@@ -16,13 +16,24 @@ from omega.update import build_news, live_record, pipeline_quality, walkforward_
 
 class EnsembleWeightingDiagnosticsTests(unittest.TestCase):
     def test_weighting_diagnostics_expose_sample_horizon_and_normalized_weights(self):
-        records = [{"d": "2026-01-01"}, {"d": "2026-01-03"}, {"d": "2026-01-02"}]
-        diagnostics = weighting_diagnostics(records, np.array([0.2, 0.3, 0.5]))
+        probabilities = [
+            [0.60, 0.25, 0.15], [0.55, 0.30, 0.15], [0.50, 0.30, 0.20],
+            [0.45, 0.35, 0.20], [0.40, 0.35, 0.25], [0.35, 0.35, 0.30],
+        ]
+        records = [
+            {"d": day, "hg": 1, "ag": 0, "mp": probabilities}
+            for day in ("2026-01-01", "2026-01-03", "2026-01-02")
+        ]
+        weights = np.ones(6, dtype=float) / 6
+        diagnostics = weighting_diagnostics(records, weights)
         self.assertEqual(diagnostics["matches_used"], 3)
         self.assertEqual(diagnostics["trained_through"], "2026-01-03")
         self.assertAlmostEqual(diagnostics["effective_half_life_matches"], 230.7, places=1)
         self.assertEqual(diagnostics["final_weight_sum"], 1.0)
         self.assertEqual(diagnostics["learning_rate"], 22.0)
+        self.assertEqual(len(diagnostics["per_model"]), 6)
+        self.assertTrue(all(item["matches"] == 3 for item in diagnostics["per_model"]))
+        self.assertEqual(diagnostics["comparison_basis"], "same_walkforward_fixtures_for_all_models")
 
     def test_weighting_diagnostics_handles_empty_history(self):
         diagnostics = weighting_diagnostics([], np.ones(6) / 6)
