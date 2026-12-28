@@ -345,7 +345,7 @@
     league_base: ["League baseline LL", "Log-loss de référence"],
     league_skill: ["Skill vs league", "Écart vs ligue"],
     league_skill12: ["Skill vs 12-view", "Écart vs 12 vues"],
-    league_skill_note: ["Positive skill means lower log loss than the reference; negative means worse. Descriptive only; small competition samples are volatile.", "Un écart positif indique un log-loss inférieur à la référence ; un écart négatif indique un résultat moins bon. Indicateur descriptif ; les petits échantillons sont instables."],
+    league_skill_note: ["Skill comparisons are shown only with at least 20 settled matches. Positive skill means lower log loss than the reference; negative means worse. Descriptive, not proof of predictive edge.", "Les écarts ne sont affichés qu’à partir de 20 matchs terminés. Un écart positif indique un log-loss inférieur à la référence ; un écart négatif indique un résultat moins bon. Indicateur descriptif, sans preuve d’un avantage prédictif."],
     value_note: ["Historical ROI is unavailable: the source does not provide a verified capture timestamp proving these prices were available before kickoff. No historical betting return is calculated until that evidence exists.",
       "Le ROI historique est indisponible : la source ne fournit pas d'horodatage vérifié prouvant que ces cotes étaient disponibles avant le coup d'envoi. Aucun rendement historique n'est calculé sans cette preuve."],
     value_picks: ["Paper value bets", "Paris de valeur fictifs"],
