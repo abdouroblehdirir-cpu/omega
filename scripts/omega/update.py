@@ -910,10 +910,18 @@ def main() -> int:
     leagues = []
     for c, v in agg["league"].items():
         m = comps.get(c, {"name_en": c, "name_fr": c, "country_en": "", "country_fr": ""})
+        n_c = v[0]
+        base_ll_c = v[6] / n_c if n_c else None
+        prev12_ll_c = v[8] / n_c if n_c else None
         leagues.append({"key": c, "name_en": m["name_en"], "name_fr": m["name_fr"], "country_en": m["country_en"],
-                        "country_fr": m["country_fr"], "n": v[0], "hit_rate": rnd(v[1] / v[0]),
-                        "brier": rnd(v[2] / v[0]), "logloss": rnd(v[3] / v[0]),
-                        "safest_hit_rate": rnd(v[4] / v[5]) if v[5] else None})
+                        "country_fr": m["country_fr"], "n": n_c, "hit_rate": rnd(v[1] / n_c) if n_c else None,
+                        "brier": rnd(v[2] / n_c) if n_c else None, "logloss": rnd(v[3] / n_c) if n_c else None,
+                        "safest_hit_rate": rnd(v[4] / v[5]) if v[5] else None,
+                        "baseline_logloss": rnd(base_ll_c), "baseline_brier": rnd(v[7] / n_c) if n_c else None,
+                        "baseline_hit_rate": rnd(v[9] / n_c) if n_c else None,
+                        "prev12_logloss": rnd(prev12_ll_c),
+                        "skill_vs_baseline": rnd(base_ll_c - v[3] / n_c) if n_c else None,
+                        "skill_vs_prev12": rnd(prev12_ll_c - v[3] / n_c) if n_c else None})
     leagues.sort(key=lambda x: x["name_en"])
     seasons = [{"season": k, "n": v[0], "hit_rate": rnd(v[1] / v[0]), "brier": rnd(v[2] / v[0]), "logloss": rnd(v[3] / v[0])}
                for k, v in sorted(agg["season"].items())]
