@@ -25,6 +25,31 @@ class CompetitionCoverageAuditTests(unittest.TestCase):
             "reasons": ["below_minimum_history"],
         }])
 
+    def test_history_volume_buckets_and_group_coverage_are_reported(self):
+        eligible, audit = competition_engine_eligibility(
+            {
+                "main-120": [{}] * 120,
+                "main-90": [{}] * 90,
+                "extra-30": [{}] * 30,
+                "extra-zero": [],
+            },
+            {
+                "main-120": {"group": "main"},
+                "main-90": {"group": "main"},
+                "extra-30": {"group": "extra"},
+                "extra-zero": {"group": "extra"},
+            },
+        )
+        self.assertEqual(eligible, {"main-120"})
+        self.assertEqual(audit["history_count_buckets"], {
+            "zero": 1, "1_29": 0, "30_59": 1,
+            "60_89": 0, "90_119": 1, "120_plus": 1,
+        })
+        self.assertEqual(audit["coverage_by_group"], {
+            "main": {"competitions": 2, "modelled": 1, "excluded": 1},
+            "extra": {"competitions": 2, "modelled": 0, "excluded": 2},
+        })
+
     def test_history_without_metadata_remains_explicitly_excluded(self):
         eligible, audit = competition_engine_eligibility(
             {"unknown-league": [{"id": 1}, {"id": 2}]},
