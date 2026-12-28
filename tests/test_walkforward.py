@@ -555,3 +555,40 @@ class EnsembleWeightingDiagnosticsTests(unittest.TestCase):
         scores = np.array([item["discounted_logloss"] for item in diagnostic["per_model"]])
         expected_raw = np.exp(np.clip(-22.0 * (scores - scores.min()), -30, 0))
         np.testing.assert_allclose(weights, expected_raw / expected_raw.sum(), rtol=0, atol=2e-6)
+
+
+class RollingModelStabilityTests(unittest.TestCase):
+    def test_calendar_windows_report_sample_size_and_rank_only_with_20_matches(self):
+        from omega.engine import rolling_model_stability
+        from omega.models import MODEL_NAMES
+
+        records = []
+        for day in range(1, 26):
+            probabilities = [[0.70, 0.20, 0.10] for _ in MODEL_NAMES]
+            records.append({
+                "d": f"2026-01-{day:02d}", "hg": 1, "ag": 0,
+                "raw": [0.65, 0.20, 0.15], "mp": probabilities,
+            })
+        result = rolling_model_stability(records)
+        by_days = {item["days"]: item for item in result["windows"]}
+        self.assertEqual(result["trained_through"], "2026-01-25")
+        self.assertEqual(by_days[30]["matches"], 25)
+        self.assertEqual(by_days[30]["status"], "ranked")
+        self.assertEqual(by_days[30]["best_model"], MODEL_NAMES[0])
+        self.assertEqual(by_days[90]["matches"], 25)
+        self.assertEqual(by_days[365]["matches"], 25)
+
+    def test_sparse_window_is_not_ranked(self):
+        from omega.engine import rolling_model_stability
+        from omega.models import MODEL_NAMES
+
+        records = [{
+            "d": f"2026-01-{day:02d}", "hg": 1, "ag": 0,
+            "raw": [0.65, 0.20, 0.15],
+            "mp": [[0.70, 0.20, 0.10] for _ in MODEL_NAMES],
+        } for day in range(1, 10)]
+        result = rolling_model_stability(records)
+        short = next(item for item in result["windows"] if item["days"] == 30)
+        self.assertEqual(short["matches"], 9)
+        self.assertEqual(short["status"], "insufficient_sample")
+        self.assertIsNone(short["best_model"])
