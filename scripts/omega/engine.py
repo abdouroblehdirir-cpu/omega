@@ -654,6 +654,30 @@ def candidate_market_audit(records: list[dict]) -> dict:
     return result
 
 
+
+MIN_LEAGUE_SKILL_SAMPLE = 20
+
+
+def league_skill_metrics(values: list) -> dict:
+    """Return descriptive per-league scores; suppress skill claims below 20 fixtures."""
+    n = int(values[0]) if values else 0
+    if n <= 0:
+        return {"baseline_logloss": None, "baseline_brier": None, "baseline_hit_rate": None,
+                "prev12_logloss": None, "skill_vs_baseline": None, "skill_vs_prev12": None}
+    model_ll = float(values[3]) / n
+    baseline_ll = float(values[6]) / n
+    prev12_ll = float(values[8]) / n
+    eligible = n >= MIN_LEAGUE_SKILL_SAMPLE
+    return {
+        "baseline_logloss": round(baseline_ll, 4),
+        "baseline_brier": round(float(values[7]) / n, 4),
+        "baseline_hit_rate": round(int(values[9]) / n, 4),
+        "prev12_logloss": round(prev12_ll, 4),
+        "skill_vs_baseline": round(baseline_ll - model_ll, 4) if eligible else None,
+        "skill_vs_prev12": round(prev12_ll - model_ll, 4) if eligible else None,
+    }
+
+
 def aggregate(records: list[dict], comps_meta: dict) -> dict:
     agg = {
         "n": 0, "brier": 0.0, "logloss": 0.0, "hit1x2": 0, "cs_hits": 0,
