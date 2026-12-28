@@ -3,8 +3,40 @@ from __future__ import annotations
 
 import unittest
 
-from omega.update import feed_audit_fields, pipeline_quality, source_audit_fields
+from omega.update import competition_engine_eligibility, feed_audit_fields, pipeline_quality, source_audit_fields
 
+
+
+class CompetitionCoverageAuditTests(unittest.TestCase):
+    def test_metadata_only_competitions_are_reported_with_zero_history(self):
+        eligible, audit = competition_engine_eligibility(
+            {"league-a": [{"id": 1}]},
+            {"league-a": {"group": "main"}, "league-b": {"group": "extra"}},
+            minimum=1,
+        )
+        self.assertEqual(eligible, {"league-a"})
+        self.assertEqual(audit["competitions_in_metadata"], 2)
+        self.assertEqual(audit["competitions_with_eligible_history"], 1)
+        self.assertEqual(audit["competitions_with_zero_eligible_history"], 1)
+        self.assertEqual(audit["competitions_excluded"], 1)
+        self.assertEqual(audit["excluded"], [{
+            "competition": "league-b",
+            "eligible_matches": 0,
+            "reasons": ["below_minimum_history"],
+        }])
+
+    def test_history_without_metadata_remains_explicitly_excluded(self):
+        eligible, audit = competition_engine_eligibility(
+            {"unknown-league": [{"id": 1}, {"id": 2}]},
+            {},
+            minimum=1,
+        )
+        self.assertEqual(eligible, set())
+        self.assertEqual(audit["excluded"], [{
+            "competition": "unknown-league",
+            "eligible_matches": 2,
+            "reasons": ["competition_metadata_missing"],
+        }])
 
 class FeedAuditFieldsTests(unittest.TestCase):
     def test_no_attempted_requests_are_unavailable(self):
