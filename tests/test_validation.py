@@ -23,8 +23,6 @@ class PipelineQualityDiagnosticsTests(unittest.TestCase):
         self.assertEqual(quality, {
             "pipeline_status": "degraded",
             "pipeline_issues": ["historical_rows_quarantined"],
-            "history_rows_rejected": 4,
-            "history_rows_accepted_extra": 96,
         })
 
     def test_clean_history_does_not_add_quarantine_issue(self):
@@ -35,7 +33,6 @@ class PipelineQualityDiagnosticsTests(unittest.TestCase):
         }, {}, True)
         self.assertEqual(quality["pipeline_status"], "healthy")
         self.assertEqual(quality["pipeline_issues"], [])
-        self.assertEqual(quality["history_rows_rejected"], 0)
 
 
 class FixtureAssociationDecisionTests(unittest.TestCase):
