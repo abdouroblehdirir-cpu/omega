@@ -280,6 +280,15 @@ test("current prediction snapshot satisfies the renderer's rated-fixture contrac
   assert.deepEqual(rejected.map((fixture) => fixture.id), []);
 });
 
+test("current prediction snapshot has unique public fixture IDs", () => {
+  const payload = JSON.parse(fs.readFileSync(PREDICTIONS_PATH, "utf8"));
+  const ids = payload.fixtures.map((fixture) => fixture && fixture.id);
+  assert.ok(ids.every((id) => typeof id === "string" && id.length > 0),
+    "every fixture must have a non-empty public ID");
+  assert.equal(new Set(ids).size, ids.length,
+    "fixture IDs must be unique for DOM cards, drawers, and deep links");
+});
+
 test("rated snapshot probabilities and selected picks reconcile across markets", () => {
   const payload = JSON.parse(fs.readFileSync(PREDICTIONS_PATH, "utf8"));
   const rated = payload.fixtures.filter((fixture) => fixture && fixture.rated === true);
