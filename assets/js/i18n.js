@@ -69,6 +69,8 @@
     xg_label: ["xG", "xG"],
     value_label: ["Value edge", "Valeur"],
     no_value: ["No positive edge at the available prices.", "Aucune valeur positive aux cotes disponibles."],
+    odds_timing_unverified: ["Odds shown for reference only: OMEGA cannot verify they were retrieved before kick-off, so no value signal is published.", "Cotes affichées à titre indicatif : OMEGA ne peut pas vérifier leur récupération avant le coup d'envoi ; aucun signal de valeur n'est publié."],
+    odds_retrieved_note: ["OMEGA retrieval time (not bookmaker quote time)", "Heure de récupération par OMEGA (pas l'heure de cotation du bookmaker)"],
     open_in_center: ["Open in Prediction Center →", "Ouvrir dans le centre de prédictions →"],
     split_title: ["Model split (1X2, home / draw / away)", "Répartition des modèles (1X2, dom. / nul / ext.)"],
     kickoff: ["Kick-off", "Coup d'envoi"],
