@@ -723,6 +723,10 @@ def build_news(predictions: list[dict], perf: dict, meta: dict, gate: dict) -> l
 
     vals = []
     for f in slate:
+        # Defense in depth: editorial value claims require explicit, validated
+        # pre-kickoff odds provenance, even if upstream payloads are malformed.
+        if (f.get("odds_provenance") or {}).get("eligible") is not True:
+            continue
         for v in f.get("value", []):
             vals.append((v["ev"], f, v))
     vals.sort(key=lambda x: -x[0])
@@ -747,6 +751,10 @@ def build_news(predictions: list[dict], perf: dict, meta: dict, gate: dict) -> l
     # model vs market disagreements (upset watch) and draw watch
     disagree = []
     for f in slate:
+        # Market-disagreement highlights are odds-derived too; do not compare
+        # model probabilities with prices lacking pre-kickoff retrieval proof.
+        if (f.get("odds_provenance") or {}).get("eligible") is not True:
+            continue
         avg = next((b for b in f.get("books", []) if b["key"] == "avg"), None)
         if not avg:
             continue
