@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from omega.fetch import TeamResolver
 from omega.settlement import build_result_index, build_settlement_diagnostics, resolve_result
 from omega.validation import eligible_result_records
-from omega.update import settle_ledger, live_record
+from omega.update import settle_ledger, live_record, build_live_entry, add_new_live_forecasts
 
 
 class SettlementResolverTests(unittest.TestCase):
@@ -280,6 +280,57 @@ class SettlementResolverTests(unittest.TestCase):
         self.assertEqual(report["total_pending_checked"], 0)
         self.assertEqual(report["entries"], [])
 
+
+
+
+class LiveForecastSnapshotLifecycleTests(unittest.TestCase):
+    def fixture(self, **changes):
+        fixture = {
+            "id": "P1-immutable-snapshot",
+            "date_eat": "2026-12-30",
+            "kickoff_eat": "2026-12-30 18:00",
+            "kickoff_utc": "2026-12-30T15:00:00Z",
+            "comp": "P1", "league_en": "Primeira Liga", "league_fr": "Liga Portugal",
+            "home": "Home FC", "away": "Away FC", "selection_eligible": True,
+            "top_pick": {"pick": "1", "p": 0.61},
+            "safest": {"pick": "1X", "p": 0.82},
+            "probs": {"1x2": [0.61, 0.23, 0.16]},
+            "books": [{"key": "avg", "odds": [1.8, 3.5, 4.2]}],
+        }
+        fixture.update(changes)
+        return fixture
+
+    def test_new_entry_separates_snapshot_time_from_scheduled_freeze_boundary(self):
+        now = datetime(2026, 12, 29, 12, 0, tzinfo=timezone.utc)
+        entry = build_live_entry(self.fixture(), now)
+        self.assertEqual(entry["added_utc"], "2026-12-29T12:00:00Z")
+        self.assertEqual(entry["forecast_snapshot_utc"], "2026-12-29T12:00:00Z")
+        self.assertEqual(entry["scheduled_freeze_utc"], "2026-12-30T15:00:00Z")
+        self.assertEqual(entry["kickoff_utc"], entry["scheduled_freeze_utc"])
+        self.assertEqual(entry["p1x2"], [0.61, 0.23, 0.16])
+
+    def test_refresh_never_overwrites_existing_fixture_snapshot(self):
+        now = datetime(2026, 12, 29, 12, 0, tzinfo=timezone.utc)
+        original = build_live_entry(self.fixture(), now)
+        original_copy = dict(original)
+        revised_fixture = self.fixture(
+            top_pick={"pick": "2", "p": 0.99},
+            safest={"pick": "2", "p": 0.99},
+            probs={"1x2": [0.01, 0.0, 0.99]},
+            kickoff_utc="2026-12-30T16:00:00Z",
+        )
+        refreshed = add_new_live_forecasts(
+            [original], [revised_fixture], datetime(2026, 12, 29, 13, 0, tzinfo=timezone.utc)
+        )
+        self.assertEqual(len(refreshed), 1)
+        self.assertEqual(refreshed[0], original_copy)
+
+    def test_ineligible_fixture_is_not_added_to_live_ledger(self):
+        result = add_new_live_forecasts(
+            [], [self.fixture(selection_eligible=False)],
+            datetime(2026, 12, 29, 12, 0, tzinfo=timezone.utc),
+        )
+        self.assertEqual(result, [])
 
 
 
