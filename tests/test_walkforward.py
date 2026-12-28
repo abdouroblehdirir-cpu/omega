@@ -164,7 +164,7 @@ class CalibrationClassBalanceTests(unittest.TestCase):
 
 class MarketAggregationCountTests(unittest.TestCase):
     def test_safest_reliability_is_separated_by_selected_market(self):
-        from omega.engine import aggregate, MODEL_NAMES
+        from omega.engine import aggregate, MODEL_NAMES, league_skill_metrics
 
         def record(probabilities, home_goals, away_goals):
             return {
