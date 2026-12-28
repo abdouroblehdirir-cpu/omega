@@ -25,7 +25,7 @@ class EnsembleWeightingDiagnosticsTests(unittest.TestCase):
         self.assertEqual(diagnostics["learning_rate"], 22.0)
 
     def test_weighting_diagnostics_handles_empty_history(self):
-        diagnostics = E.weighting_diagnostics([], np.ones(6) / 6)
+        diagnostics = weighting_diagnostics([], np.ones(6) / 6)
         self.assertEqual(diagnostics["matches_used"], 0)
         self.assertIsNone(diagnostics["trained_through"])
 
