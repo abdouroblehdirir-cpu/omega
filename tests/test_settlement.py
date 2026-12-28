@@ -432,3 +432,27 @@ class LiveMetricValidationFlagTests(unittest.TestCase):
     def test_live_record_marks_its_aggregates_as_validated(self):
         record = live_record([], date(2026, 12, 25))
         self.assertIs(record["metrics_validated"], True)
+
+
+class LiveLedgerOddsMetricSuppressionTests(unittest.TestCase):
+    def test_legacy_unverified_clv_fields_never_enter_public_metrics(self):
+        entry = {
+            "status": "settled", "selection_eligible": True,
+            "settlement_verification": "independently_verified",
+            "date_eat": "2026-12-22", "score": [2, 0],
+            "p1x2": [0.7, 0.2, 0.1], "top_hit": True,
+            "safest_hit": True, "brier": 0.14,
+            "logloss": -math.log(0.7),
+            # Legacy fields are intentionally untrusted: retrieval/poll times
+            # are not bookmaker quote timestamps or verified closing prices.
+            "open_odds_avg": [1.8, 3.5, 4.2],
+            "closing_odds_avg": [1.7, 3.6, 4.4],
+            "clv": 0.125,
+        }
+        record = live_record([entry], date(2026, 12, 24))
+        self.assertEqual(record["settled"], 1)
+        self.assertNotIn("clv", record)
+        self.assertNotIn("clv_n", record)
+        self.assertNotIn("clv_avg", record)
+        self.assertNotIn("clv_avg", record["rolling"]["d30"])
+
