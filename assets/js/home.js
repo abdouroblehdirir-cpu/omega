@@ -105,7 +105,9 @@
     const pendingLive = ledgerLive.filter((e) => e.status === "pending").slice().sort((a, b) => String(a.kickoff_eat || a.date_eat).localeCompare(String(b.kickoff_eat || b.date_eat)));
     const fp = pendingLive[0] || null;
     const firstKo = fp ? O.fmtDateShort(fp.date_eat) + (fp.kickoff_eat ? " · " + fp.kickoff_eat.slice(11) + " EAT" : "") : "—";
-    const liveMetricsValid = lr.metrics_validated === true;\n    const pend = liveMetricsValid ? (lr.pending || 0) : "—";\n    const settled = liveMetricsValid ? (lr.settled || 0) : "—";
+    const liveMetricsValid = lr.metrics_validated === true;
+    const pend = liveMetricsValid ? (lr.pending || 0) : "—";
+    const settled = liveMetricsValid ? (lr.settled || 0) : "—";
     const nextRated = (function () {
       const by = {};
       (pred.fixtures || []).forEach((f) => { if (renderableRatedFixture(f) && f.date_eat > sl.date) by[f.date_eat] = (by[f.date_eat] || 0) + 1; });
