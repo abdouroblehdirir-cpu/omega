@@ -24,8 +24,12 @@ class SettlementResolverTests(unittest.TestCase):
         ]
         self.index = build_result_index(self.history)
         self.resolver = TeamResolver(self.history)
-        self.entry = {"comp": "P1", "date_eat": "2026-12-22",
-                      "home": "Sporting Braga", "away": "Academico de Viseu"}
+        self.entry = {
+            "comp": "P1", "date_eat": "2026-12-22",
+            "home": "Sporting Braga", "away": "Academico de Viseu",
+            "top_pick": {"pick": "1"}, "safest": {"pick": "1X"},
+            "p1x2": [0.7, 0.2, 0.1],
+        }
 
     def test_conflicted_and_unclassified_scores_are_excluded_from_result_index(self):
         rows = [
@@ -152,7 +156,7 @@ class SettlementResolverTests(unittest.TestCase):
         )
         self.assertEqual(settled[0]["status"], "pending")
         self.assertEqual(
-            settled[0]["settlement_audit"]["reason"], "forecast_not_due"
+            settled[0]["settlement_audit"]["reason"], "kickoff_time_unverified"
         )
 
     def test_future_forecast_diagnostics_do_not_offer_prior_result_candidate(self):
