@@ -477,9 +477,9 @@ class WalkforwardTemporalBoundaryTests(unittest.TestCase):
         engine.advance_until(forecast_day)
 
         self.assertEqual(engine.idx, 2)
-        self.assertEqual(engine.team_history_count("Alpha"), 1)
-        self.assertEqual(engine.team_history_count("Beta"), 2)
-        self.assertEqual(engine.team_history_count("Gamma"), 1)
+        self.assertEqual(engine.team_history_count("Alpha", forecast_day), 1)
+        self.assertEqual(engine.team_history_count("Beta", forecast_day), 2)
+        self.assertEqual(engine.team_history_count("Gamma", forecast_day), 1)
         self.assertEqual(engine.total_days, [
             date(2026, 12, 1).toordinal(),
             date(2026, 12, 2).toordinal(),
