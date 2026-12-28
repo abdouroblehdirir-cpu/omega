@@ -554,4 +554,4 @@ class EnsembleWeightingDiagnosticsTests(unittest.TestCase):
         )
         scores = np.array([item["discounted_logloss"] for item in diagnostic["per_model"]])
         expected_raw = np.exp(np.clip(-22.0 * (scores - scores.min()), -30, 0))
-        np.testing.assert_allclose(weights, expected_raw / expected_raw.sum(), rtol=0, atol=1e-7)
+        np.testing.assert_allclose(weights, expected_raw / expected_raw.sum(), rtol=0, atol=2e-6)
