@@ -93,11 +93,16 @@
     if (!Number.isFinite(generated)) return { cls: "warn", key: "data_aging" };
     const ageMin = (Date.now() - generated) / 60000;
     if (ageMin < -5) return { cls: "warn", key: "data_aging" };
-    if (ageMin < 45) return m.pipeline_status === "degraded"
-      ? { cls: "warn", key: "data_degraded" }
-      : { cls: "ok", key: "data_fresh" };
+    if (ageMin < 45) return { cls: "ok", key: "data_fresh" };
     if (ageMin < 100) return { cls: "warn", key: "data_aging" };
     return { cls: "bad", key: "data_stale" };
+  }
+  function qualityStatus() {
+    const m = state.data.meta;
+    return m && m.pipeline_status === "degraded"
+      ? { cls: "warn", key: "data_degraded",
+          issues: Array.isArray(m.pipeline_issues) ? m.pipeline_issues.slice() : [] }
+      : null;
   }
   function howto(page) {
     const rows = I.D.howto;
@@ -244,6 +249,7 @@
   function headerHTML() {
     const p = state.page;
     const f = freshness();
+    const q = qualityStatus();
     const m = state.data.meta;
     const g = state.data.performance && state.data.performance.gate;
     const gateCls = g ? (g.ok ? "ok" : "bad") : "info";
@@ -265,6 +271,7 @@
       '<button type="button" data-lang="fr" class="' + (I.getLang() === "fr" ? "on" : "") + '" aria-pressed="' + (I.getLang() === "fr") + '">FR</button></div>' +
       '<div class="clock" title="' + esc(t("eat_zone")) + '"><span class="time" id="eat-time">--:--:--</span><span class="date" id="eat-date">EAT · UTC+3</span></div>' +
       '<span class="badge ' + f.cls + '" id="fresh-badge" title="' + esc(m ? t("updated", { t: m.generated_at_eat }) : "") + '"><span class="dot" aria-hidden="true"></span><span id="fresh-text">' + esc(t(f.key)) + "</span></span>" +
+      (q ? '<span class="badge ' + q.cls + '" id="quality-badge" title="' + esc(q.issues.join(", ")) + '"><span class="dot" aria-hidden="true"></span>' + esc(t(q.key)) + '</span>' : "") +
       '<button type="button" class="icon-btn" id="refresh-btn" title="' + esc(t("refresh_now_title")) + '" aria-label="' + esc(t("refresh_now")) + '">↻</button>' +
       "</div></div>";
   }
@@ -297,6 +304,12 @@
     b.title = state.offline
       ? t(state.partial ? "partial_note" : "offline_note")
       : (m ? t("updated", { t: m.generated_at_eat }) : "");
+    const q = qualityStatus();
+    const qb = $("#quality-badge");
+    if (qb) {
+      qb.hidden = !q;
+      qb.title = q ? q.issues.join(", ") : "";
+    }
   }
   function updateCountdown() {
     const el = $("#countdown");
@@ -467,6 +480,6 @@
 
   window.OMEGA = {
     boot, loadData, rerender, state, $, $$, esc, pct, num, int, fair, asciiBar, pbar, stars, pickLabel, marketLabel,
-    lname, flag, fmtEAT, fmtEATShort, fmtDateShort, fmtEAT, toast, todayEAT, setTilt, howto, freshness, tickerText, renderFooter, renderHeader, bindChrome,
+    lname, flag, fmtEAT, fmtEATShort, fmtDateShort, fmtEAT, toast, todayEAT, setTilt, howto, freshness, qualityStatus, tickerText, renderFooter, renderHeader, bindChrome,
   };
 })();
