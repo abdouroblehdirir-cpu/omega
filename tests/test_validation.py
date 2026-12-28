@@ -760,7 +760,7 @@ class FixturePayloadProvenanceTests(unittest.TestCase):
             def fit_for(self, ordinal, force=False):
                 return True
 
-            def has_minimum_team_history(self, home, away):
+            def has_minimum_team_history(self, home, away, ordinal):
                 return False
 
         fixture = {
