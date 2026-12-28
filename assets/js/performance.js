@@ -405,9 +405,12 @@
     // Fail closed: show betting-return analytics only when the data pipeline
     // explicitly certifies that the historical prices were verified pre-kickoff.
     const valueVerified = v.status === "verified";
+    const valueHasUnverifiedRoi = typeof v.roi === "number" && Number.isFinite(v.roi);
     const valueBody = valueVerified
       ? valueBodyDetails
-      : '<p class="disclaimer">' + esc(t("value_note")) + "</p>";
+      : '<p class="disclaimer">' + esc(valueHasUnverifiedRoi
+          ? t("value_unverified_note", { roi: O.pct(v.roi), picks: O.int(v.picks || 0) })
+          : t("value_note")) + "</p>";
 
     // ---------------------------------------------------------- coverage
     const c = perf.counts || meta.counts || {};
@@ -571,7 +574,9 @@
       acc("models", t("sec_models"), modelsBody, '<span class="badge ok"><span class="dot"></span>' + (perf.models || []).length + "</span>") +
       acc("markets", t("sec_markets"), marketsBody, (function () { const sm = marketMetricsValid ? marketSource.find((x) => x.key === "safest") : null; return '<span class="badge hot"><span class="dot"></span>' + (sm && sm.hit_rate != null ? O.pct(sm.hit_rate) : "—") + "</span>"; })()) +
       acc("leagues", t("sec_leagues"), leaguesBody, '<span class="badge info"><span class="dot"></span>' + (perf.leagues || []).length + " leagues</span>") +
-      acc("value", t("sec_value"), valueBody, '<span class="badge ' + (valueVerified ? ((v.roi || 0) >= 0 ? "ok" : "warn") : "info") + '"><span class="dot"></span>ROI ' + (valueVerified && v.roi != null ? (v.roi >= 0 ? "+" : "") + O.pct(v.roi) : "—") + "</span>") +
+      acc("value", t("sec_value"), valueBody, '<span class="badge ' + (valueVerified ? ((v.roi || 0) >= 0 ? "ok" : "warn") : "info") + '"><span class="dot"></span>' + (valueVerified
+      ? "ROI " + (v.roi == null ? "—" : (v.roi >= 0 ? "+" : "") + O.pct(v.roi))
+      : (valueHasUnverifiedRoi ? esc(t("value_unverified_badge", { roi: O.pct(v.roi) })) : "ROI —")) + "</span>") +
       acc("coverage", t("sec_coverage"), coverageBody, '<span class="badge ' + (c.fixtures_verified ? "ok" : "warn") + '"><span class="dot"></span>' + O.int(c.fixtures_verified) + "/" + O.int(c.fixtures_total) + "</span>") +
       acc("ledger", t("sec_ledger"), ledgerBody, '<span class="badge info"><span class="dot"></span>' + (liveMetricsValid ? O.int(livePending) : "—") + " pending</span>") +
       acc("method", t("sec_method"), mBlocks, "") +
