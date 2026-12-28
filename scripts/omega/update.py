@@ -75,12 +75,15 @@ def feed_audit_fields(stats: dict) -> dict:
 
 def competition_engine_eligibility(by_comp: dict, comps: dict,
                                     minimum: int | None = None) -> tuple[set[str], dict]:
-    """Make the historical competition threshold explicit and report every exclusion."""
+    """Make the history threshold explicit and report every known competition, including zero-row cases."""
     threshold = C.MIN_COMPETITION_HISTORY_MATCHES if minimum is None else int(minimum)
     eligible = set()
     eligible_details = []
     excluded = []
-    for comp, rows in sorted(by_comp.items()):
+    # Include metadata-only competitions: otherwise leagues with no eligible
+    # results vanish from the coverage report instead of being counted as zero.
+    for comp in sorted(set(by_comp) | set(comps)):
+        rows = by_comp.get(comp) or []
         reasons = []
         if len(rows) < threshold:
             reasons.append("below_minimum_history")
@@ -93,7 +96,11 @@ def competition_engine_eligibility(by_comp: dict, comps: dict,
             eligible_details.append({"competition": comp, "eligible_matches": len(rows)})
     return eligible, {
         "minimum_eligible_matches": threshold,
-        "competitions_with_eligible_history": len(by_comp),
+        "competitions_in_metadata": len(comps),
+        "competitions_with_eligible_history": sum(bool(rows) for rows in by_comp.values()),
+        "competitions_with_zero_eligible_history": sum(
+            not bool(by_comp.get(comp)) for comp in comps
+        ),
         "competitions_modelled": len(eligible),
         "competitions_excluded": len(excluded),
         "eligible": eligible_details,
