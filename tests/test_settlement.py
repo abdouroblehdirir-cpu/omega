@@ -91,6 +91,56 @@ class SettlementResolverTests(unittest.TestCase):
         self.assertEqual(result["status"], "not_found")
         self.assertEqual(result["reason"], "no_matching_result")
 
+    def test_live_forecast_cannot_settle_before_exact_utc_kickoff(self):
+        pending = dict(
+            self.entry, id="P1-before-kickoff", date_eat="2026-12-22",
+            kickoff_utc="2026-12-22T18:00:00Z",
+            status="pending", selection_eligible=True,
+        )
+        settled = settle_ledger(
+            [pending], self.index, self.resolver, date(2026, 12, 22),
+            datetime(2026, 12, 22, 17, 59, 59, tzinfo=timezone.utc),
+        )
+        self.assertEqual(settled[0]["status"], "pending")
+        self.assertEqual(settled[0]["settlement_audit"]["reason"], "forecast_not_due_kickoff")
+
+    def test_live_forecast_at_exact_utc_kickoff_is_not_settled(self):
+        pending = dict(
+            self.entry, id="P1-at-kickoff", date_eat="2026-12-22",
+            kickoff_utc="2026-12-22T18:00:00Z",
+            status="pending", selection_eligible=True,
+        )
+        settled = settle_ledger(
+            [pending], self.index, self.resolver, date(2026, 12, 22),
+            datetime(2026, 12, 22, 18, 0, 0, tzinfo=timezone.utc),
+        )
+        self.assertEqual(settled[0]["status"], "pending")
+        self.assertEqual(settled[0]["settlement_audit"]["reason"], "forecast_not_due_kickoff")
+
+    def test_legacy_forecast_without_kickoff_time_waits_until_next_eat_day(self):
+        pending = dict(
+            self.entry, id="P1-legacy-same-day", date_eat="2026-12-22",
+            status="pending", selection_eligible=True,
+        )
+        settled = settle_ledger(
+            [pending], self.index, self.resolver, date(2026, 12, 22),
+            datetime(2026, 12, 22, 23, 59, 59, tzinfo=timezone.utc),
+        )
+        self.assertEqual(settled[0]["status"], "pending")
+        self.assertEqual(settled[0]["settlement_audit"]["reason"], "kickoff_time_unverified")
+
+    def test_live_forecast_can_settle_after_exact_utc_kickoff(self):
+        pending = dict(
+            self.entry, id="P1-after-kickoff", date_eat="2026-12-22",
+            kickoff_utc="2026-12-22T18:00:00Z",
+            status="pending", selection_eligible=True,
+        )
+        settled = settle_ledger(
+            [pending], self.index, self.resolver, date(2026, 12, 22),
+            datetime(2026, 12, 22, 18, 0, 1, tzinfo=timezone.utc),
+        )
+        self.assertEqual(settled[0]["status"], "settled")
+
     def test_future_forecast_remains_pending_in_live_ledger(self):
         pending = dict(
             self.entry, id="P1-future", date_eat="2026-12-24",
