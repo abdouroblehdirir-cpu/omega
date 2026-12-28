@@ -1,0 +1,20 @@
+name: OMEGA dispatch check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Dispatch omega.yml with the built-in token
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run omega.yml --ref main
+          echo "dispatch command accepted"
