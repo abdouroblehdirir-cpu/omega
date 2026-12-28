@@ -13,6 +13,23 @@ class ProductionWorkflowBranchSafetyTests(unittest.TestCase):
         deploy_job = workflow.split("  deploy:\n", 1)[1].split("\n  tick:", 1)[0]
         self.assertIn("if: github.ref == 'refs/heads/main'", deploy_job)
 
+    def test_pages_deployment_waits_for_successful_refresh_job(self):
+        workflow = Path(".github/workflows/omega.yml").read_text(encoding="utf-8")
+        deploy_job = workflow.split("  deploy:\\n", 1)[1].split("\\n  tick:", 1)[0]
+        self.assertIn("needs: update", deploy_job)
+        self.assertIn("uses: actions/deploy-pages@v4", deploy_job)
+
+    def test_refresh_and_artifact_steps_are_ordered_before_deployment(self):
+        workflow = Path(".github/workflows/omega.yml").read_text(encoding="utf-8")
+        update_job = workflow.split("  update:\\n", 1)[1].split("\\n  deploy:", 1)[0]
+        engine = update_job.index("Run OMEGA engine")
+        publish = update_job.index("Publish refreshed data to this repository")
+        stage = update_job.index("Stage static site")
+        upload = update_job.index("Upload site artifact")
+        self.assertLess(engine, publish)
+        self.assertLess(publish, stage)
+        self.assertLess(stage, upload)
+
     def test_refresh_chain_is_restricted_to_main(self):
         workflow = Path(".github/workflows/omega.yml").read_text(encoding="utf-8")
         tick_job = workflow.split("  tick:\n", 1)[1]
