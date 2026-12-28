@@ -1162,6 +1162,20 @@ def main() -> int:
         "weights": mw, "weighting": perf["weighting"], "calibration": calib, "gate_ok": gate_ok, "gate": gate,
         "current_season": perf["season_record"]["season"],
     }
+    meta["settlement_audit"] = {
+        key: value for key, value in settlement_diagnostics.items()
+        if key != "entries"
+    }
+    predictions_payload = {
+        "schema_version": 2,
+        "generated_at": meta["generated_at"], "today_eat": meta["today_eat"],
+        "dates": sorted({f["date_eat"] for f in fixtures_payload}),
+        "fixtures": fixtures_payload,
+    }
+    # Validate the complete prediction contract before writing any public
+    # snapshot in this output phase. A rejected payload must not leave meta or
+    # settlement diagnostics newer than the last good predictions snapshot.
+    validate_predictions_payload_contract(predictions_payload)
     sizes = {}
     sizes["settlement_audit"] = write_json(
         C.DATA_DIR / "settlement-audit.json", {
@@ -1169,18 +1183,7 @@ def main() -> int:
             **settlement_diagnostics,
         }
     )
-    meta["settlement_audit"] = {
-        key: value for key, value in settlement_diagnostics.items()
-        if key != "entries"
-    }
     sizes["meta"] = write_json(C.DATA_DIR / "meta.json", meta)
-    predictions_payload = {
-        "schema_version": 2,
-        "generated_at": meta["generated_at"], "today_eat": meta["today_eat"],
-        "dates": sorted({f["date_eat"] for f in fixtures_payload}),
-        "fixtures": fixtures_payload,
-    }
-    validate_predictions_payload_contract(predictions_payload)
     sizes["predictions"] = write_json(C.DATA_DIR / "predictions.json", predictions_payload)
     sizes["performance"] = write_json(C.DATA_DIR / "performance.json", perf)
     news = build_news(fixtures_payload, perf, meta, gate)
