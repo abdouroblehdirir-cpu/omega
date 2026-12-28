@@ -623,6 +623,34 @@ class RollingModelStabilityTests(unittest.TestCase):
         self.assertEqual(seasons["2025/26"]["status"], "ranked")
         self.assertAlmostEqual(competitions["A"]["league_baseline_logloss"], -np.log(0.45), places=5)
 
+    def test_competition_breakdown_normalizes_missing_keys_and_season_boundary(self):
+        from omega.engine import rolling_model_stability
+        from omega.models import MODEL_NAMES
+
+        def record(day, comp_marker):
+            item = {
+                "d": day, "hg": 1, "ag": 0,
+                "raw": [0.65, 0.20, 0.15],
+                "mp": [[0.70, 0.20, 0.10] for _ in MODEL_NAMES],
+            }
+            if comp_marker != "omitted":
+                item["c"] = comp_marker
+            return item
+
+        records = [
+            record("2025-06-30", None),
+            record("2025-07-01", ""),
+            record("2025-07-02", "omitted"),
+            record("2026-06-30", "A"),
+        ]
+        result = rolling_model_stability(records)
+        competitions = {item["competition"]: item for item in result["by_competition"]}
+        seasons = {item["season"]: item for item in result["by_season"]}
+        self.assertEqual(competitions["unknown"]["matches"], 3)
+        self.assertEqual(competitions["A"]["matches"], 1)
+        self.assertEqual(seasons["2024/25"]["matches"], 1)
+        self.assertEqual(seasons["2025/26"]["matches"], 3)
+
     def test_sparse_window_is_not_ranked(self):
         from omega.engine import rolling_model_stability
         from omega.models import MODEL_NAMES
