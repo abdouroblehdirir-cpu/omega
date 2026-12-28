@@ -21,6 +21,21 @@ BOOK_NAMES = {
 }
 
 
+def valid_decimal_odds(values, expected: int) -> bool:
+    """Accept only a complete, finite decimal-odds vector with prices above 1."""
+    return (
+        isinstance(values, (list, tuple))
+        and len(values) == expected
+        and all(
+            isinstance(value, (int, float))
+            and not isinstance(value, bool)
+            and math.isfinite(float(value))
+            and float(value) > 1.0
+            for value in values
+        )
+    )
+
+
 def odds_provenance(fx: dict) -> dict:
     """Fail closed unless OMEGA retrieved actual odds strictly before kickoff."""
     retrieved_raw = fx.get("odds_retrieved_at_utc")
@@ -29,13 +44,8 @@ def odds_provenance(fx: dict) -> dict:
     bks = fx.get("bookmakers") or {}
     ou = fx.get("ou25") or {}
 
-    def complete(values, expected):
-        return (isinstance(values, (list, tuple)) and len(values) == expected
-                and all(isinstance(v, (int, float)) and not isinstance(v, bool)
-                        and math.isfinite(float(v)) and float(v) > 1.0 for v in values))
-
-    has_odds = any(complete(values, 3) for values in bks.values()) or any(
-        complete(values, 2) for values in ou.values()
+    has_odds = any(valid_decimal_odds(values, 3) for values in bks.values()) or any(
+        valid_decimal_odds(values, 2) for values in ou.values()
     )
     eligible = False
     if has_odds and isinstance(retrieved_raw, str) and isinstance(kickoff_raw, str):
@@ -920,7 +930,7 @@ def fixture_payload(fx: dict, eng: CompEngine | None, meta: dict, weights: np.nd
     books = []
     for key in ("b365", "bf", "bv", "bw", "pp", "skb", "avg", "max"):
         od = bks.get(key)
-        if od and all(od):
+        if valid_decimal_odds(od, 3):
             inv = [1.0 / o for o in od]
             s = sum(inv)
             books.append({"key": key, "name": BOOK_NAMES[key], "odds": od,
@@ -930,7 +940,7 @@ def fixture_payload(fx: dict, eng: CompEngine | None, meta: dict, weights: np.nd
     ou_out = {}
     for key in ("b365", "avg", "max"):
         od = ou.get(key)
-        if od and all(od):
+        if valid_decimal_odds(od, 2):
             inv = [1.0 / o for o in od]; s = sum(inv)
             ou_out[key] = {"odds": od, "implied": [round(x / s, 4) for x in inv], "overround": round(s - 1.0, 4)}
     out["ou25_odds"] = ou_out
@@ -983,15 +993,17 @@ def fixture_payload(fx: dict, eng: CompEngine | None, meta: dict, weights: np.nd
     })
     # value board: calibrated probability vs best available price
     vals = []
-    ox = bks.get("max") or bks.get("avg")
-    if out["selection_eligible"] and out["odds_provenance"]["eligible"] and ox and all(ox):
+    ox = bks.get("max") if valid_decimal_odds(bks.get("max"), 3) else bks.get("avg")
+    if (out["selection_eligible"] and out["odds_provenance"]["eligible"]
+            and valid_decimal_odds(ox, 3)):
         for i, (lab, pr) in enumerate((("1", h), ("X", d_), ("2", a))):
             ev = pr * ox[i] - 1.0
             if ev > 0.005:
                 vals.append({"market": "1x2", "pick": lab, "p": round(pr, 4), "odds": ox[i],
                              "book": "Market maximum", "ev": round(ev, 4), "fair": _fair(pr)})
-    omx = ou.get("max") or ou.get("avg")
-    if out["selection_eligible"] and out["odds_provenance"]["eligible"] and omx and all(omx):
+    omx = ou.get("max") if valid_decimal_odds(ou.get("max"), 2) else ou.get("avg")
+    if (out["selection_eligible"] and out["odds_provenance"]["eligible"]
+            and valid_decimal_odds(omx, 2)):
         for lab, pr, od in (("O2.5", float(p[4]), omx[0]), ("U2.5", 1 - float(p[4]), omx[1])):
             ev = pr * od - 1.0
             if ev > 0.005:
