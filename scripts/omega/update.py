@@ -572,7 +572,7 @@ def _valid_settled_live_entry(entry: dict) -> bool:
         return False
     if entry.get("selection_eligible") is not True:
         return False
-    if entry.get("settlement_verification") not in {"single_source", "independently_verified"}:
+    if entry.get("settlement_verification") != "independently_verified":
         return False
     try:
         date_text = entry.get("date_eat")
