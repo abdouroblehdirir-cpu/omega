@@ -572,11 +572,30 @@ def _deduplicate_history_records(matches: list[dict]) -> list[dict]:
     grouped: dict[tuple, list[dict]] = {}
 
     def event_ids(row: dict) -> dict[str, str]:
-        return {
-            provider_key(provider): str(event_id).strip()
-            for provider, event_id in (row.get("_provider_event_ids") or {}).items()
-            if provider_key(provider) and str(event_id).strip()
+        grouped: dict[str, set[str]] = {}
+        for raw_provider, raw_event_id in (row.get("_provider_event_ids") or {}).items():
+            provider = provider_key(raw_provider)
+            event_id = str(raw_event_id or "").strip()
+            if provider and event_id:
+                grouped.setdefault(provider, set()).add(event_id)
+
+        conflicts = {
+            provider_key(provider)
+            for provider in (row.get("_provider_event_id_conflicts") or [])
+            if provider_key(provider)
         }
+        conflicts.update(provider for provider, values in grouped.items() if len(values) > 1)
+        normalized = {
+            provider: next(iter(values))
+            for provider, values in grouped.items()
+            if len(values) == 1 and provider not in conflicts
+        }
+        row["_provider_event_ids"] = dict(sorted(normalized.items()))
+        if conflicts:
+            row["_provider_event_id_conflicts"] = sorted(conflicts)
+            row["_result_verification"] = "conflict"
+            row["_result_conflict_reason"] = "provider_event_id_conflict"
+        return normalized
 
     for original in sorted(matches, key=lambda row: (
         row.get("date", ""), row.get("comp", ""), row.get("home", ""), row.get("away", ""),
