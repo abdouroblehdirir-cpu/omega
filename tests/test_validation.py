@@ -377,6 +377,32 @@ class HistoricalDuplicateScoreTests(unittest.TestCase):
             {(1, 0), (2, 0)},
         )
 
+    def test_provider_endpoint_aliases_without_event_ids_are_unresolved_duplicates(self):
+        rows = [
+            {
+                "comp": "D1", "date": "2025-08-22",
+                "home": "Bayern Munich", "away": "RB Leipzig",
+                "hg": 2, "ag": 0, "_result_source": "OpenLigaDB",
+                "_result_verification": "single_source",
+            },
+            {
+                "comp": "D1", "date": "2025-08-22",
+                "home": "Bayern Munich", "away": "RB Leipzig",
+                "hg": 2, "ag": 0, "_result_source": "openligadb_verification",
+                "_result_verification": "secondary_candidate",
+            },
+        ]
+        result = _deduplicate_history_records(rows)
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["_result_verification"],
+                         "unresolved_duplicate_primary")
+        self.assertEqual(result[0]["_result_conflict_reason"],
+                         "same_provider_duplicate_identity_unresolved")
+        self.assertEqual(
+            set(result[0]["_result_sources"]),
+            {"OpenLigaDB", "openligadb_verification"},
+        )
+
     def test_cross_provider_team_name_aliases_are_quarantined_not_double_counted(self):
         rows = [
             {
