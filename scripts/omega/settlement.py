@@ -93,8 +93,16 @@ def resolve_result(entry: dict, index: dict, resolver: TeamResolver,
     event_matches = {}
     event_identity_conflict = False
     for row in index.get(comp, []):
-        result_event_ids = row.get("_provider_event_ids") or {}
-        conflicted_providers = set(row.get("_provider_event_id_conflicts") or [])
+        result_event_ids = {
+            provider_key(provider): str(event_id).strip()
+            for provider, event_id in (row.get("_provider_event_ids") or {}).items()
+            if provider_key(provider) and str(event_id).strip()
+        }
+        conflicted_providers = {
+            provider_key(provider)
+            for provider in (row.get("_provider_event_id_conflicts") or [])
+            if provider_key(provider)
+        }
         for provider, event_id in forecast_event_ids.items():
             if provider in conflicted_providers:
                 event_identity_conflict = True
