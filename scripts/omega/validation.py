@@ -576,8 +576,10 @@ def reconcile_result_records(primary_matches: list[dict], secondary_matches: lis
                 and None not in secondary_score
                 and primary_score == secondary_score
             )
-            if not same_score or previous == "conflict":
+            if not same_score or previous == "conflict" or event_id_conflicts:
                 row["_result_verification"] = "conflict"
+                if event_id_conflicts and previous != "conflict":
+                    row["_result_conflict_reason"] = "provider_event_id_conflict"
             elif len(providers) >= 2:
                 row["_result_verification"] = "independently_verified"
                 row["_result_source"] = "+".join(sorted(sources))
