@@ -72,6 +72,45 @@ class OfflineThresholdExperimentTests(unittest.TestCase):
         self.assertIn("paired_logloss_delta_model_minus_baseline", first["intervals"])
         self.assertIn("paired_brier_delta_model_minus_baseline", first["intervals"])
 
+    def test_moving_block_bootstrap_is_deterministic_and_reports_block_method(self):
+        records = [
+            {"d": "2026-03-" + str(day).zfill(2), "hg": 1 if day % 2 else 0,
+             "ag": 0 if day % 2 else 1,
+             "p": [0.7, 0.2, 0.1] if day % 2 else [0.2, 0.2, 0.6],
+             "base": [0.4, 0.3, 0.3] if day % 2 else [0.3, 0.3, 0.4]}
+            for day in range(1, 21)
+        ]
+        first = U.walkforward_moving_block_bootstrap(records, samples=200, seed=23, block_length=3)
+        second = U.walkforward_moving_block_bootstrap(records, samples=200, seed=23, block_length=3)
+        self.assertEqual(first, second)
+        self.assertEqual(first["date_clusters"], 20)
+        self.assertEqual(first["block_length_observed_match_dates"], 3)
+        self.assertIn("paired_logloss_delta_model_minus_baseline", first["intervals"])
+        self.assertIn("overlapping circular blocks", first["interpretation"])
+
+    def test_moving_block_bootstrap_rejects_invalid_block_lengths(self):
+        records = [
+            {"d": "2026-03-" + str(day).zfill(2), "hg": 1, "ag": 0,
+             "p": [0.7, 0.2, 0.1], "base": [0.4, 0.3, 0.3]}
+            for day in range(1, 21)
+        ]
+        for block_length in (True, 1, 21, 2.5):
+            with self.subTest(block_length=block_length):
+                with self.assertRaises(ValueError):
+                    U.walkforward_moving_block_bootstrap(records, samples=100,
+                                                          block_length=block_length)
+
+    def test_moving_block_bootstrap_suppresses_small_cluster_intervals(self):
+        records = [
+            {"d": "2026-03-" + str(day).zfill(2), "hg": 1, "ag": 0,
+             "p": [0.7, 0.2, 0.1], "base": [0.4, 0.3, 0.3]}
+            for day in range(1, 20)
+        ]
+        result = U.walkforward_moving_block_bootstrap(records, samples=100, block_length=3)
+        self.assertEqual(result["date_clusters"], 19)
+        self.assertIsNone(result["intervals"])
+        self.assertEqual(result["reason"], "insufficient_match_date_clusters")
+
     def test_cluster_bootstrap_does_not_report_interval_for_one_date(self):
         records = [{
             "d": "2026-01-01", "hg": 1, "ag": 0,
