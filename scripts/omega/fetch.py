@@ -675,6 +675,9 @@ def _deduplicate_history_records(matches: list[dict]) -> list[dict]:
             existing["_provider_event_ids"] = dict(sorted(merged_ids.items()))
         if id_conflicts:
             existing["_provider_event_id_conflicts"] = sorted(id_conflicts)
+            if existing.get("_result_verification") not in {"conflict"}:
+                existing["_result_verification"] = "conflict"
+                existing["_result_conflict_reason"] = "provider_event_id_conflict"
 
         existing["_result_sources"] = sorted(sources)
         if existing.get("_result_verification") not in {
