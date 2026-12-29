@@ -355,6 +355,144 @@ def walkforward_moving_block_bootstrap(records: list[dict], samples: int = 1000,
     }
 
 
+
+def walkforward_competition_season_block_bootstrap(
+        records: list[dict], samples: int = 1000,
+        seed: int = 20261229, block_length: int = 3) -> dict:
+    """Paired moving-block intervals, resampling dates within each competition-season.
+
+    The observed competition-season strata and their match-count weights are
+    conditioned on. Blocks preserve within-stratum date order; cross-competition
+    same-date dependence is not preserved by this stratified design.
+    """
+    if isinstance(block_length, bool) or not isinstance(block_length, int) or block_length < 2:
+        raise ValueError("block length must be an integer of at least 2")
+    if isinstance(samples, bool) or not isinstance(samples, int) or samples < 100:
+        raise ValueError("bootstrap samples must be an integer of at least 100")
+    if isinstance(seed, bool) or not isinstance(seed, int):
+        raise ValueError("bootstrap seed must be an integer")
+    if not isinstance(records, list):
+        raise ValueError("walk-forward records must be a list")
+
+    strata = defaultdict(lambda: defaultdict(list))
+    for index, record in enumerate(records):
+        if not isinstance(record, dict):
+            raise ValueError(f"walk-forward record at index {index} must be an object")
+        day = record.get("d")
+        comp = record.get("c")
+        if not isinstance(day, str):
+            raise ValueError(f"walk-forward record at index {index} has an invalid date key 'd'")
+        if not isinstance(comp, str) or not comp.strip():
+            raise ValueError(f"walk-forward record at index {index} has an invalid competition key 'c'")
+        try:
+            parsed_day = datetime.strptime(day, "%Y-%m-%d")
+        except ValueError as exc:
+            raise ValueError(f"walk-forward record at index {index} has an invalid ISO date") from exc
+        if parsed_day.strftime("%Y-%m-%d") != day:
+            raise ValueError(f"walk-forward record at index {index} has a non-canonical ISO date")
+        try:
+            p = np.asarray(record["p"][:3], dtype=float)
+            base = np.asarray(record["base"][:3], dtype=float)
+            raw_hg, raw_ag = record["hg"], record["ag"]
+            if (isinstance(raw_hg, bool) or isinstance(raw_ag, bool)
+                    or not isinstance(raw_hg, (int, float))
+                    or not isinstance(raw_ag, (int, float))
+                    or not math.isfinite(raw_hg) or not math.isfinite(raw_ag)
+                    or raw_hg < 0 or raw_ag < 0
+                    or not float(raw_hg).is_integer() or not float(raw_ag).is_integer()):
+                raise ValueError("scores must be finite non-negative integers")
+            hg, ag = int(raw_hg), int(raw_ag)
+        except (KeyError, TypeError, ValueError, IndexError, OverflowError) as exc:
+            raise ValueError(f"invalid walk-forward record at index {index}") from exc
+        if (p.shape != (3,) or base.shape != (3,) or not np.all(np.isfinite(p))
+                or not np.all(np.isfinite(base)) or np.any(p < 0) or np.any(base < 0)
+                or not np.isclose(p.sum(), 1.0) or not np.isclose(base.sum(), 1.0)):
+            raise ValueError(f"invalid probability vector at walk-forward record {index}")
+        outcome = 0 if hg > ag else (1 if hg == ag else 2)
+        onehot = np.zeros(3, dtype=float)
+        onehot[outcome] = 1.0
+        strata[(comp.strip(), E._season_of(day))][day].append((
+            -math.log(max(float(p[outcome]), 1e-9)),
+            -math.log(max(float(base[outcome]), 1e-9)),
+            float(np.square(p - onehot).sum()),
+            float(np.square(base - onehot).sum()),
+        ))
+
+    date_clusters = sum(len(days) for days in strata.values())
+    stratum_summary = [
+        {"competition": comp, "season": season, "date_clusters": len(days),
+         "matches": sum(len(rows) for rows in days.values())}
+        for (comp, season), days in sorted(strata.items())
+    ]
+    common = {
+        "method": "paired_competition_season_stratified_circular_moving_block_percentile_bootstrap",
+        "samples": samples, "seed": seed, "date_clusters": date_clusters,
+        "walkforward_matches": len(records), "strata": stratum_summary,
+        "stratum_count": len(strata), "block_length_observed_match_dates": block_length,
+        "confidence_level": 0.95,
+        "conditioning": "observed competition-season strata and their match-count weights",
+    }
+    if date_clusters < MIN_BOOTSTRAP_DATE_CLUSTERS:
+        return {**common, "intervals": None,
+                "reason": "insufficient_match_date_clusters",
+                "minimum_date_clusters": MIN_BOOTSTRAP_DATE_CLUSTERS}
+    underpowered = [
+        {"competition": comp, "season": season, "date_clusters": len(days)}
+        for (comp, season), days in sorted(strata.items())
+        if len(days) < block_length
+    ]
+    if underpowered:
+        return {**common, "intervals": None,
+                "reason": "insufficient_dates_in_competition_season_stratum",
+                "minimum_stratum_date_clusters": block_length,
+                "underpowered_strata": underpowered}
+
+    prepared = []
+    for key in sorted(strata):
+        days = sorted(strata[key])
+        daily = np.asarray([
+            np.sum(np.asarray(strata[key][day], dtype=float), axis=0) for day in days
+        ], dtype=float)
+        daily_n = np.asarray([len(strata[key][day]) for day in days], dtype=float)
+        prepared.append((daily, daily_n, len(days)))
+
+    rng = np.random.default_rng(seed)
+    sums = np.zeros((samples, 4), dtype=float)
+    counts = np.zeros(samples, dtype=float)
+    for daily, daily_n, n_days in prepared:
+        blocks_per_draw = math.ceil(n_days / block_length)
+        starts = rng.integers(0, n_days, size=(samples, blocks_per_draw))
+        offsets = np.arange(block_length)
+        indices = ((starts[:, :, None] + offsets) % n_days).reshape(samples, -1)[:, :n_days]
+        sums += daily[indices].sum(axis=1)
+        counts += daily_n[indices].sum(axis=1)
+    values = np.column_stack((
+        sums[:, 0] / counts, sums[:, 1] / counts,
+        sums[:, 2] / counts, sums[:, 3] / counts,
+        (sums[:, 0] - sums[:, 1]) / counts,
+        (sums[:, 2] - sums[:, 3]) / counts,
+    ))
+    names = ("model_logloss", "baseline_logloss", "model_brier",
+             "baseline_brier", "paired_logloss_delta_model_minus_baseline",
+             "paired_brier_delta_model_minus_baseline")
+    intervals = {}
+    for column, name in enumerate(names):
+        low, high = np.quantile(values[:, column], [0.025, 0.975])
+        intervals[name] = {"lower_95": round(float(low), 6),
+                           "upper_95": round(float(high), 6)}
+    return {
+        **common, "minimum_date_clusters": MIN_BOOTSTRAP_DATE_CLUSTERS,
+        "minimum_stratum_date_clusters": block_length, "intervals": intervals,
+        "interpretation": (
+            "Descriptive paired intervals resample overlapping circular blocks "
+            "within each competition-season, preserving within-stratum date order. "
+            "The observed competition-season mix and match-count weights are fixed. "
+            "Cross-competition same-date dependence is not preserved; the result "
+            "does not represent uncertainty over a different competition mix."
+        ),
+    }
+
+
 def competition_threshold_sensitivity(by_comp: dict, comps: dict, starts: dict,
                                        thresholds=(60, 90, 120, 150), log=print) -> dict:
     """Compare history thresholds and separately score their shared competition cohort.
@@ -403,6 +541,7 @@ def competition_threshold_sensitivity(by_comp: dict, comps: dict, starts: dict,
                 if n and baseline_brier is not None else None,
             "uncertainty": uncertainty,
             "serial_dependence_sensitivity": {str(length): walkforward_moving_block_bootstrap(records, block_length=length) for length in (2, 3, 5)},
+            "competition_season_dependence_sensitivity": {str(length): walkforward_competition_season_block_bootstrap(records, block_length=length) for length in (2, 3, 5)},
         }
 
     results = []
@@ -419,6 +558,7 @@ def competition_threshold_sensitivity(by_comp: dict, comps: dict, starts: dict,
         "league_baseline_logloss": None, "league_baseline_brier": None,
         "uncertainty": walkforward_cluster_bootstrap([]),
         "serial_dependence_sensitivity": {str(length): walkforward_moving_block_bootstrap([], block_length=length) for length in (2, 3, 5)},
+        "competition_season_dependence_sensitivity": {str(length): walkforward_competition_season_block_bootstrap([], block_length=length) for length in (2, 3, 5)},
     }
     return {
         "method": "independent_fresh_engine_walkforward_per_threshold",
