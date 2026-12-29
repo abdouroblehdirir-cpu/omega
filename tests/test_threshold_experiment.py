@@ -128,7 +128,8 @@ class OfflineThresholdExperimentTests(unittest.TestCase):
             records, samples=200, seed=31, block_length=3)
         self.assertEqual(first, second)
         self.assertEqual(first["stratum_count"], 2)
-        self.assertEqual(first["date_clusters"], 40)
+        self.assertEqual(first["date_clusters"], 20)
+        self.assertEqual(first["competition_season_date_clusters"], 40)
         self.assertEqual(
             {(row["competition"], row["season"]) for row in first["strata"]},
             {("L1", "2025/26"), ("L2", "2025/26")},
@@ -154,7 +155,9 @@ class OfflineThresholdExperimentTests(unittest.TestCase):
         self.assertIsNone(result["intervals"])
         self.assertEqual(
             result["reason"], "insufficient_dates_in_competition_season_stratum")
+        self.assertEqual(result["minimum_stratum_date_clusters"], 20)
         self.assertEqual(result["underpowered_strata"], [
+            {"competition": "L1", "season": "2025/26", "date_clusters": 20},
             {"competition": "L2", "season": "2025/26", "date_clusters": 1},
         ])
 
