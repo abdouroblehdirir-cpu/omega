@@ -55,6 +55,20 @@ class OfflineThresholdExperimentTests(unittest.TestCase):
         self.assertEqual(comps, bundle["competitions"])
         self.assertEqual(starts["L1"], U.E.day_ord(C.BACKTEST_START_MAIN))
 
+    def test_run_experiment_rejects_empty_or_nonpositive_thresholds(self):
+        bundle = self._bundle()
+        for thresholds in ((), (0,), (-1,), (True,)):
+            with self.subTest(thresholds=thresholds):
+                with self.assertRaisesRegex(ValueError, "positive integers"):
+                    run_experiment(bundle, "c" * 64, thresholds)
+
+    def test_run_experiment_rejects_malformed_competition_metadata(self):
+        bundle = self._bundle(competitions={"L1": "main"})
+        with patch.object(U, "competition_threshold_sensitivity") as run:
+            with self.assertRaisesRegex(ValueError, "metadata must be objects"):
+                run_experiment(bundle, "d" * 64, (1,))
+        run.assert_not_called()
+
     def test_run_experiment_rejects_eligible_competition_without_group(self):
         bundle = self._bundle(competitions={"L1": {"group": "unknown"}})
         with patch.object(U, "competition_threshold_sensitivity") as run:
