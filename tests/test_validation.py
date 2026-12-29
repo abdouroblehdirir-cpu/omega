@@ -377,6 +377,54 @@ class HistoricalDuplicateScoreTests(unittest.TestCase):
             {(1, 0), (2, 0)},
         )
 
+    def test_same_event_id_score_correction_is_quarantined_and_both_scores_retained(self):
+        original = {
+            "comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
+            "away": "RB Leipzig", "hg": 2, "ag": 0,
+            "_result_source": "OpenLigaDB",
+            "_result_verification": "single_source",
+            "_provider_event_ids": {"openligadb": "match-987"},
+        }
+        corrected = dict(
+            original, hg=1, ag=0,
+            _result_verification="secondary_candidate",
+        )
+        result = _deduplicate_history_records([original, corrected])
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["_result_verification"], "conflict")
+        self.assertEqual(
+            result[0]["_result_conflict_reason"],
+            "duplicate_fixture_score_disagreement",
+        )
+        self.assertEqual(
+            {(item["hg"], item["ag"])
+             for item in result[0]["_duplicate_score_observations"]},
+            {(1, 0), (2, 0)},
+        )
+        self.assertEqual(
+            result[0]["_provider_event_ids"], {"openligadb": "match-987"}
+        )
+
+    def test_distinct_provider_correction_does_not_reverify_previous_conflict(self):
+        primary = [{
+            "comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
+            "away": "RB Leipzig", "hg": 2, "ag": 0,
+            "_result_source": "football-data.co.uk",
+            "_result_verification": "conflict",
+            "_result_conflict_reason": "duplicate_fixture_score_disagreement",
+        }]
+        secondary = [{
+            "comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
+            "away": "RB Leipzig", "hg": 2, "ag": 0,
+            "_result_source": "OpenLigaDB",
+        }]
+        row = reconcile_result_records(primary, secondary)[0]
+        self.assertEqual(row["_result_verification"], "conflict")
+        self.assertEqual(
+            row["_result_conflict_reason"],
+            "duplicate_fixture_score_disagreement",
+        )
+
     def test_matching_duplicates_preserve_provider_provenance(self):
         row = {"comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
                "away": "RB Leipzig", "hg": 2, "ag": 0,
