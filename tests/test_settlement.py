@@ -201,6 +201,33 @@ class SettlementResolverTests(unittest.TestCase):
         self.assertEqual(result["reason"], "multiple_result_event_identities")
         self.assertEqual(result["candidate_count"], 2)
 
+    def test_exact_event_id_with_reversed_home_away_is_not_settled(self):
+        reversed_row = dict(
+            self.history[0], home="Academico de Viseu", away="Sporting Braga",
+            _provider_event_ids={"openligadb": "match-77"},
+        )
+        entry = dict(self.entry, source_evidence=[{
+            "provider": "openligadb", "provider_event_id": "match-77",
+        }])
+        result = resolve_result(
+            entry, build_result_index([reversed_row]),
+            TeamResolver([reversed_row]),
+        )
+        self.assertEqual(result["status"], "ambiguous")
+        self.assertEqual(result["reason"], "provider_event_team_mismatch")
+
+    def test_date_fallback_does_not_match_reversed_home_away_result(self):
+        reversed_row = dict(
+            self.history[0], home="Academico de Viseu", away="Sporting Braga",
+        )
+        result = resolve_result(
+            dict(self.entry, source_evidence=[]),
+            build_result_index([reversed_row]),
+            TeamResolver([reversed_row]),
+        )
+        self.assertEqual(result["status"], "not_found")
+        self.assertEqual(result["reason"], "no_matching_result")
+
     def test_rescheduled_event_id_blocks_stale_in_window_date_fallback(self):
         original = dict(
             self.history[0],
