@@ -605,6 +605,46 @@ def _deduplicate_history_records(matches: list[dict]) -> list[dict]:
             row["_result_conflict_reason"] = "provider_event_id_conflict"
         return normalized
 
+    # Different feeds can spell the same club differently. Exact-string
+    # grouping alone would then train the same dated fixture twice. Treat
+    # normalized-team collisions as review-only unless provider event identity
+    # can safely establish that the observations are the same event.
+    normalized_fixture_rows: dict[tuple, list[dict]] = {}
+    for observation in matches:
+        comp = str(observation.get("comp") or "").strip()
+        day = str(observation.get("date") or "").strip()
+        home = str(observation.get("home") or "").strip()
+        away = str(observation.get("away") or "").strip()
+        if not all((comp, day, home, away)):
+            continue
+        normalized_key = (comp, day, norm_team(home), norm_team(away))
+        normalized_fixture_rows.setdefault(normalized_key, []).append(observation)
+
+    normalized_alias_conflicts: dict[tuple, list[dict]] = {}
+    for normalized_key, observations in normalized_fixture_rows.items():
+        raw_pairs = {(str(row.get("home") or ""), str(row.get("away") or ""))
+                     for row in observations}
+        if len(raw_pairs) < 2:
+            continue
+        # Distinct IDs from the same provider are evidence of distinct events;
+        # do not collapse or quarantine that explicit distinction.
+        provider_ids: dict[str, set[str]] = {}
+        for observation in observations:
+            for provider, event_id in event_ids(dict(observation)).items():
+                provider_ids.setdefault(provider, set()).add(event_id)
+        if any(len(ids) > 1 for ids in provider_ids.values()):
+            continue
+        score_pairs = {
+            (_goal_count(row.get("hg")), _goal_count(row.get("ag")))
+            for row in observations
+        }
+        if len(score_pairs) != 1 or None in next(iter(score_pairs)):
+            continue
+        normalized_alias_conflicts[normalized_key] = sorted(
+            [{"home": home, "away": away} for home, away in raw_pairs],
+            key=lambda item: (item["home"], item["away"]),
+        )
+
     # A stable provider event ID can reveal that the same fixture was
     # published under competing dates. Keep each observation, but quarantine
     # every row for that identity so a date correction cannot become two
@@ -652,6 +692,17 @@ def _deduplicate_history_records(matches: list[dict]) -> list[dict]:
             continue
         bucket = grouped.setdefault(key, [])
         incoming_ids = event_ids(row)
+        normalized_key = (
+            str(row.get("comp") or "").strip(),
+            str(row.get("date") or "").strip(),
+            norm_team(str(row.get("home") or "")),
+            norm_team(str(row.get("away") or "")),
+        )
+        alias_conflicts = normalized_alias_conflicts.get(normalized_key)
+        if alias_conflicts:
+            row["_result_verification"] = "conflict"
+            row["_result_conflict_reason"] = "normalized_team_identity_collision"
+            row["_normalized_team_identity_candidates"] = alias_conflicts
         date_conflicts = []
         identity_conflicts = []
         for provider, event_id in incoming_ids.items():
