@@ -207,6 +207,29 @@ class SettlementResolverTests(unittest.TestCase):
         self.assertEqual(result["status"], "ambiguous")
         self.assertEqual(result["reason"], "result_provenance_conflict")
 
+    def test_malformed_conflicted_result_remains_visible_for_manual_review(self):
+        rows = [dict(self.history[0], hg="not-a-score",
+                     _result_verification="conflict")]
+        index = build_result_index(rows)
+        self.assertEqual(len(index["P1"]), 1)
+        result = resolve_result(self.entry, index, self.resolver)
+        self.assertEqual(result["status"], "ambiguous")
+        self.assertEqual(result["reason"], "result_provenance_conflict")
+        self.assertEqual(result["invalid_score_candidate_count"], 1)
+        self.assertEqual(result["candidate_scores"], [])
+
+    def test_old_malformed_conflicted_result_is_not_auto_voided(self):
+        rows = [dict(self.history[0], ag=None, _result_verification="conflict")]
+        pending = dict(self.entry, id="P1-malformed-conflict-old", status="pending",
+                       selection_eligible=True)
+        settled = settle_ledger(
+            [pending], build_result_index(rows), self.resolver, date(2027, 1, 5),
+            datetime(2027, 1, 5, tzinfo=timezone.utc),
+        )
+        self.assertEqual(settled[0]["status"], "pending")
+        self.assertEqual(settled[0]["settlement_audit"]["reason"],
+                         "result_provenance_conflict")
+
     def test_old_unresolved_primary_duplicate_is_not_auto_voided(self):
         rows = [dict(self.history[0], _result_verification="unresolved_duplicate_primary")]
         pending = dict(self.entry, id="P1-unresolved-primary-old", status="pending",
