@@ -157,7 +157,7 @@ def resolve_result(entry: dict, index: dict, resolver: TeamResolver,
     # A matching score is not sufficient when its source reconciliation has
     # already identified a conflict or unresolved duplicate provider record.
     unsafe_provenance = {
-        "conflict", "unresolved_duplicate_secondary",
+        "conflict", "unresolved_duplicate_secondary", "unresolved_duplicate_primary",
     }
     if any(r.get("_result_verification") in unsafe_provenance for r in candidates):
         return {
