@@ -49,8 +49,25 @@ def load_bundle(path: Path) -> tuple[dict, str]:
 
 
 def run_experiment(bundle: dict, digest: str, thresholds: tuple[int, ...]) -> dict:
-    matches = bundle["matches"]
-    comps = bundle["competitions"]
+    if not isinstance(bundle, dict):
+        raise ValueError("history bundle must be an object")
+    if not isinstance(thresholds, (list, tuple)) or not thresholds:
+        raise ValueError("thresholds must contain positive integers")
+    if any(isinstance(value, bool) or not isinstance(value, int) or value <= 0
+           for value in thresholds):
+        raise ValueError("thresholds must contain positive integers")
+    matches = bundle.get("matches")
+    comps = bundle.get("competitions")
+    if not isinstance(matches, list):
+        raise ValueError("bundle.matches must be a list")
+    if not isinstance(comps, dict):
+        raise ValueError("bundle.competitions must be an object")
+    malformed_metadata = sorted(
+        str(comp) for comp, meta in comps.items() if not isinstance(meta, dict)
+    )
+    if malformed_metadata:
+        raise ValueError("competition metadata must be objects for: "
+                         + ", ".join(malformed_metadata))
     eligible = eligible_result_records(matches)
     by_comp: dict[str, list[dict]] = defaultdict(list)
     malformed_identity = 0
