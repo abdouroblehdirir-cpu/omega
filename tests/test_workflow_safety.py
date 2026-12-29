@@ -39,3 +39,15 @@ class ProductionWorkflowBranchSafetyTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class HistoricalAuditWorkflowSafetyTests(unittest.TestCase):
+    def test_manual_history_audit_is_read_only_and_integration_branch_only(self):
+        workflow = Path(".github/workflows/history-audit.yml").read_text(encoding="utf-8")
+        self.assertIn("workflow_dispatch:", workflow)
+        self.assertIn("if: github.ref == 'refs/heads/fix/reliability-mainline-clean-2026-12-29'", workflow)
+        self.assertIn("actions/cache/restore@v4", workflow)
+        self.assertNotIn("actions/cache@v4", workflow)
+        self.assertNotIn("scripts/omega/update.py", workflow)
+        self.assertNotIn("actions/deploy-pages", workflow)
+        self.assertNotIn("git push", workflow)
+        self.assertIn("scripts/omega/audit_history.py", workflow)
