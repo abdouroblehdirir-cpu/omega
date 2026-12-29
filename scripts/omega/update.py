@@ -281,6 +281,13 @@ def competition_threshold_sensitivity(by_comp: dict, comps: dict, starts: dict,
         "same_forecast_start_ordinals": True,
         "matched_cohort_competitions": sorted(common),
         "matched_cohort": matched,
+        "matched_cohort_interpretation": (
+            "Fixed reference cohort: every listed competition meets every tested "
+            "history threshold. Its metrics describe performance on unchanged "
+            "coverage; they are not a threshold-specific paired comparison. "
+            "Use the full-cohort threshold results to assess coverage/performance "
+            "trade-offs."
+        ),
         "thresholds": results,
     }
 
