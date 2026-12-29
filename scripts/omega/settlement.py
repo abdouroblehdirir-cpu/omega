@@ -174,6 +174,32 @@ def resolve_result(entry: dict, index: dict, resolver: TeamResolver,
                 "candidate_dates": sorted({str(row["date"]) for row in later_outside_window}),
             }
         return {"status": "not_found", "reason": "no_matching_result"}
+
+    # If an in-window result and a later result share the same provider-scoped
+    # event ID, they are observations of the same fixture, not two separate
+    # meetings. Without a forecast event ID, do not settle the stale date row.
+    def scoped_event_ids(row):
+        return {
+            (provider_key(provider), str(event_id).strip())
+            for provider, event_id in (row.get("_provider_event_ids") or {}).items()
+            if provider_key(provider) and str(event_id or "").strip()
+        }
+
+    candidate_ids = set().union(*(scoped_event_ids(row) for row in candidates))
+    rescheduled_rows = [
+        row for row in later_outside_window
+        if candidate_ids & scoped_event_ids(row)
+    ]
+    if rescheduled_rows:
+        return {
+            "status": "ambiguous",
+            "reason": "rescheduled_event_has_competing_dates",
+            "candidate_count": len(candidates) + len(rescheduled_rows),
+            "candidate_dates": sorted({
+                str(row["date"]) for row in candidates + rescheduled_rows
+            }),
+        }
+
     # A matching score is not sufficient when its source reconciliation has
     # already identified a conflict or unresolved duplicate provider record.
     unsafe_provenance = {
