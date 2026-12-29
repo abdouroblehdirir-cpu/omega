@@ -1607,6 +1607,35 @@ class HistoricalReconciliationTests(unittest.TestCase):
         self.assertEqual(row["_result_verification"], "conflict")
         self.assertEqual(row["_result_conflict_reason"], "provider_event_id_conflict")
 
+    def test_provider_alias_event_id_conflict_is_not_hidden_by_raw_alias_key(self):
+        primary = [dict(
+            self.primary[0],
+            _provider_event_ids={"openligadb_verification": "old-id"},
+        )]
+        secondary = [{
+            "comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
+            "away": "RB Leipzig", "hg": 6, "ag": 0,
+            "_provider_event_ids": {"openligadb": "new-id"},
+        }]
+        row = reconcile_result_records(primary, secondary)[0]
+        self.assertEqual(row["_provider_event_ids"], {})
+        self.assertEqual(row["_provider_event_id_conflicts"], ["openligadb"])
+        self.assertEqual(row["_result_verification"], "conflict")
+
+    def test_matching_provider_alias_event_id_is_normalized(self):
+        primary = [dict(
+            self.primary[0],
+            _provider_event_ids={"openligadb_verification": "match-42"},
+        )]
+        secondary = [{
+            "comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
+            "away": "RB Leipzig", "hg": 6, "ag": 0,
+            "_provider_event_ids": {"openligadb": "match-42"},
+        }]
+        row = reconcile_result_records(primary, secondary)[0]
+        self.assertEqual(row["_provider_event_ids"], {"openligadb": "match-42"})
+        self.assertNotIn("_provider_event_id_conflicts", row)
+
 
     def test_fractional_primary_score_cannot_be_independently_verified(self):
         primary = [dict(self.primary[0], hg=6.5)]
