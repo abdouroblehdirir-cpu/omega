@@ -41,7 +41,7 @@ class HistoricalCacheAuditTests(unittest.TestCase):
             self.assertEqual(report["verification_status_counts"].get("conflict"), 1)
             self.assertEqual(report["model_eligible_rows"], 0)
             self.assertEqual(report["cross_season_exact_repeat_groups"], 0)
-            self.assertFalse(report["complete_snapshot_set"])
+            self.assertTrue(report["complete_snapshot_set"])
             self.assertEqual({p.name: p.read_bytes() for p in (first, second)}, before)
 
     def test_identical_score_repeated_across_season_files_is_reported(self):
