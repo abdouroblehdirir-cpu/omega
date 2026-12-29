@@ -160,7 +160,8 @@ class OfflineThresholdExperimentTests(unittest.TestCase):
     def test_threshold_sensitivity_labels_common_cohort_as_fixed_reference(self):
         result = U.competition_threshold_sensitivity({}, {}, {}, thresholds=(1, 2))
         self.assertEqual(result["matched_cohort_competitions"], [])
-        self.assertIsNone(result["matched_cohort"]["serial_dependence_sensitivity"]["intervals"])
+        self.assertEqual(sorted(result["matched_cohort"]["serial_dependence_sensitivity"]), ["2", "3", "5"])
+        self.assertTrue(all(value["intervals"] is None for value in result["matched_cohort"]["serial_dependence_sensitivity"].values()))
         self.assertIn("Fixed reference cohort", result["matched_cohort_interpretation"])
         self.assertIn("not a threshold-specific paired comparison",
                       result["matched_cohort_interpretation"])
