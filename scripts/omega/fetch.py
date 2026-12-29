@@ -576,8 +576,17 @@ def _deduplicate_history_records(matches: list[dict]) -> list[dict]:
         for raw_provider, raw_event_id in (row.get("_provider_event_ids") or {}).items():
             provider = provider_key(raw_provider)
             event_id = str(raw_event_id or "").strip()
-            if provider and event_id:
+            # Canonicalize known endpoint aliases, but preserve opaque provider
+            # identifiers (for example "provider-a") as their original keys.
+            storage_provider = (
+                provider if provider in {"openligadb", "thesportsdb", "fixturedownload"}
+                else str(raw_provider or "").strip()
+            )
+            if provider and storage_provider and event_id:
                 grouped.setdefault(provider, set()).add(event_id)
+                # Keep the source's stable identifier for non-alias providers.
+                if storage_provider != provider:
+                    grouped.setdefault(storage_provider, set()).add(event_id)
 
         conflicts = {
             provider_key(provider)
