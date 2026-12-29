@@ -1414,6 +1414,18 @@ class ReversedFixtureDuplicateTests(unittest.TestCase):
         self.assertIn('"historical_records_total": len(matches)', source)
         self.assertIn('"historical_excluded_from_model": excluded_model_rows', source)
 
+class HistoricalResultConsumerBoundaryTests(unittest.TestCase):
+    def test_production_pipeline_routes_model_consumers_through_eligible_history(self):
+        source = (Path(__file__).resolve().parents[1] / "scripts/omega/update.py").read_text()
+        self.assertIn("model_matches = eligible_result_records(matches)", source)
+        self.assertIn("for m in model_matches:", source)
+        self.assertIn("fixtures, fix_status = collect_fixtures(matches, now)", source)
+        self.assertIn("results_index = build_result_index(model_matches)", source)
+        self.assertIn("settlement_resolver = F.TeamResolver(model_matches)", source)
+        self.assertIn("records, weights, calib, buffer = E.run_walkforward(engines, starts, log)", source)
+        self.assertIn("engines[c] = E.CompEngine(c, rows)", source)
+        self.assertIn('"historical_excluded_from_model": excluded_model_rows', source)
+
 class ResultProvenanceTests(unittest.TestCase):
     def test_invalid_scores_are_excluded_from_model_eligibility(self):
         from omega.validation import eligible_result_records, result_provenance_summary
