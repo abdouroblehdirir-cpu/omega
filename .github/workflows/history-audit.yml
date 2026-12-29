@@ -40,7 +40,7 @@ jobs:
         shell: bash
         run: |
           set +e
-          python scripts/omega/audit_history.py --cache-dir .cache --output historical-audit-report.json
+          PYTHONPATH=scripts python -m omega.audit_history --cache-dir .cache --output historical-audit-report.json
           status=$?
           echo "audit_exit_code=$status" >> "$GITHUB_OUTPUT"
           if [ "$status" -eq 2 ]; then
