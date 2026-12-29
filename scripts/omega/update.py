@@ -244,6 +244,117 @@ def walkforward_cluster_bootstrap(records: list[dict], samples: int = 1000,
     }
 
 
+
+def walkforward_moving_block_bootstrap(records: list[dict], samples: int = 1000,
+                                       seed: int = 20261229, block_length: int = 3) -> dict:
+    """Paired circular moving-block bootstrap over chronological match-date clusters.
+
+    Each date remains an indivisible cluster. Consecutive observed match dates
+    are sampled in overlapping blocks to retain short-range serial dependence.
+    The sequence is ordered by observed match date (not calendar-day distance);
+    this is a sensitivity analysis, not a correction for season or competition
+    dependence. The caller should compare several block lengths.
+    """
+    if isinstance(block_length, bool) or not isinstance(block_length, int) or block_length < 2:
+        raise ValueError("block length must be an integer of at least 2")
+    if isinstance(samples, bool) or not isinstance(samples, int) or samples < 100:
+        raise ValueError("bootstrap samples must be an integer of at least 100")
+    if isinstance(seed, bool) or not isinstance(seed, int):
+        raise ValueError("bootstrap seed must be an integer")
+    if not isinstance(records, list):
+        raise ValueError("walk-forward records must be a list")
+    clusters = defaultdict(list)
+    for index, record in enumerate(records):
+        if not isinstance(record, dict):
+            raise ValueError(f"walk-forward record at index {index} must be an object")
+        day = record.get("d")
+        if not isinstance(day, str):
+            raise ValueError(f"walk-forward record at index {index} has an invalid date key 'd'")
+        try:
+            parsed_day = datetime.strptime(day, "%Y-%m-%d")
+        except ValueError as exc:
+            raise ValueError(f"walk-forward record at index {index} has an invalid ISO date") from exc
+        if parsed_day.strftime("%Y-%m-%d") != day:
+            raise ValueError(f"walk-forward record at index {index} has a non-canonical ISO date")
+        try:
+            p = np.asarray(record["p"][:3], dtype=float)
+            base = np.asarray(record["base"][:3], dtype=float)
+            raw_hg, raw_ag = record["hg"], record["ag"]
+            if (isinstance(raw_hg, bool) or isinstance(raw_ag, bool)
+                    or not isinstance(raw_hg, (int, float))
+                    or not isinstance(raw_ag, (int, float))
+                    or not math.isfinite(raw_hg) or not math.isfinite(raw_ag)
+                    or raw_hg < 0 or raw_ag < 0
+                    or not float(raw_hg).is_integer() or not float(raw_ag).is_integer()):
+                raise ValueError("scores must be finite non-negative integers")
+            hg, ag = int(raw_hg), int(raw_ag)
+        except (KeyError, TypeError, ValueError, IndexError, OverflowError) as exc:
+            raise ValueError(f"invalid walk-forward record at index {index}") from exc
+        if (p.shape != (3,) or base.shape != (3,) or not np.all(np.isfinite(p))
+                or not np.all(np.isfinite(base)) or np.any(p < 0) or np.any(base < 0)
+                or not np.isclose(p.sum(), 1.0) or not np.isclose(base.sum(), 1.0)):
+            raise ValueError(f"invalid probability vector at walk-forward record {index}")
+        outcome = 0 if hg > ag else (1 if hg == ag else 2)
+        onehot = np.zeros(3, dtype=float)
+        onehot[outcome] = 1.0
+        clusters[day].append((
+            -math.log(max(float(p[outcome]), 1e-9)),
+            -math.log(max(float(base[outcome]), 1e-9)),
+            float(np.square(p - onehot).sum()),
+            float(np.square(base - onehot).sum()),
+        ))
+    days = sorted(clusters)
+    n_days = len(days)
+    common = {
+        "method": "paired_circular_moving_match_date_block_percentile_bootstrap",
+        "samples": samples, "seed": seed, "date_clusters": n_days,
+        "walkforward_matches": len(records), "block_length_observed_match_dates": block_length,
+        "confidence_level": 0.95,
+    }
+    if n_days < MIN_BOOTSTRAP_DATE_CLUSTERS:
+        return {**common, "intervals": None,
+                "reason": "insufficient_match_date_clusters",
+                "minimum_date_clusters": MIN_BOOTSTRAP_DATE_CLUSTERS}
+    if block_length > n_days:
+        raise ValueError("block length cannot exceed the number of match-date clusters")
+    daily = np.asarray([
+        np.sum(np.asarray(clusters[day], dtype=float), axis=0) for day in days
+    ], dtype=float)
+    daily_n = np.asarray([len(clusters[day]) for day in days], dtype=float)
+    rng = np.random.default_rng(seed)
+    blocks_per_draw = math.ceil(n_days / block_length)
+    starts = rng.integers(0, n_days, size=(samples, blocks_per_draw))
+    offsets = np.arange(block_length)
+    indices = ((starts[:, :, None] + offsets) % n_days).reshape(samples, -1)[:, :n_days]
+    sums = daily[indices].sum(axis=1)
+    counts = daily_n[indices].sum(axis=1)
+    values = np.column_stack((
+        sums[:, 0] / counts, sums[:, 1] / counts,
+        sums[:, 2] / counts, sums[:, 3] / counts,
+        (sums[:, 0] - sums[:, 1]) / counts,
+        (sums[:, 2] - sums[:, 3]) / counts,
+    ))
+    names = ("model_logloss", "baseline_logloss", "model_brier",
+             "baseline_brier", "paired_logloss_delta_model_minus_baseline",
+             "paired_brier_delta_model_minus_baseline")
+    intervals = {}
+    for column, name in enumerate(names):
+        low, high = np.quantile(values[:, column], [0.025, 0.975])
+        intervals[name] = {"lower_95": round(float(low), 6),
+                           "upper_95": round(float(high), 6)}
+    return {
+        **common, "minimum_date_clusters": MIN_BOOTSTRAP_DATE_CLUSTERS,
+        "intervals": intervals,
+        "interpretation": (
+            "Descriptive paired intervals resample overlapping circular blocks "
+            "of consecutive observed match dates, preserving within-date clusters "
+            "and short-range sequence dependence. Blocks follow observed match-date "
+            "order, not calendar-day adjacency. Results depend on block length and "
+            "do not correct for cross-competition or season-level dependence."
+        ),
+    }
+
+
 def competition_threshold_sensitivity(by_comp: dict, comps: dict, starts: dict,
                                        thresholds=(60, 90, 120, 150), log=print) -> dict:
     """Compare history thresholds and separately score their shared competition cohort.
