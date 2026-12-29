@@ -246,3 +246,16 @@ def test_legacy_snapshot_distinguishes_unknown_eligibility_from_rejection():
     assert 'f.selection_eligible === false ? t("b_not_eligible") : t("b_eligibility_unavailable")' in source
     assert 'b_eligibility_unavailable: ["Eligibility unavailable", "Admissibilité indisponible"]' in i18n
     assert 'b_eligibility_unavailable_note:' in i18n
+
+def test_performance_labels_fixed_july_june_window_not_universal_league_season():
+    root = Path(__file__).parents[1]
+    i18n = (root / "assets/js/i18n.js").read_text(encoding="utf-8")
+    update = (root / "scripts/omega/update.py").read_text(encoding="utf-8")
+    engine = (root / "scripts/omega/engine.py").read_text(encoding="utf-8")
+
+    assert 'Current July–June reporting window' in i18n
+    assert 'Fenêtre de référence juillet–juin en cours' in i18n
+    assert 'it is not the official season calendar for every competition' in i18n
+    assert 'ne correspond pas au calendrier officiel de chaque championnat' in i18n
+    assert 'cur_season = f"{season_start}-07-01"' in update
+    assert 'def _season_of(d: str)' in engine
