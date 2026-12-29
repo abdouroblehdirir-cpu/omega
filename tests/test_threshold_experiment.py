@@ -94,6 +94,21 @@ class OfflineThresholdExperimentTests(unittest.TestCase):
         self.assertIsNone(result["intervals"])
         self.assertEqual(result["minimum_date_clusters"], 20)
 
+    def test_cluster_bootstrap_rejects_non_object_rows_and_noncanonical_dates(self):
+        for records in ([None], [{"d": "2026-2-01"}], [{"d": "2026-02-30"}]):
+            with self.subTest(records=records):
+                with self.assertRaises(ValueError):
+                    U.walkforward_cluster_bootstrap(records, samples=100)
+
+    def test_cluster_bootstrap_rejects_fractional_boolean_and_string_scores(self):
+        for hg in (1.5, True, "1"):
+            with self.subTest(home_goals=hg):
+                with self.assertRaisesRegex(ValueError, "invalid walk-forward record"):
+                    U.walkforward_cluster_bootstrap([{
+                        "d": "2026-01-01", "hg": hg, "ag": 0,
+                        "p": [0.7, 0.2, 0.1], "base": [0.4, 0.3, 0.3],
+                    }], samples=100)
+
     def test_cluster_bootstrap_rejects_invalid_records(self):
         with self.assertRaisesRegex(ValueError, "valid date key"):
             U.walkforward_cluster_bootstrap([{"hg": 1, "ag": 0}], samples=100)
