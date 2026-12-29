@@ -55,6 +55,32 @@ class OfflineThresholdExperimentTests(unittest.TestCase):
         self.assertEqual(comps, bundle["competitions"])
         self.assertEqual(starts["L1"], U.E.day_ord(C.BACKTEST_START_MAIN))
 
+    def test_cluster_bootstrap_is_deterministic_and_preserves_paired_metrics(self):
+        records = [
+            {"d": "2026-01-01", "hg": 1, "ag": 0,
+             "p": [0.7, 0.2, 0.1], "base": [0.4, 0.3, 0.3]},
+            {"d": "2026-01-01", "hg": 0, "ag": 1,
+             "p": [0.2, 0.2, 0.6], "base": [0.3, 0.3, 0.4]},
+            {"d": "2026-01-08", "hg": 0, "ag": 0,
+             "p": [0.2, 0.6, 0.2], "base": [0.3, 0.4, 0.3]},
+        ]
+        first = U.walkforward_cluster_bootstrap(records, samples=200, seed=17)
+        second = U.walkforward_cluster_bootstrap(records, samples=200, seed=17)
+        self.assertEqual(first, second)
+        self.assertEqual(first["date_clusters"], 2)
+        self.assertEqual(first["walkforward_matches"], 3)
+        self.assertIn("paired_logloss_delta_model_minus_baseline", first["intervals"])
+        self.assertIn("paired_brier_delta_model_minus_baseline", first["intervals"])
+
+    def test_cluster_bootstrap_rejects_invalid_records(self):
+        with self.assertRaisesRegex(ValueError, "valid date key"):
+            U.walkforward_cluster_bootstrap([{"hg": 1, "ag": 0}], samples=100)
+        with self.assertRaisesRegex(ValueError, "normalized"):
+            U.walkforward_cluster_bootstrap([
+                {"d": "2026-01-01", "hg": 1, "ag": 0,
+                 "p": [0.8, 0.2, 0.2], "base": [0.4, 0.3, 0.3]}
+            ], samples=100)
+
     def test_run_experiment_rejects_empty_or_nonpositive_thresholds(self):
         bundle = self._bundle()
         for thresholds in ((), (0,), (-1,), (True,)):
