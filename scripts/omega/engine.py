@@ -658,6 +658,12 @@ def run_walkforward(engines: dict[str, CompEngine], starts: dict[str, int], log=
         z = -C.HEDGE_ETA * (dloss - dloss.min())
         w = np.exp(np.clip(z, -30, 0))
         weights = w / w.sum()
+    # The last walk-forward date has no following month boundary to trigger a
+    # calibration refit. Refresh once after all historical outcomes are known
+    # so live forecasts use every prior out-of-sample result, not a month-old fit.
+    if len(buffer) >= C.CALIB_MIN_SAMPLES:
+        calib = fit_calibration(buffer)
+        log(f"[calibration] final live refit: T={calib['T']} buffer={len(buffer)}")
     return records, weights, calib, buffer
 
 
