@@ -5,6 +5,25 @@
   const t = I.t;
   const $ = O.$, esc = O.esc;
 
+  function renderableRatedFixture(f) {
+    if (!f || f.rated !== true || f.selection_eligible !== true) return false;
+    const probability = (x) => typeof x === "number" && Number.isFinite(x) && x >= 0 && x <= 1;
+    const pair = (x) => Array.isArray(x) && x.length === 2 && typeof x[0] === "string" && probability(x[1]);
+    const p = f.probs, k = f.picks;
+    return !!p && Array.isArray(p["1x2"]) && p["1x2"].length === 3 &&
+      p["1x2"].every(probability) && !!p.dc && ["1X", "X2", "12"].every((x) => probability(p.dc[x])) &&
+      !!p.dnb && Array.isArray(p.dnb) && p.dnb.length === 2 && p.dnb.every(probability) &&
+      !!p.ou && ["1.5", "2.5", "3.5"].every((x) => Array.isArray(p.ou[x]) && p.ou[x].length === 2 && p.ou[x].every(probability)) &&
+      Array.isArray(p.btts) && p.btts.length === 2 && p.btts.every(probability) &&
+      !!f.xg && ["home", "away", "total"].every((x) => typeof f.xg[x] === "number" && Number.isFinite(f.xg[x])) &&
+      !!f.ratings && typeof f.ratings.elo_diff === "number" && Number.isFinite(f.ratings.elo_diff) &&
+      Array.isArray(f.top_scores) && f.top_scores.length > 0 && f.top_scores.every(pair) &&
+      !!f.top_pick && typeof f.top_pick.pick === "string" && probability(f.top_pick.p) &&
+      !!f.safest && typeof f.safest.pick === "string" && probability(f.safest.p) &&
+      typeof f.safest.fair === "number" && Number.isFinite(f.safest.fair) && f.safest.fair > 0 &&
+      !!k && ["ou15", "ou25", "ou35", "btts", "cs", "1x2", "dc", "dnb"].every((x) => pair(k[x]));
+  }
+
   function slate() {
     const pred = O.state.predictions;
     if (!pred || !pred.fixtures) return null;
@@ -12,31 +31,26 @@
     const dates = (pred.dates || []).slice().sort();
     const date = dates.includes(today) ? today : (dates.find((d) => d >= today) || dates[dates.length - 1] || today);
     const all = pred.fixtures.filter((f) => f.date_eat === date);
-    const rated = all.filter((f) => f.rated).sort((a, b) => (b.safest ? b.safest.p : 0) - (a.safest ? a.safest.p : 0));
+    const rated = all.filter(renderableRatedFixture).sort((a, b) => (b.safest ? b.safest.p : 0) - (a.safest ? a.safest.p : 0));
     return { date: date, isToday: date === today, all: all, rated: rated };
   }
 
   function shortPrice(s) { return s && s.fair != null && s.fair <= 1.15; }
 
-  // Top 7 for the slate: value picks join only when the walk-forward test shows ROI >= 0
-  // on a large sample. Otherwise the list is safest picks only.
-  function edgePicks(sl, valueOn) {
+  // Top 7 for the slate: positive value first, then best-priced safest picks.
+  function edgePicks(sl) {
     const used = new Set();
     const picks = [];
     const vals = [];
-    if (valueOn) {
-      sl.rated.forEach((f) => {
-        let best = null;
-        (f.value || []).forEach((v) => { if (!best || v.ev > best.ev) best = v; });
-        if (best && best.ev > 0) vals.push({ f: f, v: best });
-      });
-      vals.sort((a, b) => b.v.ev - a.v.ev);
-      vals.slice(0, 5).forEach((x) => { used.add(x.f.id); picks.push({ kind: "value", f: x.f, v: x.v }); });
-    }
-    const safe = sl.rated.slice().sort((a, b) => {
-      const sa = shortPrice(a.safest) ? 1 : 0, sb = shortPrice(b.safest) ? 1 : 0;
-      return sa - sb || b.safest.p - a.safest.p;
+    sl.rated.forEach((f) => {
+      let best = null;
+      (f.selection_eligible === true && f.odds_provenance && f.odds_provenance.eligible === true ? (f.value || []) : []).forEach((v) => { if (!best || v.ev > best.ev) best = v; });
+      if (best && best.ev > 0) vals.push({ f: f, v: best });
     });
+    vals.sort((a, b) => b.v.ev - a.v.ev);
+    vals.slice(0, 5).forEach((x) => { used.add(x.f.id); picks.push({ kind: "value", f: x.f, v: x.v }); });
+    // Do not label below-threshold predictions as safest homepage picks.
+    const safe = sl.rated.filter((f) => f.safest && f.safest.qualified === true).slice().sort((a, b) => b.safest.p - a.safest.p);
     for (let i = 0; i < safe.length && picks.length < 7; i++) {
       const f = safe[i];
       if (used.has(f.id)) continue;
@@ -96,38 +110,32 @@
     const gate = perf.gate || { ok: false, checks: [] };
     const slTitle = sl.isToday ? t("slate_today", { d: O.fmtDateShort(sl.date) }) : t("slate_next", { d: O.fmtDateShort(sl.date) });
     const verified = sl.all.filter((f) => f.verified);
-    const upcoming = pred.fixtures.filter((f) => f.verified && f.rated && f.date_eat >= sl.date).slice().sort((a, b) => String(a.kickoff_utc || "9").localeCompare(String(b.kickoff_utc || "9"))).slice(0, 8);
+    const upcoming = pred.fixtures.filter((f) => f.verified === true && renderableRatedFixture(f) && f.date_eat >= sl.date).slice().sort((a, b) => String(a.kickoff_utc || "9").localeCompare(String(b.kickoff_utc || "9"))).slice(0, 8);
     const newsItems = (news && news.items) || [];
     const models = (perf.models || []).slice().sort((a, b) => b.weight - a.weight);
-    const ledgerLive = (O.state.ledger && O.state.ledger.live) || [];
+    const ledgerLive = ((O.state.ledger && O.state.ledger.live) || []).filter((e) => e.selection_eligible === true);
     const pendingLive = ledgerLive.filter((e) => e.status === "pending").slice().sort((a, b) => String(a.kickoff_eat || a.date_eat).localeCompare(String(b.kickoff_eat || b.date_eat)));
     const fp = pendingLive[0] || null;
     const firstKo = fp ? O.fmtDateShort(fp.date_eat) + (fp.kickoff_eat ? " · " + fp.kickoff_eat.slice(11) + " EAT" : "") : "—";
-    const pend = lr.pending || 0, settled = lr.settled || 0;
+    const liveMetricsValid = lr.metrics_validated === true;
+    const pend = liveMetricsValid ? (lr.pending || 0) : "—";
+    const settled = liveMetricsValid ? (lr.settled || 0) : "—";
     const nextRated = (function () {
       const by = {};
-      (pred.fixtures || []).forEach((f) => { if (f.rated && f.date_eat > sl.date) by[f.date_eat] = (by[f.date_eat] || 0) + 1; });
+      (pred.fixtures || []).forEach((f) => { if (renderableRatedFixture(f) && f.date_eat > sl.date) by[f.date_eat] = (by[f.date_eat] || 0) + 1; });
       const ds = Object.keys(by).sort();
       return ds.find((d) => by[d] > sl.rated.length) || ds[0] || null;
     })();
+    const picks = edgePicks(sl);
     const sparseBlock = '<div class="card panel-cyan sparse-card"><h3 class="sparse-title">' + esc(t("sparse_thin_title")) + "</h3>" +
       "<p>" + esc(sl.all.length ? t("sparse_thin_text", { rated: sl.rated.length, total: sl.all.length, unrated: sl.all.length - sl.rated.length }) : t("sparse_none_text", { d: O.fmtDateShort(sl.date) })) + "</p>" +
       '<div class="fx-actions">' +
       (nextRated ? '<a class="btn small" href="prediction-center.html?date=' + encodeURIComponent(nextRated) + '">' + esc(t("home_next_rated_btn", { d: O.fmtDateShort(nextRated) })) + "</a>" : "") +
       '<a class="btn small ghost" href="prediction-center.html?date=' + encodeURIComponent(sl.date) + '">' + esc(t("nav_pred")) + " →</a>" +
       "</div></div>";
-    const liveRate = settled > 0 && lr.hit_lo != null && lr.hit_hi != null
-      ? O.pct(lr.hit_rate) + " (" + t("wilson_short", { lo: O.pct(lr.hit_lo, 0), hi: O.pct(lr.hit_hi, 0) }) + ")"
-      : O.pct(lr.hit_rate);
-    const liveLine = settled > 0
-      ? t("live_strip_settled", { settled: settled, hits: lr.hits || 0, rate: liveRate, pending: pend })
+    const liveLine = liveMetricsValid && settled > 0
+      ? t("live_strip_settled", { settled: settled, hits: lr.hits || 0, rate: O.pct(lr.hit_rate), pending: pend })
       : t("live_strip_started", { pending: pend, settled: settled });
-    const smallLine = settled > 0 && lr.small_sample ? '<p class="ls-sub">' + esc(t("small_sample_note", { n: settled })) + "</p>" : "";
-    const valuePerf = perf.value || {};
-    const valueOn = valuePerf.promoted != null ? !!valuePerf.promoted : (valuePerf.roi != null && valuePerf.roi >= 0 && (valuePerf.picks || 0) >= 500);
-    const valueRoiTxt = valuePerf.roi == null ? "—" : (valuePerf.roi >= 0 ? "+" : "") + O.pct(valuePerf.roi);
-    const valueOffNote = valueOn ? "" : '<p class="tbl-note"><b class="orange">' + esc(t("edge_value_off", { roi: valueRoiTxt, n: O.int(valuePerf.picks || 0) })) + "</b></p>";
-    const picks = edgePicks(sl, valueOn);
 
     main.innerHTML = "" +
       // ------------------------------------------------------------- hero
@@ -138,7 +146,7 @@
       '<p class="hero-sub" id="hero-sub"><span id="typed"></span><span class="cursor" aria-hidden="true">&nbsp;</span></p>' +
       '<div class="hero-cta"><a class="btn" href="#edge">' + esc(t("hero_cta1")) + '</a><a class="btn ghost" href="performance.html">' + esc(t("hero_cta2")) + "</a></div>" +
       '<p class="hero-trust">' + esc(t("hero_trust")) + "</p>" +
-      '<p class="last-run"><span class="dot-live" aria-hidden="true"></span><b>' + esc(t("last_run", { t: meta.generated_at_eat })) + "</b> · " +
+      '<p class="last-run"><span class="dot-live' + (O.state.offline ? " offline" : "") + '" aria-hidden="true"></span><b>' + esc(t("last_run", { t: meta.generated_at_eat })) + "</b>" + (O.state.offline ? '<span class="last-run-warning">' + esc(t(O.state.partial ? "partial_note" : "offline_note")) + "</span>" : "") + " · " +
       '<a href="data/meta.json">meta.json</a> · <a href="data/predictions.json">predictions.json</a></p>' +
       "</div>" +
       '<div class="hero-art" aria-hidden="true">' +
@@ -149,12 +157,11 @@
 
       // ------------------------------------------------ live track record
       '<section class="section live-strip-sec" id="live" aria-labelledby="live-strip-title">' +
-      '<div class="live-strip ' + (settled ? "has" : "waiting") + '">' +
+      '<div class="live-strip ' + (liveMetricsValid && settled > 0 ? "has" : "waiting") + '">' +
       '<div class="ls-main"><span class="kicker">▸ ' + esc(t("live_record_title")) + '</span>' +
       '<h2 class="ls-title" id="live-strip-title">' + esc(t("live_strip_title")) + "</h2>" +
       '<p class="ls-line">' + esc(liveLine) + "</p>" +
-      smallLine +
-      (settled ? "" : '<p class="ls-sub">' + esc(t("live_strip_first", { d: firstKo })) + "</p>") + "</div>" +
+      (liveMetricsValid && settled > 0 ? "" : '<p class="ls-sub">' + esc(t("live_strip_first", { d: firstKo })) + "</p>") + "</div>" +
       '<div class="ls-side">' +
       '<a class="badge ' + (gate.ok ? "ok" : "bad") + '" href="performance.html#gate"><span class="dot"></span>' + esc(t("gate_title")) + ": " + esc(gate.ok ? t("gate_pass_short") : t("gate_fail_short")) + "</a>" +
       '<span class="badge warn"><span class="dot"></span>' + pend + " " + esc(t("pending")) + "</span>" +
@@ -167,7 +174,6 @@
       (verified.length ? '<span class="badge info"><span class="dot"></span>' + esc(t("summary_verified", { n: verified.length })) + "</span>" : "") +
       "</div>" +
       '<p class="sec-sub">' + esc(t("today_edge_sub")) + "</p>" +
-      valueOffNote +
       (picks.length ? '<ol class="edge-list">' + picks.map(edgeRow).join("") + "</ol>" : sparseBlock) +
       '<div class="edge-foot"><a class="btn small ghost" href="prediction-center.html?date=' + encodeURIComponent(sl.date) + '">' + esc(t("edge_more")) + '</a><a class="btn small ghost" href="performance.html">' + esc(t("perf_link")) + "</a></div>" +
       "</section>" +

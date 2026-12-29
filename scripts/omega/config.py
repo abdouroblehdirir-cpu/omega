@@ -80,12 +80,15 @@ OPENFOOTBALL_SEASON = "2026-27"
 TSDB_KEY = "123"
 TSDB_DAYS_AHEAD = 2
 
-USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) OMEGA-Prediction-Engine/1.0"
+USER_AGENT = "OMEGA-Prediction-Engine/1.0 (+https://abdouroblehdirir-cpu.github.io/omega/)"
 EAT = "Africa/Nairobi"
 UK_TZ = "Europe/London"
 
 # --------------------------------------------------------------- fixtures ----
 FIXTURE_HORIZON_DAYS = 12     # show / predict fixtures in the next N days
+MIN_COMPETITION_HISTORY_MATCHES = 120  # minimum eligible results before a competition enters walk-forward
+MIN_TEAM_HISTORY_MATCHES = 5  # each side must have this many recent prior league matches to be rated
+TEAM_HISTORY_MAX_AGE_DAYS = 540  # ignore and reset team state after 18 months outside a competition
 
 # ------------------------------------------------------------ backtest -------
 BACKTEST_START_MAIN = "2024-08-01"    # walk-forward window, main divisions
@@ -103,7 +106,6 @@ FORM = {"alpha": 0.11, "league_alpha": 0.025, "xg_w": 0.5}
 # Ensemble / calibration
 HEDGE_ETA = 22.0          # learning rate of online ensemble weights
 CALIB_MIN_SAMPLES = 250   # below this, calibration is identity
-MARKET_SHRINK_MAX = 0.5   # market-consensus weight is fitted in [0, 0.5]: model families always keep >= 50%
 
 # Safest picks & value
 SAFEST_MIN_CONF = 0.70

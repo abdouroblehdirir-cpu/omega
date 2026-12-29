@@ -621,6 +621,8 @@ details.howto[open] > summary .chev { transform: rotate(90deg); }
 .last-run { margin: 8px 0 0; font-size: 13.5px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .last-run b { color: var(--text); font-weight: 400; }
 .dot-live { width: 8px; height: 8px; border-radius: 50%; background: var(--lime); display: inline-block; box-shadow: 0 0 5px rgba(184, 255, 60, 0.6); }
+.dot-live.offline { background: var(--orange); box-shadow: 0 0 5px rgba(255, 166, 77, 0.55); }
+.last-run-warning { color: var(--orange); }
 
 .live-strip { display: flex; gap: 16px; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 16px; border: 2px solid var(--line-strong); border-radius: var(--radius); background: linear-gradient(160deg, rgba(9, 34, 58, 0.88), rgba(18, 12, 56, 0.88)); box-shadow: var(--shadow-3d), inset 0 1px 0 rgba(255, 255, 255, 0.05); }
 .live-strip.has { border-color: rgba(184, 255, 60, 0.55); }
@@ -837,11 +839,7 @@ a:focus-visible, button:focus-visible, summary:focus-visible, select:focus-visib
   .ticker-track { font-size: 13px; gap: 28px; }
 }
 @media (max-width: 430px) {
-  .brand { gap: 5px; }
-  .brand-omega { font-size: 21px; }
-  .brand-name { display: inline; font-size: 8px; letter-spacing: 0.08em; }
-  .nav { gap: 4px; }
-  .nav a { font-size: 8px; padding: 11px 8px; }
+  .brand-name { display: none; }
   .gate-pill { font-size: 6.5px; padding: 5px 5px; }
   .edge-row { padding: 9px; }
   .what-grid { gap: 12px; }
