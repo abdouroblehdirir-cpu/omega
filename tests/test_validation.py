@@ -2457,3 +2457,26 @@ class PredictionSnapshotSchemaContractTests(unittest.TestCase):
         payload.pop("schema_version")
         with self.assertRaisesRegex(ValueError, "unsupported schema_version"):
             validate_predictions_payload_contract(payload)
+
+
+class ReversedResultOrientationReconciliationTests(unittest.TestCase):
+    def test_reversed_secondary_event_does_not_verify_primary_score(self):
+        primary = [{
+            "comp": "E0", "date": "2026-12-22",
+            "home": "Arsenal", "away": "Chelsea",
+            "hg": 2, "ag": 0,
+            "_result_source": "football-data",
+            "_result_verification": "single_source",
+            "_provider_event_ids": {"openligadb": "event-42"},
+        }]
+        secondary = [{
+            "comp": "E0", "date": "2026-12-22",
+            "home": "Chelsea", "away": "Arsenal",
+            "hg": 0, "ag": 2,
+            "_result_source": "openligadb",
+            "_provider_event_ids": {"openligadb": "event-42"},
+        }]
+        result = reconcile_result_records(primary, secondary)
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["_result_verification"], "single_source")
+        self.assertEqual(result[0]["_provider_event_ids"], {"openligadb": "event-42"})
