@@ -408,6 +408,35 @@ class HistoricalDuplicateScoreTests(unittest.TestCase):
             for row in result
         ))
 
+    def test_provider_event_id_reused_for_different_teams_is_quarantined(self):
+        first = {
+            "comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
+            "away": "RB Leipzig", "hg": 2, "ag": 0,
+            "_result_source": "OpenLigaDB", "_result_verification": "single_source",
+            "_provider_event_ids": {"openligadb": "reused-123"},
+        }
+        second = dict(first, home="Borussia Dortmund", away="Mainz 05",
+                      date="2026-02-14", hg=3, ag=1)
+        result = _deduplicate_history_records([first, second])
+        self.assertEqual(len(result), 2)
+        self.assertTrue(all(row["_result_verification"] == "conflict" for row in result))
+        self.assertTrue(all(row["_result_conflict_reason"] ==
+                            "provider_event_identity_collision" for row in result))
+
+    def test_provider_event_id_reused_across_competitions_is_quarantined(self):
+        first = {
+            "comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
+            "away": "RB Leipzig", "hg": 2, "ag": 0,
+            "_result_source": "OpenLigaDB", "_result_verification": "single_source",
+            "_provider_event_ids": {"openligadb": "reused-comp-456"},
+        }
+        second = dict(first, comp="DFB", date="2025-10-29", hg=1, ag=0)
+        result = _deduplicate_history_records([first, second])
+        self.assertEqual(len(result), 2)
+        self.assertTrue(all(row["_result_verification"] == "conflict" for row in result))
+        self.assertTrue(all(row["_result_conflict_reason"] ==
+                            "provider_event_identity_collision" for row in result))
+
     def test_same_event_id_score_correction_is_quarantined_and_both_scores_retained(self):
         original = {
             "comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
