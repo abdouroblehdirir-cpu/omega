@@ -402,7 +402,7 @@ def competition_threshold_sensitivity(by_comp: dict, comps: dict, starts: dict,
             "league_baseline_brier": round(float(baseline_brier) / n, 6)
                 if n and baseline_brier is not None else None,
             "uncertainty": uncertainty,
-            "serial_dependence_sensitivity": walkforward_moving_block_bootstrap(records),
+            "serial_dependence_sensitivity": {str(length): walkforward_moving_block_bootstrap(records, block_length=length) for length in (2, 3, 5)},
         }
 
     results = []
@@ -418,7 +418,7 @@ def competition_threshold_sensitivity(by_comp: dict, comps: dict, starts: dict,
         "logloss": None, "brier": None,
         "league_baseline_logloss": None, "league_baseline_brier": None,
         "uncertainty": walkforward_cluster_bootstrap([]),
-        "serial_dependence_sensitivity": walkforward_moving_block_bootstrap([]),
+        "serial_dependence_sensitivity": {str(length): walkforward_moving_block_bootstrap([], block_length=length) for length in (2, 3, 5)},
     }
     return {
         "method": "independent_fresh_engine_walkforward_per_threshold",
