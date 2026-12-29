@@ -81,7 +81,7 @@ def test_performance_settled_ledger_rows_require_result_provenance_and_metrics()
     source = (Path(__file__).parents[1] / "assets/js/performance.js").read_text(
         encoding="utf-8"
     )
-    assert '["single_source", "independently_verified"].includes(e.settlement_verification)' in source
+    assert 'e.settlement_verification !== "independently_verified"' in source
     assert 'typeof e.brier !== "number"' in source
     assert 'typeof e.logloss !== "number"' in source
     assert 'typeof e.top_hit !== "boolean"' in source
