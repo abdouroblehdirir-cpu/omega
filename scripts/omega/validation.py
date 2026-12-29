@@ -546,8 +546,26 @@ def reconcile_result_records(primary_matches: list[dict], secondary_matches: lis
             other = candidates[0]
             # Preserve provider-scoped event identity only when the exact
             # competition/date/team result row has one unambiguous counterpart.
-            event_ids = dict(row.get("_provider_event_ids") or {})
-            event_id_conflicts = set(row.get("_provider_event_id_conflicts") or [])
+            event_ids = {}
+            event_id_conflicts = {
+                provider_key(provider)
+                for provider in (row.get("_provider_event_id_conflicts") or [])
+                if provider_key(provider)
+            }
+            # Normalize the primary record before reconciliation. Provider
+            # aliases are one identity namespace; retaining raw alias keys can
+            # otherwise hide conflicting IDs or overwrite one nondeterministically.
+            for raw_provider, raw_event_id in (row.get("_provider_event_ids") or {}).items():
+                provider = provider_key(raw_provider)
+                event_id = str(raw_event_id or "").strip()
+                if not provider or not event_id or provider in event_id_conflicts:
+                    continue
+                previous_id = event_ids.get(provider)
+                if previous_id is not None and previous_id != event_id:
+                    event_ids.pop(provider, None)
+                    event_id_conflicts.add(provider)
+                else:
+                    event_ids[provider] = event_id
             for provider, event_id in (other.get("_provider_event_ids") or {}).items():
                 provider = provider_key(provider)
                 event_id = str(event_id).strip()
