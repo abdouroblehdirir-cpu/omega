@@ -1604,6 +1604,8 @@ class HistoricalReconciliationTests(unittest.TestCase):
         row = reconcile_result_records(primary, secondary)[0]
         self.assertEqual(row["_provider_event_ids"], {})
         self.assertEqual(row["_provider_event_id_conflicts"], ["openligadb"])
+        self.assertEqual(row["_result_verification"], "conflict")
+        self.assertEqual(row["_result_conflict_reason"], "provider_event_id_conflict")
 
 
     def test_fractional_primary_score_cannot_be_independently_verified(self):
