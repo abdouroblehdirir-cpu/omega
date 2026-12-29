@@ -57,7 +57,7 @@ class CompetitionCoverageAuditTests(unittest.TestCase):
         self.assertEqual([item["logloss"] for item in result["thresholds"]], [0.8, 0.8])
         self.assertEqual(sum(1 for call in calls if call[0] == "walkforward"), 3)
         self.assertEqual(result["method"], "independent_fresh_engine_walkforward_per_threshold")
-        self.assertEqual(result["matched_cohort_competitions"], ["league-b"])
+        self.assertEqual(result["matched_cohort_competitions"], ["league-a"])
         self.assertEqual(result["matched_cohort"]["competitions_modelled"], 1)
         self.assertEqual(result["matched_cohort"]["logloss"], 0.8)
 
