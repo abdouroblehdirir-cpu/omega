@@ -430,7 +430,8 @@ def walkforward_competition_season_block_bootstrap(
         "walkforward_matches": len(records), "strata": stratum_summary,
         "stratum_count": len(strata), "block_length_observed_match_dates": block_length,
         "confidence_level": 0.95,
-        "conditioning": "observed competition-season strata and their match-count weights",
+        "conditioning": "observed competition-season strata and fixed original match-count weights",
+        "stratum_weighting": "fixed_observed_match_count_share",
     }
     if date_clusters < MIN_BOOTSTRAP_DATE_CLUSTERS:
         return {**common, "intervals": None,
@@ -448,30 +449,38 @@ def walkforward_competition_season_block_bootstrap(
                 "underpowered_strata": underpowered}
 
     prepared = []
+    total_observed_matches = len(records)
     for key in sorted(strata):
         days = sorted(strata[key])
         daily = np.asarray([
             np.sum(np.asarray(strata[key][day], dtype=float), axis=0) for day in days
         ], dtype=float)
         daily_n = np.asarray([len(strata[key][day]) for day in days], dtype=float)
-        prepared.append((daily, daily_n, len(days)))
+        observed_matches = int(daily_n.sum())
+        prepared.append((daily, daily_n, len(days), observed_matches))
 
+    # Resample dates within each stratum, but combine stratum means using
+    # their original observed match shares. This conditions on the observed
+    # competition-season composition rather than allowing sampled date counts
+    # to change the stratum weights from draw to draw.
     rng = np.random.default_rng(seed)
-    sums = np.zeros((samples, 4), dtype=float)
-    counts = np.zeros(samples, dtype=float)
-    for daily, daily_n, n_days in prepared:
+    values = np.zeros((samples, 6), dtype=float)
+    for daily, daily_n, n_days, observed_matches in prepared:
         blocks_per_draw = math.ceil(n_days / block_length)
         starts = rng.integers(0, n_days, size=(samples, blocks_per_draw))
         offsets = np.arange(block_length)
         indices = ((starts[:, :, None] + offsets) % n_days).reshape(samples, -1)[:, :n_days]
-        sums += daily[indices].sum(axis=1)
-        counts += daily_n[indices].sum(axis=1)
-    values = np.column_stack((
-        sums[:, 0] / counts, sums[:, 1] / counts,
-        sums[:, 2] / counts, sums[:, 3] / counts,
-        (sums[:, 0] - sums[:, 1]) / counts,
-        (sums[:, 2] - sums[:, 3]) / counts,
-    ))
+        sampled_sums = daily[indices].sum(axis=1)
+        sampled_counts = daily_n[indices].sum(axis=1)
+        stratum_rates = np.column_stack((
+            sampled_sums[:, 0] / sampled_counts,
+            sampled_sums[:, 1] / sampled_counts,
+            sampled_sums[:, 2] / sampled_counts,
+            sampled_sums[:, 3] / sampled_counts,
+            (sampled_sums[:, 0] - sampled_sums[:, 1]) / sampled_counts,
+            (sampled_sums[:, 2] - sampled_sums[:, 3]) / sampled_counts,
+        ))
+        values += stratum_rates * (observed_matches / total_observed_matches)
     names = ("model_logloss", "baseline_logloss", "model_brier",
              "baseline_brier", "paired_logloss_delta_model_minus_baseline",
              "paired_brier_delta_model_minus_baseline")
@@ -486,7 +495,7 @@ def walkforward_competition_season_block_bootstrap(
         "interpretation": (
             "Descriptive paired intervals resample overlapping circular blocks "
             "within each competition-season, preserving within-stratum date order. "
-            "The observed competition-season mix and match-count weights are fixed. "
+            "The observed competition-season mix and original match-count weights are fixed. "
             "Cross-competition same-date dependence is not preserved; the result "
             "does not represent uncertainty over a different competition mix."
         ),
