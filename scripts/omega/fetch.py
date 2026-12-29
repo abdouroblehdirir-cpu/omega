@@ -758,10 +758,22 @@ def _deduplicate_history_records(matches: list[dict]) -> list[dict]:
             provider in existing_ids and existing_ids[provider] == event_id
             for provider, event_id in incoming_ids.items()
         )
-        same_source_repeat = bool(
-            set(existing.get("_result_sources") or [existing.get("_result_source", "unknown")])
-            & set(row.get("_result_sources") or [row.get("_result_source", "unknown")])
-        ) and not shared_event_id
+        existing_providers = {
+            provider_key(source)
+            for source in (existing.get("_result_sources") or
+                           [existing.get("_result_source", "unknown")])
+            if provider_key(source)
+        }
+        incoming_providers = {
+            provider_key(source)
+            for source in (row.get("_result_sources") or
+                           [row.get("_result_source", "unknown")])
+            if provider_key(source)
+        }
+        # Endpoint aliases are not independent feeds. Treat repeated rows
+        # from the same canonical provider as unresolved unless a shared event
+        # ID proves they are the same event.
+        same_source_repeat = bool(existing_providers & incoming_providers) and not shared_event_id
 
         existing_score = (_goal_count(existing.get("hg")), _goal_count(existing.get("ag")))
         incoming_score = (_goal_count(row.get("hg")), _goal_count(row.get("ag")))
