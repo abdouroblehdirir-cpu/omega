@@ -381,13 +381,13 @@ class HistoricalDuplicateScoreTests(unittest.TestCase):
         rows = [
             {
                 "comp": "D1", "date": "2025-08-22",
-                "home": "Bayern Munich", "away": "Bayer Leverkusen",
+                "home": "Bayer Leverkusen", "away": "Bayern München",
                 "hg": 2, "ag": 0, "_result_source": "football-data.co.uk",
                 "_result_verification": "single_source",
             },
             {
                 "comp": "D1", "date": "2025-08-22",
-                "home": "FC Bayern München", "away": "Bayer 04 Leverkusen",
+                "home": "Bayer 04 Leverkusen", "away": "Bayern Munchen",
                 "hg": 2, "ag": 0, "_result_source": "OpenLigaDB",
                 "_result_verification": "secondary_candidate",
             },
@@ -401,22 +401,22 @@ class HistoricalDuplicateScoreTests(unittest.TestCase):
         ))
         self.assertEqual(
             {(row["home"], row["away"]) for row in result},
-            {("Bayern Munich", "Bayer Leverkusen"),
-             ("FC Bayern München", "Bayer 04 Leverkusen")},
+            {("Bayer Leverkusen", "Bayern München"),
+             ("Bayer 04 Leverkusen", "Bayern Munchen")},
         )
 
     def test_distinct_same_provider_event_ids_preserve_normalized_alias_fixtures(self):
         rows = [
             {
                 "comp": "D1", "date": "2025-08-22",
-                "home": "Bayern Munich", "away": "Bayer Leverkusen",
+                "home": "Bayer Leverkusen", "away": "Bayern München",
                 "hg": 2, "ag": 0, "_result_source": "OpenLigaDB",
                 "_result_verification": "single_source",
                 "_provider_event_ids": {"openligadb": "fixture-a"},
             },
             {
                 "comp": "D1", "date": "2025-08-22",
-                "home": "FC Bayern München", "away": "Bayer 04 Leverkusen",
+                "home": "Bayer 04 Leverkusen", "away": "Bayern Munchen",
                 "hg": 2, "ag": 0, "_result_source": "OpenLigaDB",
                 "_result_verification": "single_source",
                 "_provider_event_ids": {"openligadb": "fixture-b"},
