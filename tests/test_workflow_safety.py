@@ -50,4 +50,4 @@ class HistoricalAuditWorkflowSafetyTests(unittest.TestCase):
         self.assertNotIn("scripts/omega/update.py", workflow)
         self.assertNotIn("actions/deploy-pages", workflow)
         self.assertNotIn("git push", workflow)
-        self.assertIn("scripts/omega/audit_history.py", workflow)
+        self.assertIn("omega.audit_history", workflow)
