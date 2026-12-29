@@ -193,6 +193,23 @@ def resolve_result(entry: dict, index: dict, resolver: TeamResolver,
                 for r in candidates
             ),
         }
+    # Distinct IDs from the same provider prove that same-day/same-score
+    # candidates are separate events, not duplicate observations. Without a
+    # forecast event ID, never choose between those double-header candidates.
+    provider_event_ids = defaultdict(set)
+    for candidate in candidates:
+        for provider, event_id in (candidate.get("_provider_event_ids") or {}).items():
+            provider = provider_key(provider)
+            event_id = str(event_id or "").strip()
+            if provider and event_id:
+                provider_event_ids[provider].add(event_id)
+    if any(len(event_ids) > 1 for event_ids in provider_event_ids.values()):
+        return {
+            "status": "ambiguous", "reason": "multiple_result_event_identities",
+            "candidate_count": len(candidates),
+            "candidate_dates": sorted({str(row["date"]) for row in candidates}),
+        }
+
     signatures = {(str(r["date"]), int(r["hg"]), int(r["ag"])) for r in candidates}
     scores = {(int(r["hg"]), int(r["ag"])) for r in candidates}
     if len(signatures) != 1 or len(scores) != 1:
