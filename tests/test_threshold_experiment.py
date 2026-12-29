@@ -91,6 +91,16 @@ class OfflineThresholdExperimentTests(unittest.TestCase):
                  "p": [0.8, 0.2, 0.2], "base": [0.4, 0.3, 0.3]}
             ], samples=100)
 
+    def test_threshold_sensitivity_labels_common_cohort_as_fixed_reference(self):
+        result = U.competition_threshold_sensitivity({}, {}, {}, thresholds=(1, 2))
+        self.assertEqual(result["matched_cohort_competitions"], [])
+        self.assertIn("Fixed reference cohort", result["matched_cohort_interpretation"])
+        self.assertIn("not a threshold-specific paired comparison",
+                      result["matched_cohort_interpretation"])
+        self.assertEqual([row["minimum_history_matches"] for row in result["thresholds"]],
+                         [1, 2])
+        self.assertTrue(all(row["walkforward_matches"] == 0 for row in result["thresholds"]))
+
     def test_threshold_sensitivity_rejects_non_integer_thresholds(self):
         for thresholds in ((True,), (60.5,), ("60",), (), (0,)):
             with self.subTest(thresholds=thresholds):
