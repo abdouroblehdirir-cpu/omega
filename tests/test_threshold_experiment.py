@@ -157,7 +157,6 @@ class OfflineThresholdExperimentTests(unittest.TestCase):
             result["reason"], "insufficient_dates_in_competition_season_stratum")
         self.assertEqual(result["minimum_stratum_date_clusters"], 20)
         self.assertEqual(result["underpowered_strata"], [
-            {"competition": "L1", "season": "2025/26", "date_clusters": 20},
             {"competition": "L2", "season": "2025/26", "date_clusters": 1},
         ])
 
