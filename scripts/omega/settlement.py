@@ -95,8 +95,7 @@ def resolve_result(entry: dict, index: dict, resolver: TeamResolver,
         conflicted_providers = set(row.get("_provider_event_id_conflicts") or [])
         for provider, event_id in forecast_event_ids.items():
             if provider in conflicted_providers:
-                if provider in result_event_ids:
-                    event_identity_conflict = True
+                event_identity_conflict = True
                 continue
             if str(result_event_ids.get(provider) or "").strip() == event_id:
                 event_matches.append((row, provider))
@@ -166,7 +165,11 @@ def resolve_result(entry: dict, index: dict, resolver: TeamResolver,
     unsafe_provenance = {
         "conflict", "unresolved_duplicate_secondary", "unresolved_duplicate_primary",
     }
-    if any(r.get("_result_verification") in unsafe_provenance for r in candidates):
+    if any(
+        r.get("_result_verification") in unsafe_provenance
+        or bool(r.get("_provider_event_id_conflicts"))
+        for r in candidates
+    ):
         return {
             "status": "ambiguous", "reason": "result_provenance_conflict",
             "candidate_count": len(candidates),
