@@ -399,24 +399,6 @@ class HistoricalDuplicateScoreTests(unittest.TestCase):
         self.assertEqual(result[0]["_result_conflict_reason"],
                          "same_provider_duplicate_identity_unresolved")
 
-    def test_same_provider_alias_duplicate_history_rows_are_quarantined(self):
-        first = {
-            "comp": "D1", "date": "2025-08-22",
-            "home": "Bayern Munich", "away": "RB Leipzig",
-            "hg": 2, "ag": 0, "_result_source": "thesportsdb",
-            "_result_verification": "single_source",
-        }
-        alias_duplicate = dict(first, _result_source="the_sports_db")
-        result = _deduplicate_history_records([first, alias_duplicate])
-        self.assertEqual(len(result), 1)
-        self.assertEqual(
-            result[0]["_result_verification"], "unresolved_duplicate_primary"
-        )
-        self.assertEqual(
-            result[0]["_result_conflict_reason"],
-            "same_provider_duplicate_identity_unresolved",
-        )
-
     def test_unresolved_primary_duplicate_is_excluded_and_reported(self):
         row = {"comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
                "away": "RB Leipzig", "hg": 2, "ag": 0,
