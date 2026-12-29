@@ -573,6 +573,7 @@ def _deduplicate_history_records(matches: list[dict]) -> list[dict]:
 
     def event_ids(row: dict) -> dict[str, str]:
         grouped: dict[str, set[str]] = {}
+        storage_keys: dict[str, str] = {}
         for raw_provider, raw_event_id in (row.get("_provider_event_ids") or {}).items():
             provider = provider_key(raw_provider)
             event_id = str(raw_event_id or "").strip()
@@ -584,9 +585,7 @@ def _deduplicate_history_records(matches: list[dict]) -> list[dict]:
             )
             if provider and storage_provider and event_id:
                 grouped.setdefault(provider, set()).add(event_id)
-                # Keep the source's stable identifier for non-alias providers.
-                if storage_provider != provider:
-                    grouped.setdefault(storage_provider, set()).add(event_id)
+                storage_keys.setdefault(provider, storage_provider)
 
         conflicts = {
             provider_key(provider)
@@ -595,7 +594,7 @@ def _deduplicate_history_records(matches: list[dict]) -> list[dict]:
         }
         conflicts.update(provider for provider, values in grouped.items() if len(values) > 1)
         normalized = {
-            provider: next(iter(values))
+            storage_keys.get(provider, provider): next(iter(values))
             for provider, values in grouped.items()
             if len(values) == 1 and provider not in conflicts
         }
