@@ -377,6 +377,55 @@ class HistoricalDuplicateScoreTests(unittest.TestCase):
             {(1, 0), (2, 0)},
         )
 
+    def test_cross_provider_team_name_aliases_are_quarantined_not_double_counted(self):
+        rows = [
+            {
+                "comp": "D1", "date": "2025-08-22",
+                "home": "Bayern Munich", "away": "Bayer Leverkusen",
+                "hg": 2, "ag": 0, "_result_source": "football-data.co.uk",
+                "_result_verification": "single_source",
+            },
+            {
+                "comp": "D1", "date": "2025-08-22",
+                "home": "FC Bayern München", "away": "Bayer 04 Leverkusen",
+                "hg": 2, "ag": 0, "_result_source": "OpenLigaDB",
+                "_result_verification": "secondary_candidate",
+            },
+        ]
+        result = _deduplicate_history_records(rows)
+        self.assertEqual(len(result), 2)
+        self.assertTrue(all(row["_result_verification"] == "conflict" for row in result))
+        self.assertTrue(all(
+            row["_result_conflict_reason"] == "normalized_team_identity_collision"
+            for row in result
+        ))
+        self.assertEqual(
+            {(row["home"], row["away"]) for row in result},
+            {("Bayern Munich", "Bayer Leverkusen"),
+             ("FC Bayern München", "Bayer 04 Leverkusen")},
+        )
+
+    def test_distinct_same_provider_event_ids_preserve_normalized_alias_fixtures(self):
+        rows = [
+            {
+                "comp": "D1", "date": "2025-08-22",
+                "home": "Bayern Munich", "away": "Bayer Leverkusen",
+                "hg": 2, "ag": 0, "_result_source": "OpenLigaDB",
+                "_result_verification": "single_source",
+                "_provider_event_ids": {"openligadb": "fixture-a"},
+            },
+            {
+                "comp": "D1", "date": "2025-08-22",
+                "home": "FC Bayern München", "away": "Bayer 04 Leverkusen",
+                "hg": 2, "ag": 0, "_result_source": "OpenLigaDB",
+                "_result_verification": "single_source",
+                "_provider_event_ids": {"openligadb": "fixture-b"},
+            },
+        ]
+        result = _deduplicate_history_records(rows)
+        self.assertEqual(len(result), 2)
+        self.assertTrue(all(row["_result_verification"] == "single_source" for row in result))
+
     def test_same_event_id_with_corrected_date_is_quarantined_not_double_counted(self):
         original = {
             "comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
