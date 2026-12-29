@@ -222,9 +222,12 @@ def competition_threshold_sensitivity(by_comp: dict, comps: dict, starts: dict,
     results show the real coverage/performance trade-off as eligibility expands.
     This is an offline diagnostic, not part of the production refresh path.
     """
-    values = sorted({int(value) for value in thresholds})
-    if not values or any(value <= 0 for value in values):
-        raise ValueError("thresholds must contain positive match counts")
+    if not isinstance(thresholds, (list, tuple)) or not thresholds:
+        raise ValueError("thresholds must contain positive integer match counts")
+    if any(isinstance(value, bool) or not isinstance(value, int) or value <= 0
+           for value in thresholds):
+        raise ValueError("thresholds must contain positive integer match counts")
+    values = sorted(set(thresholds))
 
     cohorts = {
         threshold: competition_engine_eligibility(by_comp, comps, threshold)[0]
