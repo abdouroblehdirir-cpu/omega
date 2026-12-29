@@ -173,6 +173,15 @@ def walkforward_cluster_bootstrap(records: list[dict], samples: int = 1000,
             float(np.square(base - onehot).sum()),
         ))
     days = sorted(clusters)
+    if len(days) < 2:
+        return {
+            "method": "paired_match_date_cluster_percentile_bootstrap",
+            "samples": samples, "seed": seed, "date_clusters": len(days),
+            "walkforward_matches": len(records), "confidence_level": 0.95,
+            "intervals": None,
+            "reason": "at_least_two_match_date_clusters_required",
+            "interpretation": "A date-cluster interval is not estimated from fewer than two distinct match dates.",
+        }
     daily = np.asarray([
         np.sum(np.asarray(clusters[day], dtype=float), axis=0) for day in days
     ], dtype=float)
