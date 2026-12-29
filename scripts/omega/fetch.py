@@ -605,6 +605,28 @@ def _deduplicate_history_records(matches: list[dict]) -> list[dict]:
             row["_result_conflict_reason"] = "provider_event_id_conflict"
         return normalized
 
+    # A stable provider event ID can reveal that the same fixture was
+    # published under competing dates. Keep each observation, but quarantine
+    # every row for that identity so a date correction cannot become two
+    # separately trainable historical matches.
+    event_dates: dict[tuple, set[str]] = {}
+    for observation in matches:
+        observation_copy = dict(observation)
+        for provider, event_id in event_ids(observation_copy).items():
+            identity = (
+                observation.get("comp"), observation.get("home"),
+                observation.get("away"), provider, event_id,
+            )
+            observed_date = str(observation.get("date") or "").strip()
+            if observed_date:
+                event_dates.setdefault(identity, set()).add(observed_date)
+
+    conflicted_event_dates = {
+        identity: sorted(dates)
+        for identity, dates in event_dates.items()
+        if len(dates) > 1
+    }
+
     for original in sorted(matches, key=lambda row: (
         row.get("date", ""), row.get("comp", ""), row.get("home", ""), row.get("away", ""),
         str(row.get("_result_source", "")), str(row.get("hg", "")), str(row.get("ag", "")),
@@ -615,6 +637,16 @@ def _deduplicate_history_records(matches: list[dict]) -> list[dict]:
             continue
         bucket = grouped.setdefault(key, [])
         incoming_ids = event_ids(row)
+        date_conflicts = []
+        for provider, event_id in incoming_ids.items():
+            identity = (row.get("comp"), row.get("home"), row.get("away"), provider, event_id)
+            dates = conflicted_event_dates.get(identity)
+            if dates:
+                date_conflicts.append({"provider": provider, "event_id": event_id, "dates": dates})
+        if date_conflicts:
+            row["_result_verification"] = "conflict"
+            row["_result_conflict_reason"] = "provider_event_date_conflict"
+            row["_provider_event_date_conflicts"] = date_conflicts
         compatible = []
         for candidate in bucket:
             candidate_ids = event_ids(candidate)
