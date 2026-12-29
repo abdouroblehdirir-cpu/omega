@@ -62,6 +62,13 @@ class OfflineThresholdExperimentTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "positive integers"):
                     run_experiment(bundle, "c" * 64, thresholds)
 
+    def test_run_experiment_rejects_non_object_match_rows(self):
+        bundle = self._bundle(matches=[{"comp": "L1"}, None, "bad"])
+        with patch.object(U, "competition_threshold_sensitivity") as run:
+            with self.assertRaisesRegex(ValueError, "entries must be objects"):
+                run_experiment(bundle, "e" * 64, (1,))
+        run.assert_not_called()
+
     def test_run_experiment_rejects_malformed_competition_metadata(self):
         bundle = self._bundle(competitions={"L1": "main"})
         with patch.object(U, "competition_threshold_sensitivity") as run:
