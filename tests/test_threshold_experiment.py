@@ -72,6 +72,16 @@ class OfflineThresholdExperimentTests(unittest.TestCase):
         self.assertIn("paired_logloss_delta_model_minus_baseline", first["intervals"])
         self.assertIn("paired_brier_delta_model_minus_baseline", first["intervals"])
 
+    def test_cluster_bootstrap_does_not_report_interval_for_one_date(self):
+        records = [{
+            "d": "2026-01-01", "hg": 1, "ag": 0,
+            "p": [0.7, 0.2, 0.1], "base": [0.4, 0.3, 0.3],
+        }]
+        result = U.walkforward_cluster_bootstrap(records, samples=200, seed=17)
+        self.assertEqual(result["date_clusters"], 1)
+        self.assertIsNone(result["intervals"])
+        self.assertEqual(result["reason"], "at_least_two_match_date_clusters_required")
+
     def test_cluster_bootstrap_rejects_invalid_records(self):
         with self.assertRaisesRegex(ValueError, "valid date key"):
             U.walkforward_cluster_bootstrap([{"hg": 1, "ag": 0}], samples=100)
