@@ -111,6 +111,61 @@ class OfflineThresholdExperimentTests(unittest.TestCase):
         self.assertIsNone(result["intervals"])
         self.assertEqual(result["reason"], "insufficient_match_date_clusters")
 
+
+    def test_competition_season_bootstrap_is_deterministic_and_stratified(self):
+        records = []
+        for comp in ("L1", "L2"):
+            for day in range(1, 21):
+                records.append({
+                    "c": comp, "d": "2026-03-" + str(day).zfill(2),
+                    "hg": 1 if day % 2 else 0, "ag": 0 if day % 2 else 1,
+                    "p": [0.7, 0.2, 0.1] if day % 2 else [0.2, 0.2, 0.6],
+                    "base": [0.4, 0.3, 0.3] if day % 2 else [0.3, 0.3, 0.4],
+                })
+        first = U.walkforward_competition_season_block_bootstrap(
+            records, samples=200, seed=31, block_length=3)
+        second = U.walkforward_competition_season_block_bootstrap(
+            records, samples=200, seed=31, block_length=3)
+        self.assertEqual(first, second)
+        self.assertEqual(first["stratum_count"], 2)
+        self.assertEqual(first["date_clusters"], 40)
+        self.assertEqual(
+            {(row["competition"], row["season"]) for row in first["strata"]},
+            {("L1", "2025/26"), ("L2", "2025/26")},
+        )
+        self.assertIn("paired_logloss_delta_model_minus_baseline", first["intervals"])
+        self.assertIn("observed competition-season mix", first["conditioning"])
+
+    def test_competition_season_bootstrap_suppresses_underpowered_strata(self):
+        records = []
+        for day in range(1, 21):
+            records.append({
+                "c": "L1", "d": "2026-03-" + str(day).zfill(2),
+                "hg": 1, "ag": 0, "p": [0.7, 0.2, 0.1],
+                "base": [0.4, 0.3, 0.3],
+            })
+        records.append({
+            "c": "L2", "d": "2026-03-01", "hg": 1, "ag": 0,
+            "p": [0.7, 0.2, 0.1], "base": [0.4, 0.3, 0.3],
+        })
+        result = U.walkforward_competition_season_block_bootstrap(
+            records, samples=100, block_length=3)
+        self.assertIsNone(result["intervals"])
+        self.assertEqual(
+            result["reason"], "insufficient_dates_in_competition_season_stratum")
+        self.assertEqual(result["underpowered_strata"], [
+            {"competition": "L2", "season": "2025/26", "date_clusters": 1},
+        ])
+
+    def test_competition_season_bootstrap_requires_competition_identity(self):
+        record = {
+            "d": "2026-03-01", "hg": 1, "ag": 0,
+            "p": [0.7, 0.2, 0.1], "base": [0.4, 0.3, 0.3],
+        }
+        with self.assertRaisesRegex(ValueError, "competition key"):
+            U.walkforward_competition_season_block_bootstrap([record], samples=100)
+
+
     def test_cluster_bootstrap_does_not_report_interval_for_one_date(self):
         records = [{
             "d": "2026-01-01", "hg": 1, "ag": 0,
@@ -161,7 +216,9 @@ class OfflineThresholdExperimentTests(unittest.TestCase):
         result = U.competition_threshold_sensitivity({}, {}, {}, thresholds=(1, 2))
         self.assertEqual(result["matched_cohort_competitions"], [])
         self.assertEqual(sorted(result["matched_cohort"]["serial_dependence_sensitivity"]), ["2", "3", "5"])
+        self.assertEqual(sorted(result["matched_cohort"]["competition_season_dependence_sensitivity"]), ["2", "3", "5"])
         self.assertTrue(all(value["intervals"] is None for value in result["matched_cohort"]["serial_dependence_sensitivity"].values()))
+        self.assertTrue(all(value["intervals"] is None for value in result["matched_cohort"]["competition_season_dependence_sensitivity"].values()))
         self.assertIn("Fixed reference cohort", result["matched_cohort_interpretation"])
         self.assertIn("not a threshold-specific paired comparison",
                       result["matched_cohort_interpretation"])
