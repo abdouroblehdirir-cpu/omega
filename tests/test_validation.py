@@ -453,6 +453,26 @@ class HistoricalDuplicateScoreTests(unittest.TestCase):
         self.assertEqual(result[0]["_provider_event_ids"], {"openligadb": "event-100"})
         self.assertNotIn("_provider_event_id_conflicts", result[0])
 
+    def test_incoming_provider_alias_conflict_is_propagated_when_history_rows_merge(self):
+        primary = {
+            "comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
+            "away": "RB Leipzig", "hg": 2, "ag": 0,
+            "_result_source": "football-data.co.uk", "_result_verification": "single_source",
+        }
+        secondary = {
+            "comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
+            "away": "RB Leipzig", "hg": 2, "ag": 0,
+            "_result_source": "OpenLigaDB", "_result_verification": "single_source",
+            "_provider_event_ids": {
+                "openligadb": "event-100",
+                "openligadb_verification": "event-200",
+            },
+        }
+        result = _deduplicate_history_records([primary, secondary])
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["_provider_event_id_conflicts"], ["openligadb"])
+        self.assertEqual(result[0]["_result_verification"], "conflict")
+
     def test_provider_aliases_do_not_create_independent_verification(self):
         row = {"comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
                "away": "RB Leipzig", "hg": 2, "ag": 0,
