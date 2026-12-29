@@ -756,3 +756,54 @@ class LeagueSkillAggregationTests(unittest.TestCase):
         self.assertIsNotNone(eligible["skill_vs_baseline"])
         self.assertIsNotNone(eligible["skill_vs_prev12"])
 
+
+
+class FinalLiveCalibrationRefreshTests(unittest.TestCase):
+    def test_final_live_calibration_uses_all_walkforward_results(self):
+        from unittest.mock import patch
+        from omega.engine import run_walkforward
+
+        class StubEngine:
+            def __init__(self):
+                self.rows = [{
+                    "date": "2026-12-20", "home": "Home FC", "away": "Away FC",
+                    "hg": 1, "ag": 0,
+                }]
+                self.arr_ord = np.array([date(2026, 12, 20).toordinal()])
+                self.idx = 0
+
+            def advance_until(self, ordinal):
+                self.idx = sum(1 for value in self.arr_ord if value < ordinal)
+
+            def prepare_team_state(self, team, ordinal):
+                return None
+
+            def fit_for(self, ordinal):
+                return True
+
+            def total_goals(self, ordinal):
+                return 2.6
+
+            def base_probs(self):
+                return [0.4, 0.3, 0.3]
+
+        matrix = np.full((3, 3), 1 / 9, dtype=float)
+        raw = np.array([0.4, 0.3, 0.3, 0.7, 0.45, 0.25, 0.35, 0.8, 0.45, 0.75])
+        mats = [matrix.copy() for _ in range(6)]
+        final_calibration = {"T": 0.91, "platt": [[1.0, 0.0]] * 4}
+        with (
+            patch("omega.engine.C.CALIB_MIN_SAMPLES", 1),
+            patch("omega.engine.make_prediction",
+                  return_value=(matrix, raw, raw, {}, 2.6, mats)),
+            patch("omega.engine.fit_calibration", return_value=final_calibration) as fit_mock,
+        ):
+            records, _, calibration, buffer = run_walkforward(
+                {"TEST": StubEngine()},
+                {"TEST": date(2026, 12, 20).toordinal()},
+                log=lambda *_: None,
+            )
+
+        self.assertEqual(len(records), 1)
+        self.assertEqual(len(buffer), 1)
+        fit_mock.assert_called_once_with(buffer)
+        self.assertIs(calibration, final_calibration)
