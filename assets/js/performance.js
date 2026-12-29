@@ -492,7 +492,7 @@
     }
     function validSettledEntry(e) {
       if (!validLiveEntry(e) || e.status !== "settled" ||
-          !["single_source", "independently_verified"].includes(e.settlement_verification) ||
+          e.settlement_verification !== "independently_verified" ||
           typeof e.date_eat !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(e.date_eat) ||
           !Array.isArray(e.score) || e.score.length !== 2 ||
           !e.score.every((x) => Number.isInteger(x) && x >= 0) ||
