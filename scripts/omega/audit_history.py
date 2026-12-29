@@ -8,6 +8,7 @@ cross-season repeats, and model-eligibility outcomes.
 from __future__ import annotations
 
 import argparse
+import csv
 from collections import Counter, defaultdict
 import json
 from pathlib import Path
@@ -81,7 +82,7 @@ def audit_cache_directory(
                 item["_audit_source_file"] = filename
                 item["_audit_season_file"] = season
                 rows.append(item)
-        except (OSError, UnicodeError, ValueError, csv_error()) as exc:
+        except (OSError, UnicodeError, ValueError, csv.Error) as exc:
             parse_errors.append({"file": filename, "error": str(exc)})
 
     identity_groups: dict[tuple, list[dict]] = defaultdict(list)
@@ -155,12 +156,6 @@ def audit_cache_directory(
         },
         "complete_snapshot_set": not missing_files and not parse_errors,
     }
-
-
-def csv_error():
-    # Keep the exception tuple local without swallowing unrelated programming errors.
-    import csv
-    return csv.Error
 
 
 def main(argv: list[str] | None = None) -> int:
