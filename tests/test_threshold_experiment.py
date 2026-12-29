@@ -57,18 +57,18 @@ class OfflineThresholdExperimentTests(unittest.TestCase):
 
     def test_cluster_bootstrap_is_deterministic_and_preserves_paired_metrics(self):
         records = [
-            {"d": "2026-01-01", "hg": 1, "ag": 0,
-             "p": [0.7, 0.2, 0.1], "base": [0.4, 0.3, 0.3]},
-            {"d": "2026-01-01", "hg": 0, "ag": 1,
-             "p": [0.2, 0.2, 0.6], "base": [0.3, 0.3, 0.4]},
-            {"d": "2026-01-08", "hg": 0, "ag": 0,
-             "p": [0.2, 0.6, 0.2], "base": [0.3, 0.4, 0.3]},
+            {"d": "2026-01-" + str(day).zfill(2), "hg": 1 if day % 2 else 0,
+             "ag": 0 if day % 2 else 1,
+             "p": [0.7, 0.2, 0.1] if day % 2 else [0.2, 0.2, 0.6],
+             "base": [0.4, 0.3, 0.3] if day % 2 else [0.3, 0.3, 0.4]}
+            for day in range(1, 21)
         ]
         first = U.walkforward_cluster_bootstrap(records, samples=200, seed=17)
         second = U.walkforward_cluster_bootstrap(records, samples=200, seed=17)
         self.assertEqual(first, second)
-        self.assertEqual(first["date_clusters"], 2)
-        self.assertEqual(first["walkforward_matches"], 3)
+        self.assertEqual(first["date_clusters"], 20)
+        self.assertEqual(first["minimum_date_clusters"], 20)
+        self.assertEqual(first["walkforward_matches"], 20)
         self.assertIn("paired_logloss_delta_model_minus_baseline", first["intervals"])
         self.assertIn("paired_brier_delta_model_minus_baseline", first["intervals"])
 
@@ -80,7 +80,19 @@ class OfflineThresholdExperimentTests(unittest.TestCase):
         result = U.walkforward_cluster_bootstrap(records, samples=200, seed=17)
         self.assertEqual(result["date_clusters"], 1)
         self.assertIsNone(result["intervals"])
-        self.assertEqual(result["reason"], "at_least_two_match_date_clusters_required")
+        self.assertEqual(result["reason"], "insufficient_match_date_clusters")
+        self.assertEqual(result["minimum_date_clusters"], 20)
+
+    def test_cluster_bootstrap_with_fewer_than_twenty_dates_has_no_interval(self):
+        records = [
+            {"d": "2026-02-" + str(day).zfill(2), "hg": 1, "ag": 0,
+             "p": [0.7, 0.2, 0.1], "base": [0.4, 0.3, 0.3]}
+            for day in range(1, 20)
+        ]
+        result = U.walkforward_cluster_bootstrap(records, samples=200, seed=17)
+        self.assertEqual(result["date_clusters"], 19)
+        self.assertIsNone(result["intervals"])
+        self.assertEqual(result["minimum_date_clusters"], 20)
 
     def test_cluster_bootstrap_rejects_invalid_records(self):
         with self.assertRaisesRegex(ValueError, "valid date key"):
