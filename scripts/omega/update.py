@@ -176,7 +176,7 @@ def walkforward_cluster_bootstrap(records: list[dict], samples: int = 1000,
                     or not float(raw_hg).is_integer() or not float(raw_ag).is_integer()):
                 raise ValueError("scores must be finite non-negative integers")
             hg, ag = int(raw_hg), int(raw_ag)
-        except (KeyError, TypeError, ValueError, IndexError) as exc:
+        except (KeyError, TypeError, ValueError, IndexError, OverflowError) as exc:
             raise ValueError(f"invalid walk-forward record at index {index}") from exc
         if p.shape != (3,) or base.shape != (3,) or not np.all(np.isfinite(p)) or not np.all(np.isfinite(base)):
             raise ValueError(f"invalid probability vector at walk-forward record {index}")
