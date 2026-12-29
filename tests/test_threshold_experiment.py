@@ -134,7 +134,7 @@ class OfflineThresholdExperimentTests(unittest.TestCase):
             {("L1", "2025/26"), ("L2", "2025/26")},
         )
         self.assertIn("paired_logloss_delta_model_minus_baseline", first["intervals"])
-        self.assertIn("observed competition-season mix", first["conditioning"])
+        self.assertIn("observed competition-season strata", first["conditioning"])
 
     def test_competition_season_bootstrap_suppresses_underpowered_strata(self):
         records = []
