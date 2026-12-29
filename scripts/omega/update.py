@@ -130,6 +130,9 @@ def competition_engine_eligibility(by_comp: dict, comps: dict,
 
 
 
+MIN_BOOTSTRAP_DATE_CLUSTERS = 20
+
+
 def walkforward_cluster_bootstrap(records: list[dict], samples: int = 1000,
                                   seed: int = 20261229) -> dict:
     """Paired percentile intervals, resampling whole match dates (not individual games).
@@ -173,14 +176,19 @@ def walkforward_cluster_bootstrap(records: list[dict], samples: int = 1000,
             float(np.square(base - onehot).sum()),
         ))
     days = sorted(clusters)
-    if len(days) < 2:
+    if len(days) < MIN_BOOTSTRAP_DATE_CLUSTERS:
         return {
             "method": "paired_match_date_cluster_percentile_bootstrap",
             "samples": samples, "seed": seed, "date_clusters": len(days),
             "walkforward_matches": len(records), "confidence_level": 0.95,
             "intervals": None,
-            "reason": "at_least_two_match_date_clusters_required",
-            "interpretation": "A date-cluster interval is not estimated from fewer than two distinct match dates.",
+            "reason": "insufficient_match_date_clusters",
+            "minimum_date_clusters": MIN_BOOTSTRAP_DATE_CLUSTERS,
+            "interpretation": (
+                "A date-cluster interval is not estimated with fewer than "
+                f"{MIN_BOOTSTRAP_DATE_CLUSTERS} distinct match dates; small-cluster "
+                "bootstrap intervals can be severely unstable."
+            ),
         }
     daily = np.asarray([
         np.sum(np.asarray(clusters[day], dtype=float), axis=0) for day in days
@@ -207,9 +215,14 @@ def walkforward_cluster_bootstrap(records: list[dict], samples: int = 1000,
     return {
         "method": "paired_match_date_cluster_percentile_bootstrap",
         "samples": samples, "seed": seed, "date_clusters": len(days),
+        "minimum_date_clusters": MIN_BOOTSTRAP_DATE_CLUSTERS,
         "walkforward_matches": len(records), "confidence_level": 0.95,
         "intervals": intervals,
-        "interpretation": "Intervals resample match dates and preserve paired model/baseline losses; they do not establish causality or correct for all temporal dependence.",
+        "interpretation": (
+            "Descriptive percentile intervals resample match dates and preserve "
+            "paired model/baseline losses. They do not establish causality or "
+            "correct for serial dependence across dates, competitions, or seasons."
+        ),
     }
 
 
