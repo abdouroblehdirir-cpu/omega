@@ -1431,6 +1431,38 @@ class ResultProvenanceTests(unittest.TestCase):
         self.assertEqual(summary["invalid_score_records"], 2)
         self.assertEqual(summary["independently_verified"], 0)
 
+    def test_all_quarantined_result_classes_are_excluded_from_model_eligibility(self):
+        from omega.validation import eligible_result_records
+        quarantined = [
+            {"comp": "E0", "date": "2026-01-01", "home": "A", "away": "B",
+             "hg": 2, "ag": 0, "_result_verification": status,
+             "_result_conflict_reason": reason}
+            for status, reason in (
+                ("conflict", "provider_event_identity_collision"),
+                ("conflict", "provider_event_date_conflict"),
+                ("unresolved_duplicate_primary", "duplicate_primary"),
+                ("unresolved_duplicate_secondary", "duplicate_secondary"),
+                ("secondary_candidate", "secondary_only"),
+                ("unclassified", "missing_provenance"),
+            )
+        ]
+        safe_single = dict(quarantined[0], _result_verification="single_source")
+        safe_verified = dict(quarantined[0], _result_verification="independently_verified")
+        self.assertEqual(eligible_result_records(quarantined + [safe_single, safe_verified]),
+                         [safe_single, safe_verified])
+
+    def test_provider_event_identity_conflict_reason_does_not_override_safe_status(self):
+        from omega.validation import eligible_result_records
+        row = {
+            "comp": "E0", "date": "2026-01-01", "home": "A", "away": "B",
+            "hg": 2, "ag": 0, "_result_verification": "conflict",
+            "_result_conflict_reason": "provider_event_identity_collision",
+            "_provider_event_identity_conflicts": [
+                {"provider": "openligadb", "event_id": "reused"}
+            ],
+        }
+        self.assertEqual(eligible_result_records([row]), [])
+
     def test_single_provider_results_are_not_claimed_as_verified(self):
         rows = [
             {"_result_source": "football-data.co.uk", "_result_verification": "single_source"},
