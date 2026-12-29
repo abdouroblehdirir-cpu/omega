@@ -131,6 +131,7 @@ def competition_engine_eligibility(by_comp: dict, comps: dict,
 
 
 MIN_BOOTSTRAP_DATE_CLUSTERS = 20
+MIN_BOOTSTRAP_STRATUM_DATE_CLUSTERS = 20
 
 
 def walkforward_cluster_bootstrap(records: list[dict], samples: int = 1000,
@@ -418,7 +419,9 @@ def walkforward_competition_season_block_bootstrap(
             float(np.square(base - onehot).sum()),
         ))
 
-    date_clusters = sum(len(days) for days in strata.values())
+    unique_match_dates = {day for days in strata.values() for day in days}
+    date_clusters = len(unique_match_dates)
+    competition_season_date_clusters = sum(len(days) for days in strata.values())
     stratum_summary = [
         {"competition": comp, "season": season, "date_clusters": len(days),
          "matches": sum(len(rows) for rows in days.values())}
@@ -427,6 +430,7 @@ def walkforward_competition_season_block_bootstrap(
     common = {
         "method": "paired_competition_season_stratified_circular_moving_block_percentile_bootstrap",
         "samples": samples, "seed": seed, "date_clusters": date_clusters,
+        "competition_season_date_clusters": competition_season_date_clusters,
         "walkforward_matches": len(records), "strata": stratum_summary,
         "stratum_count": len(strata), "block_length_observed_match_dates": block_length,
         "confidence_level": 0.95,
@@ -435,17 +439,18 @@ def walkforward_competition_season_block_bootstrap(
     }
     if date_clusters < MIN_BOOTSTRAP_DATE_CLUSTERS:
         return {**common, "intervals": None,
-                "reason": "insufficient_match_date_clusters",
+                "reason": "insufficient_unique_match_dates",
                 "minimum_date_clusters": MIN_BOOTSTRAP_DATE_CLUSTERS}
     underpowered = [
         {"competition": comp, "season": season, "date_clusters": len(days)}
         for (comp, season), days in sorted(strata.items())
-        if len(days) < block_length
+        if len(days) < max(block_length, MIN_BOOTSTRAP_STRATUM_DATE_CLUSTERS)
     ]
     if underpowered:
         return {**common, "intervals": None,
                 "reason": "insufficient_dates_in_competition_season_stratum",
-                "minimum_stratum_date_clusters": block_length,
+                "minimum_stratum_date_clusters": max(
+                    block_length, MIN_BOOTSTRAP_STRATUM_DATE_CLUSTERS),
                 "underpowered_strata": underpowered}
 
     prepared = []
