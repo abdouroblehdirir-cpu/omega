@@ -210,6 +210,21 @@ class SettlementResolverTests(unittest.TestCase):
         self.assertEqual(result["status"], "ambiguous")
         self.assertEqual(result["reason"], "provider_event_identity_conflict")
 
+    def test_multiple_provider_event_ids_for_one_result_are_one_unique_match(self):
+        row = dict(
+            self.history[0],
+            _provider_event_ids={"openligadb": "match-42", "provider-b": "event-99"},
+        )
+        entry = dict(self.entry, source_evidence=[
+            {"provider": "openligadb", "provider_event_id": "match-42"},
+            {"provider": "provider-b", "provider_event_id": "event-99"},
+        ])
+        result = resolve_result(entry, build_result_index([row]), self.resolver)
+        self.assertEqual(result["status"], "settled")
+        self.assertEqual(result["score"], [2, 0])
+        self.assertEqual(result["identity_match"], "provider_event_id")
+        self.assertEqual(result["identity_provider"], "openligadb,provider_b")
+
     def test_conflicting_result_event_identity_blocks_date_fallback(self):
         row = dict(self.history[0], _result_verification="independently_verified",
                    _provider_event_id_conflicts=["openligadb"])
