@@ -101,7 +101,7 @@ class OfflineThresholdExperimentTests(unittest.TestCase):
                     U.walkforward_cluster_bootstrap(records, samples=100)
 
     def test_cluster_bootstrap_rejects_fractional_boolean_and_string_scores(self):
-        for hg in (1.5, True, "1"):
+        for hg in (1.5, True, "1", 10 ** 400):
             with self.subTest(home_goals=hg):
                 with self.assertRaisesRegex(ValueError, "invalid walk-forward record"):
                     U.walkforward_cluster_bootstrap([{
