@@ -36,7 +36,7 @@ class CompetitionCoverageAuditTests(unittest.TestCase):
                 calls.append(("engine", comp, len(rows)))
         def fake_walkforward(engines, starts, log):
             calls.append(("walkforward", tuple(sorted(engines)), tuple(sorted(starts))))
-            return ([{"d": "2026-01-01", "hg": 1, "ag": 0, "p": [0.7, 0.2, 0.1], "base": [0.4, 0.3, 0.3]}], None, None, None)
+            return ([{"d": "2026-01-01", "c": "league-a", "hg": 1, "ag": 0, "p": [0.7, 0.2, 0.1], "base": [0.4, 0.3, 0.3]}], None, None, None)
         def fake_aggregate(records, comps):
             return {"n": 10, "logloss": 8.0, "brier": 4.0,
                     "base_ll": 9.0, "base_brier": 5.0}
