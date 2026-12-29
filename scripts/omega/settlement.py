@@ -88,7 +88,9 @@ def resolve_result(entry: dict, index: dict, resolver: TeamResolver,
         provider: next(iter(values))
         for provider, values in forecast_event_id_values.items() if values
     }
-    event_matches = []
+    # Several independent providers may identify the same result row. Count
+    # unique result records, not provider-ID matches, when testing uniqueness.
+    event_matches = {}
     event_identity_conflict = False
     for row in index.get(comp, []):
         result_event_ids = row.get("_provider_event_ids") or {}
@@ -98,17 +100,21 @@ def resolve_result(entry: dict, index: dict, resolver: TeamResolver,
                 event_identity_conflict = True
                 continue
             if str(result_event_ids.get(provider) or "").strip() == event_id:
-                event_matches.append((row, provider))
+                match = event_matches.setdefault(id(row), {"row": row, "providers": set()})
+                match["providers"].add(provider)
     if event_identity_conflict:
         return {"status": "ambiguous", "reason": "provider_event_identity_conflict"}
     if event_matches:
         if len(event_matches) != 1:
+            matched_rows = [match["row"] for match in event_matches.values()]
             return {
                 "status": "ambiguous", "reason": "provider_event_id_not_unique",
-                "candidate_count": len(event_matches),
-                "candidate_dates": sorted({str(row.get("date")) for row, _ in event_matches}),
+                "candidate_count": len(matched_rows),
+                "candidate_dates": sorted({str(row.get("date")) for row in matched_rows}),
             }
-        row, provider = event_matches[0]
+        match = next(iter(event_matches.values()))
+        row = match["row"]
+        provider = ",".join(sorted(match["providers"]))
         row_home = resolver.resolve(comp, str(row.get("home", "")))
         row_away = resolver.resolve(comp, str(row.get("away", "")))
         if row_home != home or row_away != away:
