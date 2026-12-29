@@ -55,8 +55,18 @@ class CompetitionCoverageAuditTests(unittest.TestCase):
         self.assertEqual([item["minimum_history_matches"] for item in result["thresholds"]], [90, 120])
         self.assertEqual([item["competitions_modelled"] for item in result["thresholds"]], [2, 1])
         self.assertEqual([item["logloss"] for item in result["thresholds"]], [0.8, 0.8])
-        self.assertEqual(sum(1 for call in calls if call[0] == "walkforward"), 2)
+        self.assertEqual(sum(1 for call in calls if call[0] == "walkforward"), 3)
         self.assertEqual(result["method"], "independent_fresh_engine_walkforward_per_threshold")
+        self.assertEqual(result["matched_cohort_competitions"], ["league-b"])
+        self.assertEqual(result["matched_cohort"]["competitions_modelled"], 1)
+        self.assertEqual(result["matched_cohort"]["logloss"], 0.8)
+
+    def test_threshold_sensitivity_requires_start_for_every_selected_competition(self):
+        from omega.update import competition_threshold_sensitivity
+        by_comp = {"league-a": [{}] * 120}
+        comps = {"league-a": {"group": "main"}}
+        with self.assertRaisesRegex(ValueError, "missing forecast start ordinals"):
+            competition_threshold_sensitivity(by_comp, comps, {}, thresholds=(120,))
 
     def test_threshold_sensitivity_rejects_nonpositive_thresholds(self):
         from omega.update import competition_threshold_sensitivity
