@@ -377,6 +377,37 @@ class HistoricalDuplicateScoreTests(unittest.TestCase):
             {(1, 0), (2, 0)},
         )
 
+    def test_same_event_id_with_corrected_date_is_quarantined_not_double_counted(self):
+        original = {
+            "comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
+            "away": "RB Leipzig", "hg": 2, "ag": 0,
+            "_result_source": "OpenLigaDB",
+            "_result_verification": "single_source",
+            "_provider_event_ids": {"openligadb": "match-date-987"},
+        }
+        corrected = dict(
+            original, date="2025-08-23", hg=1, ag=0,
+            _result_verification="secondary_candidate",
+        )
+        result = _deduplicate_history_records([original, corrected])
+        self.assertEqual(len(result), 2)
+        self.assertTrue(all(row["_result_verification"] == "conflict" for row in result))
+        self.assertTrue(all(
+            row["_result_conflict_reason"] == "provider_event_date_conflict"
+            for row in result
+        ))
+        self.assertEqual(
+            {row["date"] for row in result}, {"2025-08-22", "2025-08-23"}
+        )
+        self.assertEqual(
+            {(row["hg"], row["ag"]) for row in result}, {(2, 0), (1, 0)}
+        )
+        self.assertTrue(all(
+            row["_provider_event_date_conflicts"][0]["dates"]
+            == ["2025-08-22", "2025-08-23"]
+            for row in result
+        ))
+
     def test_same_event_id_score_correction_is_quarantined_and_both_scores_retained(self):
         original = {
             "comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
