@@ -757,6 +757,23 @@ class HistoricalScoreParsingTests(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual((rows[0]["home"], rows[0]["away"]), ("Valid Home", "Valid Away"))
 
+    def test_extra_league_parser_keeps_distinct_competition_names_separate(self):
+        payload = (
+            "Date,Home,Away,HG,AG,League\n"
+            "01/08/2026,Home A,Away A,1,0,Premier Division\n"
+            "02/08/2026,Home B,Away B,2,0,Premier League\n"
+        )
+        rows = _parse_fd_extra(payload, "IRL")
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(
+            {row["comp"] for row in rows},
+            {"X-IRL-premier-division", "X-IRL-premier-league"},
+        )
+        self.assertEqual(
+            {row["_league"] for row in rows},
+            {"Premier Division", "Premier League"},
+        )
+
     def test_extra_league_parser_quarantines_distinct_leagues_with_same_slug(self):
         payload = (
             "Date,Home,Away,HG,AG,League\n"
