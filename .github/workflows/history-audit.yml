@@ -1,6 +1,8 @@
 name: OMEGA offline historical cache audit
 
 on:
+  push:
+    branches: [fix/reliability-mainline-clean-2026-12-29]
   workflow_dispatch:
 
 permissions:
