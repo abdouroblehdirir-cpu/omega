@@ -610,6 +610,7 @@ def _deduplicate_history_records(matches: list[dict]) -> list[dict]:
     # every row for that identity so a date correction cannot become two
     # separately trainable historical matches.
     event_dates: dict[tuple, set[str]] = {}
+    event_signatures: dict[tuple, set[tuple]] = {}
     for observation in matches:
         observation_copy = dict(observation)
         for provider, event_id in event_ids(observation_copy).items():
@@ -617,6 +618,13 @@ def _deduplicate_history_records(matches: list[dict]) -> list[dict]:
                 observation.get("comp"), observation.get("home"),
                 observation.get("away"), provider, event_id,
             )
+            provider_identity = (provider, event_id)
+            signature = (
+                str(observation.get("comp") or ""),
+                str(observation.get("home") or ""),
+                str(observation.get("away") or ""),
+            )
+            event_signatures.setdefault(provider_identity, set()).add(signature)
             observed_date = str(observation.get("date") or "").strip()
             if observed_date:
                 event_dates.setdefault(identity, set()).add(observed_date)
@@ -625,6 +633,13 @@ def _deduplicate_history_records(matches: list[dict]) -> list[dict]:
         identity: sorted(dates)
         for identity, dates in event_dates.items()
         if len(dates) > 1
+    }
+    # Provider event IDs are expected to identify one event within that
+    # provider's namespace. Reuse across a different competition or oriented
+    # team pairing is an identity collision; retain but quarantine all rows.
+    conflicted_event_signatures = {
+        identity for identity, signatures in event_signatures.items()
+        if len(signatures) > 1
     }
 
     for original in sorted(matches, key=lambda row: (
@@ -638,15 +653,26 @@ def _deduplicate_history_records(matches: list[dict]) -> list[dict]:
         bucket = grouped.setdefault(key, [])
         incoming_ids = event_ids(row)
         date_conflicts = []
+        identity_conflicts = []
         for provider, event_id in incoming_ids.items():
             identity = (row.get("comp"), row.get("home"), row.get("away"), provider, event_id)
             dates = conflicted_event_dates.get(identity)
             if dates:
                 date_conflicts.append({"provider": provider, "event_id": event_id, "dates": dates})
-        if date_conflicts:
+            if (provider, event_id) in conflicted_event_signatures:
+                identity_conflicts.append({
+                    "provider": provider, "event_id": event_id,
+                    "competition": row.get("comp"), "home": row.get("home"),
+                    "away": row.get("away"),
+                })
+        if date_conflicts or identity_conflicts:
             row["_result_verification"] = "conflict"
-            row["_result_conflict_reason"] = "provider_event_date_conflict"
-            row["_provider_event_date_conflicts"] = date_conflicts
+            if identity_conflicts:
+                row["_result_conflict_reason"] = "provider_event_identity_collision"
+                row["_provider_event_identity_conflicts"] = identity_conflicts
+            else:
+                row["_result_conflict_reason"] = "provider_event_date_conflict"
+                row["_provider_event_date_conflicts"] = date_conflicts
         compatible = []
         for candidate in bucket:
             candidate_ids = event_ids(candidate)
