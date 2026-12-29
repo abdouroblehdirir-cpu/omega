@@ -132,19 +132,27 @@ def competition_engine_eligibility(by_comp: dict, comps: dict,
 
 def competition_threshold_sensitivity(by_comp: dict, comps: dict, starts: dict,
                                        thresholds=(60, 90, 120, 150), log=print) -> dict:
-    """Re-run isolated walk-forward cohorts at each history threshold.
+    """Compare history thresholds and separately score their shared competition cohort.
 
-    Each threshold gets fresh competition engines and fresh walk-forward
-    calibration/ensemble state. The caller supplies identical per-competition
-    forecast start ordinals for every run; this is an offline diagnostic and
-    is intentionally not part of the production refresh path.
+    Each evaluation uses fresh engines and fresh walk-forward calibration state.
+    The common-cohort result isolates the unchanged competitions; the full
+    results show the real coverage/performance trade-off as eligibility expands.
+    This is an offline diagnostic, not part of the production refresh path.
     """
     values = sorted({int(value) for value in thresholds})
     if not values or any(value <= 0 for value in values):
         raise ValueError("thresholds must contain positive match counts")
-    results = []
-    for threshold in values:
-        selected, coverage = competition_engine_eligibility(by_comp, comps, threshold)
+
+    cohorts = {
+        threshold: competition_engine_eligibility(by_comp, comps, threshold)[0]
+        for threshold in values
+    }
+    common = set.intersection(*(set(cohorts[value]) for value in values))
+
+    def evaluate(selected: set[str]) -> dict:
+        missing_starts = sorted(selected - set(starts))
+        if missing_starts:
+            raise ValueError(f"missing forecast start ordinals for: {', '.join(missing_starts)}")
         engines = {
             comp: E.CompEngine(comp, by_comp[comp])
             for comp in sorted(selected)
@@ -155,8 +163,7 @@ def competition_threshold_sensitivity(by_comp: dict, comps: dict, starts: dict,
         n = int(metrics.get("n") or 0)
         baseline_ll = metrics.get("base_ll")
         baseline_brier = metrics.get("base_brier")
-        results.append({
-            "minimum_history_matches": threshold,
+        return {
             "competitions_modelled": len(selected),
             "walkforward_matches": n,
             "logloss": round(float(metrics["logloss"]) / n, 6) if n else None,
@@ -165,11 +172,26 @@ def competition_threshold_sensitivity(by_comp: dict, comps: dict, starts: dict,
                 if n and baseline_ll is not None else None,
             "league_baseline_brier": round(float(baseline_brier) / n, 6)
                 if n and baseline_brier is not None else None,
+        }
+
+    results = []
+    for threshold in values:
+        _, coverage = competition_engine_eligibility(by_comp, comps, threshold)
+        results.append({
+            "minimum_history_matches": threshold,
+            **evaluate(cohorts[threshold]),
             "coverage": coverage,
         })
+    matched = evaluate(common) if common else {
+        "competitions_modelled": 0, "walkforward_matches": 0,
+        "logloss": None, "brier": None,
+        "league_baseline_logloss": None, "league_baseline_brier": None,
+    }
     return {
         "method": "independent_fresh_engine_walkforward_per_threshold",
         "same_forecast_start_ordinals": True,
+        "matched_cohort_competitions": sorted(common),
+        "matched_cohort": matched,
         "thresholds": results,
     }
 
