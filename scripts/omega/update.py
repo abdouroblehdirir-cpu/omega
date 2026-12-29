@@ -8,12 +8,13 @@ from __future__ import annotations
 
 import json
 import math
+import os
+import tempfile
 import sys
 import time
 import traceback
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
-from difflib import SequenceMatcher
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -24,7 +25,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from omega import config as C          # noqa: E402
 from omega import engine as E          # noqa: E402
 from omega import fetch as F           # noqa: E402
+from omega.validation import validate_predictions_payload_contract, fixture_identity_status_after_conflicts, confirmed_fixture_kickoff, exclude_conflicted_provider_sources, independent_source_count, provider_observation_conflicts, reconcile_fixture_sources, result_provenance_summary, eligible_result_records, reversed_fixture_duplicate_candidates, source_contributed, wilson_interval, fixture_identity_key, fixture_association_decision, provider_key  # noqa: E402
 from omega.models import MODEL_NAMES   # noqa: E402
+from omega.settlement import build_result_index, build_settlement_diagnostics, resolve_result  # noqa: E402
 
 EAT = ZoneInfo(C.EAT)
 UTC = timezone.utc
@@ -39,6 +42,578 @@ def rnd(x, nd=4):
     return round(float(x), nd)
 
 
+def source_audit_fields(cache_max_age_hours: float | None = None, available: bool = True) -> dict:
+    """Describe provider freshness without confusing pipeline generation with source retrieval."""
+    checked = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    if not available:
+        return {"checked_at": checked, "freshness": "unavailable", "freshness_basis": "request_failed"}
+    # Retrieval success and cache policy do not reveal when the provider last
+    # published or changed the underlying data. Keep upstream age unknown.
+    if cache_max_age_hours is None:
+        return {"checked_at": checked, "freshness": "unknown", "freshness_basis": "network_request"}
+    return {"checked_at": checked, "freshness": "unknown", "freshness_basis": "cache_policy",
+            "max_cache_age_hours": cache_max_age_hours}
+
+
+def feed_audit_fields(stats: dict) -> dict:
+    """Expose per-feed request completeness separately from upstream data freshness."""
+    attempted = int(stats.get("attempted", 0))
+    succeeded = int(stats.get("succeeded", 0))
+    failed = int(stats.get("failed", 0))
+    if attempted == 0 or succeeded == 0:
+        status = "unavailable"
+    elif failed:
+        status = "partial"
+    else:
+        status = "complete"
+    records_seen = int(stats.get("records_seen", 0))
+    fixtures_emitted = int(stats.get("fixtures_emitted", 0))
+    return {"feed_status": status, "feeds_attempted": attempted,
+            "feeds_succeeded": succeeded, "feeds_failed": failed,
+            "records_seen": records_seen, "fixtures_emitted": fixtures_emitted}
+
+
+def competition_engine_eligibility(by_comp: dict, comps: dict,
+                                    minimum: int | None = None) -> tuple[set[str], dict]:
+    """Make the history threshold explicit and report every known competition, including zero-row cases."""
+    threshold = C.MIN_COMPETITION_HISTORY_MATCHES if minimum is None else int(minimum)
+    eligible = set()
+    eligible_details = []
+    excluded = []
+    # Include metadata-only competitions: otherwise leagues with no eligible
+    # results vanish from the coverage report instead of being counted as zero.
+    for comp in sorted(set(by_comp) | set(comps)):
+        rows = by_comp.get(comp) or []
+        reasons = []
+        if len(rows) < threshold:
+            reasons.append("below_minimum_history")
+        if comp not in comps:
+            reasons.append("competition_metadata_missing")
+        if reasons:
+            excluded.append({"competition": comp, "eligible_matches": len(rows), "reasons": reasons})
+        else:
+            eligible.add(comp)
+            eligible_details.append({"competition": comp, "eligible_matches": len(rows)})
+    known_competitions = sorted(set(by_comp) | set(comps))
+    history_buckets = {
+        "zero": 0, "1_29": 0, "30_59": 0, "60_89": 0,
+        "90_119": 0, "120_plus": 0,
+    }
+    group_coverage = {}
+    for comp in known_competitions:
+        count = len(by_comp.get(comp) or [])
+        bucket = ("zero" if count == 0 else "1_29" if count < 30 else
+                  "30_59" if count < 60 else "60_89" if count < 90 else
+                  "90_119" if count < 120 else "120_plus")
+        history_buckets[bucket] += 1
+        group = (comps.get(comp) or {}).get("group") or "unknown"
+        group_coverage.setdefault(group, {"competitions": 0, "modelled": 0, "excluded": 0})
+        group_coverage[group]["competitions"] += 1
+        if comp in eligible:
+            group_coverage[group]["modelled"] += 1
+        else:
+            group_coverage[group]["excluded"] += 1
+    return eligible, {
+        "minimum_eligible_matches": threshold,
+        "competitions_in_metadata": len(comps),
+        "competitions_with_eligible_history": sum(bool(rows) for rows in by_comp.values()),
+        "competitions_with_zero_eligible_history": sum(
+            not bool(by_comp.get(comp)) for comp in comps
+        ),
+        "competitions_modelled": len(eligible),
+        "competitions_excluded": len(excluded),
+        "history_count_buckets": history_buckets,
+        "coverage_by_group": group_coverage,
+        "eligible": eligible_details,
+        "excluded": excluded,
+    }
+
+
+
+MIN_BOOTSTRAP_DATE_CLUSTERS = 20
+MIN_BOOTSTRAP_STRATUM_DATE_CLUSTERS = 20
+
+
+def walkforward_cluster_bootstrap(records: list[dict], samples: int = 1000,
+                                  seed: int = 20261229) -> dict:
+    """Paired percentile intervals, resampling whole match dates (not individual games).
+
+    Model and league-baseline losses are resampled together, preserving their
+    pairing. Date-cluster resampling partially accounts for same-day dependence.
+    This is descriptive uncertainty, not a causal test of threshold policy.
+    """
+    if isinstance(samples, bool) or not isinstance(samples, int) or samples < 100:
+        raise ValueError("bootstrap samples must be an integer of at least 100")
+    if isinstance(seed, bool) or not isinstance(seed, int):
+        raise ValueError("bootstrap seed must be an integer")
+    if not isinstance(records, list):
+        raise ValueError("walk-forward records must be a list")
+    if not records:
+        return {"method": "paired_match_date_cluster_percentile_bootstrap",
+                "samples": samples, "date_clusters": 0, "walkforward_matches": 0,
+                "confidence_level": 0.95, "intervals": None}
+    clusters = defaultdict(list)
+    for index, record in enumerate(records):
+        if not isinstance(record, dict):
+            raise ValueError(f"walk-forward record at index {index} must be an object")
+        day = record.get("d")
+        if not isinstance(day, str):
+            raise ValueError(f"walk-forward record at index {index} has an invalid date key 'd'")
+        try:
+            parsed_day = datetime.strptime(day, "%Y-%m-%d")
+        except ValueError as exc:
+            raise ValueError(f"walk-forward record at index {index} has an invalid ISO date") from exc
+        if parsed_day.strftime("%Y-%m-%d") != day:
+            raise ValueError(f"walk-forward record at index {index} has a non-canonical ISO date")
+        try:
+            p = np.asarray(record["p"][:3], dtype=float)
+            base = np.asarray(record["base"][:3], dtype=float)
+            raw_hg, raw_ag = record["hg"], record["ag"]
+            if (isinstance(raw_hg, bool) or isinstance(raw_ag, bool)
+                    or not isinstance(raw_hg, (int, float))
+                    or not isinstance(raw_ag, (int, float))
+                    or not math.isfinite(raw_hg) or not math.isfinite(raw_ag)
+                    or raw_hg < 0 or raw_ag < 0
+                    or not float(raw_hg).is_integer() or not float(raw_ag).is_integer()):
+                raise ValueError("scores must be finite non-negative integers")
+            hg, ag = int(raw_hg), int(raw_ag)
+        except (KeyError, TypeError, ValueError, IndexError, OverflowError) as exc:
+            raise ValueError(f"invalid walk-forward record at index {index}") from exc
+        if p.shape != (3,) or base.shape != (3,) or not np.all(np.isfinite(p)) or not np.all(np.isfinite(base)):
+            raise ValueError(f"invalid probability vector at walk-forward record {index}")
+        if np.any(p < 0) or np.any(base < 0) or not np.isclose(p.sum(), 1.0) or not np.isclose(base.sum(), 1.0):
+            raise ValueError(f"probability vectors must be normalized at walk-forward record {index}")
+        if hg < 0 or ag < 0:
+            raise ValueError(f"invalid score at walk-forward record {index}")
+        outcome = 0 if hg > ag else (1 if hg == ag else 2)
+        onehot = np.zeros(3, dtype=float)
+        onehot[outcome] = 1.0
+        clusters[day].append((
+            -math.log(max(float(p[outcome]), 1e-9)),
+            -math.log(max(float(base[outcome]), 1e-9)),
+            float(np.square(p - onehot).sum()),
+            float(np.square(base - onehot).sum()),
+        ))
+    days = sorted(clusters)
+    if len(days) < MIN_BOOTSTRAP_DATE_CLUSTERS:
+        return {
+            "method": "paired_match_date_cluster_percentile_bootstrap",
+            "samples": samples, "seed": seed, "date_clusters": len(days),
+            "walkforward_matches": len(records), "confidence_level": 0.95,
+            "intervals": None,
+            "reason": "insufficient_match_date_clusters",
+            "minimum_date_clusters": MIN_BOOTSTRAP_DATE_CLUSTERS,
+            "interpretation": (
+                "A date-cluster interval is not estimated with fewer than "
+                f"{MIN_BOOTSTRAP_DATE_CLUSTERS} distinct match dates; small-cluster "
+                "bootstrap intervals can be severely unstable."
+            ),
+        }
+    daily = np.asarray([
+        np.sum(np.asarray(clusters[day], dtype=float), axis=0) for day in days
+    ], dtype=float)
+    daily_n = np.asarray([len(clusters[day]) for day in days], dtype=float)
+    rng = np.random.default_rng(seed)
+    draws = rng.integers(0, len(days), size=(samples, len(days)))
+    sums = daily[draws].sum(axis=1)
+    counts = daily_n[draws].sum(axis=1)
+    values = np.column_stack((
+        sums[:, 0] / counts, sums[:, 1] / counts,
+        sums[:, 2] / counts, sums[:, 3] / counts,
+        (sums[:, 0] - sums[:, 1]) / counts,
+        (sums[:, 2] - sums[:, 3]) / counts,
+    ))
+    names = ("model_logloss", "baseline_logloss", "model_brier",
+             "baseline_brier", "paired_logloss_delta_model_minus_baseline",
+             "paired_brier_delta_model_minus_baseline")
+    intervals = {}
+    for column, name in enumerate(names):
+        low, high = np.quantile(values[:, column], [0.025, 0.975])
+        intervals[name] = {"lower_95": round(float(low), 6),
+                           "upper_95": round(float(high), 6)}
+    return {
+        "method": "paired_match_date_cluster_percentile_bootstrap",
+        "samples": samples, "seed": seed, "date_clusters": len(days),
+        "minimum_date_clusters": MIN_BOOTSTRAP_DATE_CLUSTERS,
+        "walkforward_matches": len(records), "confidence_level": 0.95,
+        "intervals": intervals,
+        "interpretation": (
+            "Descriptive percentile intervals resample match dates and preserve "
+            "paired model/baseline losses. They do not establish causality or "
+            "correct for serial dependence across dates, competitions, or seasons."
+        ),
+    }
+
+
+
+def walkforward_moving_block_bootstrap(records: list[dict], samples: int = 1000,
+                                       seed: int = 20261229, block_length: int = 3) -> dict:
+    """Paired circular moving-block bootstrap over chronological match-date clusters.
+
+    Each date remains an indivisible cluster. Consecutive observed match dates
+    are sampled in overlapping blocks to retain short-range serial dependence.
+    The sequence is ordered by observed match date (not calendar-day distance);
+    this is a sensitivity analysis, not a correction for season or competition
+    dependence. The caller should compare several block lengths.
+    """
+    if isinstance(block_length, bool) or not isinstance(block_length, int) or block_length < 2:
+        raise ValueError("block length must be an integer of at least 2")
+    if isinstance(samples, bool) or not isinstance(samples, int) or samples < 100:
+        raise ValueError("bootstrap samples must be an integer of at least 100")
+    if isinstance(seed, bool) or not isinstance(seed, int):
+        raise ValueError("bootstrap seed must be an integer")
+    if not isinstance(records, list):
+        raise ValueError("walk-forward records must be a list")
+    clusters = defaultdict(list)
+    for index, record in enumerate(records):
+        if not isinstance(record, dict):
+            raise ValueError(f"walk-forward record at index {index} must be an object")
+        day = record.get("d")
+        if not isinstance(day, str):
+            raise ValueError(f"walk-forward record at index {index} has an invalid date key 'd'")
+        try:
+            parsed_day = datetime.strptime(day, "%Y-%m-%d")
+        except ValueError as exc:
+            raise ValueError(f"walk-forward record at index {index} has an invalid ISO date") from exc
+        if parsed_day.strftime("%Y-%m-%d") != day:
+            raise ValueError(f"walk-forward record at index {index} has a non-canonical ISO date")
+        try:
+            p = np.asarray(record["p"][:3], dtype=float)
+            base = np.asarray(record["base"][:3], dtype=float)
+            raw_hg, raw_ag = record["hg"], record["ag"]
+            if (isinstance(raw_hg, bool) or isinstance(raw_ag, bool)
+                    or not isinstance(raw_hg, (int, float))
+                    or not isinstance(raw_ag, (int, float))
+                    or not math.isfinite(raw_hg) or not math.isfinite(raw_ag)
+                    or raw_hg < 0 or raw_ag < 0
+                    or not float(raw_hg).is_integer() or not float(raw_ag).is_integer()):
+                raise ValueError("scores must be finite non-negative integers")
+            hg, ag = int(raw_hg), int(raw_ag)
+        except (KeyError, TypeError, ValueError, IndexError, OverflowError) as exc:
+            raise ValueError(f"invalid walk-forward record at index {index}") from exc
+        if (p.shape != (3,) or base.shape != (3,) or not np.all(np.isfinite(p))
+                or not np.all(np.isfinite(base)) or np.any(p < 0) or np.any(base < 0)
+                or not np.isclose(p.sum(), 1.0) or not np.isclose(base.sum(), 1.0)):
+            raise ValueError(f"invalid probability vector at walk-forward record {index}")
+        outcome = 0 if hg > ag else (1 if hg == ag else 2)
+        onehot = np.zeros(3, dtype=float)
+        onehot[outcome] = 1.0
+        clusters[day].append((
+            -math.log(max(float(p[outcome]), 1e-9)),
+            -math.log(max(float(base[outcome]), 1e-9)),
+            float(np.square(p - onehot).sum()),
+            float(np.square(base - onehot).sum()),
+        ))
+    days = sorted(clusters)
+    n_days = len(days)
+    common = {
+        "method": "paired_circular_moving_match_date_block_percentile_bootstrap",
+        "samples": samples, "seed": seed, "date_clusters": n_days,
+        "walkforward_matches": len(records), "block_length_observed_match_dates": block_length,
+        "confidence_level": 0.95,
+    }
+    if n_days < MIN_BOOTSTRAP_DATE_CLUSTERS:
+        return {**common, "intervals": None,
+                "reason": "insufficient_match_date_clusters",
+                "minimum_date_clusters": MIN_BOOTSTRAP_DATE_CLUSTERS}
+    if block_length > n_days:
+        raise ValueError("block length cannot exceed the number of match-date clusters")
+    daily = np.asarray([
+        np.sum(np.asarray(clusters[day], dtype=float), axis=0) for day in days
+    ], dtype=float)
+    daily_n = np.asarray([len(clusters[day]) for day in days], dtype=float)
+    rng = np.random.default_rng(seed)
+    blocks_per_draw = math.ceil(n_days / block_length)
+    starts = rng.integers(0, n_days, size=(samples, blocks_per_draw))
+    offsets = np.arange(block_length)
+    indices = ((starts[:, :, None] + offsets) % n_days).reshape(samples, -1)[:, :n_days]
+    sums = daily[indices].sum(axis=1)
+    counts = daily_n[indices].sum(axis=1)
+    values = np.column_stack((
+        sums[:, 0] / counts, sums[:, 1] / counts,
+        sums[:, 2] / counts, sums[:, 3] / counts,
+        (sums[:, 0] - sums[:, 1]) / counts,
+        (sums[:, 2] - sums[:, 3]) / counts,
+    ))
+    names = ("model_logloss", "baseline_logloss", "model_brier",
+             "baseline_brier", "paired_logloss_delta_model_minus_baseline",
+             "paired_brier_delta_model_minus_baseline")
+    intervals = {}
+    for column, name in enumerate(names):
+        low, high = np.quantile(values[:, column], [0.025, 0.975])
+        intervals[name] = {"lower_95": round(float(low), 6),
+                           "upper_95": round(float(high), 6)}
+    return {
+        **common, "minimum_date_clusters": MIN_BOOTSTRAP_DATE_CLUSTERS,
+        "intervals": intervals,
+        "interpretation": (
+            "Descriptive paired intervals resample overlapping circular blocks "
+            "of consecutive observed match dates, preserving within-date clusters "
+            "and short-range sequence dependence. Blocks follow observed match-date "
+            "order, not calendar-day adjacency. Results depend on block length and "
+            "do not correct for cross-competition or season-level dependence."
+        ),
+    }
+
+
+
+def walkforward_competition_season_block_bootstrap(
+        records: list[dict], samples: int = 1000,
+        seed: int = 20261229, block_length: int = 3) -> dict:
+    """Paired moving-block intervals, resampling dates within each competition-season.
+
+    The observed competition-season strata and their match-count weights are
+    conditioned on. Blocks preserve within-stratum date order; cross-competition
+    same-date dependence is not preserved by this stratified design.
+    """
+    if isinstance(block_length, bool) or not isinstance(block_length, int) or block_length < 2:
+        raise ValueError("block length must be an integer of at least 2")
+    if isinstance(samples, bool) or not isinstance(samples, int) or samples < 100:
+        raise ValueError("bootstrap samples must be an integer of at least 100")
+    if isinstance(seed, bool) or not isinstance(seed, int):
+        raise ValueError("bootstrap seed must be an integer")
+    if not isinstance(records, list):
+        raise ValueError("walk-forward records must be a list")
+
+    strata = defaultdict(lambda: defaultdict(list))
+    for index, record in enumerate(records):
+        if not isinstance(record, dict):
+            raise ValueError(f"walk-forward record at index {index} must be an object")
+        day = record.get("d")
+        comp = record.get("c")
+        if not isinstance(day, str):
+            raise ValueError(f"walk-forward record at index {index} has an invalid date key 'd'")
+        if not isinstance(comp, str) or not comp.strip():
+            raise ValueError(f"walk-forward record at index {index} has an invalid competition key 'c'")
+        try:
+            parsed_day = datetime.strptime(day, "%Y-%m-%d")
+        except ValueError as exc:
+            raise ValueError(f"walk-forward record at index {index} has an invalid ISO date") from exc
+        if parsed_day.strftime("%Y-%m-%d") != day:
+            raise ValueError(f"walk-forward record at index {index} has a non-canonical ISO date")
+        try:
+            p = np.asarray(record["p"][:3], dtype=float)
+            base = np.asarray(record["base"][:3], dtype=float)
+            raw_hg, raw_ag = record["hg"], record["ag"]
+            if (isinstance(raw_hg, bool) or isinstance(raw_ag, bool)
+                    or not isinstance(raw_hg, (int, float))
+                    or not isinstance(raw_ag, (int, float))
+                    or not math.isfinite(raw_hg) or not math.isfinite(raw_ag)
+                    or raw_hg < 0 or raw_ag < 0
+                    or not float(raw_hg).is_integer() or not float(raw_ag).is_integer()):
+                raise ValueError("scores must be finite non-negative integers")
+            hg, ag = int(raw_hg), int(raw_ag)
+        except (KeyError, TypeError, ValueError, IndexError, OverflowError) as exc:
+            raise ValueError(f"invalid walk-forward record at index {index}") from exc
+        if (p.shape != (3,) or base.shape != (3,) or not np.all(np.isfinite(p))
+                or not np.all(np.isfinite(base)) or np.any(p < 0) or np.any(base < 0)
+                or not np.isclose(p.sum(), 1.0) or not np.isclose(base.sum(), 1.0)):
+            raise ValueError(f"invalid probability vector at walk-forward record {index}")
+        outcome = 0 if hg > ag else (1 if hg == ag else 2)
+        onehot = np.zeros(3, dtype=float)
+        onehot[outcome] = 1.0
+        strata[(comp.strip(), E._season_of(day))][day].append((
+            -math.log(max(float(p[outcome]), 1e-9)),
+            -math.log(max(float(base[outcome]), 1e-9)),
+            float(np.square(p - onehot).sum()),
+            float(np.square(base - onehot).sum()),
+        ))
+
+    unique_match_dates = {day for days in strata.values() for day in days}
+    date_clusters = len(unique_match_dates)
+    competition_season_date_clusters = sum(len(days) for days in strata.values())
+    stratum_summary = [
+        {"competition": comp, "season": season, "date_clusters": len(days),
+         "matches": sum(len(rows) for rows in days.values())}
+        for (comp, season), days in sorted(strata.items())
+    ]
+    common = {
+        "method": "paired_competition_season_stratified_circular_moving_block_percentile_bootstrap",
+        "samples": samples, "seed": seed, "date_clusters": date_clusters,
+        "competition_season_date_clusters": competition_season_date_clusters,
+        "walkforward_matches": len(records), "strata": stratum_summary,
+        "stratum_count": len(strata), "block_length_observed_match_dates": block_length,
+        "confidence_level": 0.95,
+        "conditioning": "observed competition-season strata and fixed original match-count weights",
+        "stratum_weighting": "fixed_observed_match_count_share",
+    }
+    if date_clusters < MIN_BOOTSTRAP_DATE_CLUSTERS:
+        return {**common, "intervals": None,
+                "reason": "insufficient_unique_match_dates",
+                "minimum_date_clusters": MIN_BOOTSTRAP_DATE_CLUSTERS}
+    underpowered = [
+        {"competition": comp, "season": season, "date_clusters": len(days)}
+        for (comp, season), days in sorted(strata.items())
+        if len(days) < max(block_length, MIN_BOOTSTRAP_STRATUM_DATE_CLUSTERS)
+    ]
+    if underpowered:
+        return {**common, "intervals": None,
+                "reason": "insufficient_dates_in_competition_season_stratum",
+                "minimum_stratum_date_clusters": max(
+                    block_length, MIN_BOOTSTRAP_STRATUM_DATE_CLUSTERS),
+                "underpowered_strata": underpowered}
+
+    prepared = []
+    total_observed_matches = len(records)
+    for key in sorted(strata):
+        days = sorted(strata[key])
+        daily = np.asarray([
+            np.sum(np.asarray(strata[key][day], dtype=float), axis=0) for day in days
+        ], dtype=float)
+        daily_n = np.asarray([len(strata[key][day]) for day in days], dtype=float)
+        observed_matches = int(daily_n.sum())
+        prepared.append((daily, daily_n, len(days), observed_matches))
+
+    # Resample dates within each stratum, but combine stratum means using
+    # their original observed match shares. This conditions on the observed
+    # competition-season composition rather than allowing sampled date counts
+    # to change the stratum weights from draw to draw.
+    rng = np.random.default_rng(seed)
+    values = np.zeros((samples, 6), dtype=float)
+    for daily, daily_n, n_days, observed_matches in prepared:
+        blocks_per_draw = math.ceil(n_days / block_length)
+        starts = rng.integers(0, n_days, size=(samples, blocks_per_draw))
+        offsets = np.arange(block_length)
+        indices = ((starts[:, :, None] + offsets) % n_days).reshape(samples, -1)[:, :n_days]
+        sampled_sums = daily[indices].sum(axis=1)
+        sampled_counts = daily_n[indices].sum(axis=1)
+        stratum_rates = np.column_stack((
+            sampled_sums[:, 0] / sampled_counts,
+            sampled_sums[:, 1] / sampled_counts,
+            sampled_sums[:, 2] / sampled_counts,
+            sampled_sums[:, 3] / sampled_counts,
+            (sampled_sums[:, 0] - sampled_sums[:, 1]) / sampled_counts,
+            (sampled_sums[:, 2] - sampled_sums[:, 3]) / sampled_counts,
+        ))
+        values += stratum_rates * (observed_matches / total_observed_matches)
+    names = ("model_logloss", "baseline_logloss", "model_brier",
+             "baseline_brier", "paired_logloss_delta_model_minus_baseline",
+             "paired_brier_delta_model_minus_baseline")
+    intervals = {}
+    for column, name in enumerate(names):
+        low, high = np.quantile(values[:, column], [0.025, 0.975])
+        intervals[name] = {"lower_95": round(float(low), 6),
+                           "upper_95": round(float(high), 6)}
+    return {
+        **common, "minimum_date_clusters": MIN_BOOTSTRAP_DATE_CLUSTERS,
+        "minimum_stratum_date_clusters": block_length, "intervals": intervals,
+        "interpretation": (
+            "Descriptive paired intervals resample overlapping circular blocks "
+            "within each competition-season, preserving within-stratum date order. "
+            "The observed competition-season mix and original match-count weights are fixed. "
+            "Cross-competition same-date dependence is not preserved; the result "
+            "does not represent uncertainty over a different competition mix."
+        ),
+    }
+
+
+def competition_threshold_sensitivity(by_comp: dict, comps: dict, starts: dict,
+                                       thresholds=(60, 90, 120, 150), log=print) -> dict:
+    """Compare history thresholds and separately score their shared competition cohort.
+
+    Each evaluation uses fresh engines and fresh walk-forward calibration state.
+    The common-cohort result isolates the unchanged competitions; the full
+    results show the real coverage/performance trade-off as eligibility expands.
+    This is an offline diagnostic, not part of the production refresh path.
+    """
+    if not isinstance(thresholds, (list, tuple)) or not thresholds:
+        raise ValueError("thresholds must contain positive integer match counts")
+    if any(isinstance(value, bool) or not isinstance(value, int) or value <= 0
+           for value in thresholds):
+        raise ValueError("thresholds must contain positive integer match counts")
+    values = sorted(set(thresholds))
+
+    cohorts = {
+        threshold: competition_engine_eligibility(by_comp, comps, threshold)[0]
+        for threshold in values
+    }
+    common = set.intersection(*(set(cohorts[value]) for value in values))
+
+    def evaluate(selected: set[str]) -> dict:
+        missing_starts = sorted(selected - set(starts))
+        if missing_starts:
+            raise ValueError(f"missing forecast start ordinals for: {', '.join(missing_starts)}")
+        engines = {
+            comp: E.CompEngine(comp, by_comp[comp])
+            for comp in sorted(selected)
+        }
+        run_starts = {comp: starts[comp] for comp in engines}
+        records, _, _, _ = E.run_walkforward(engines, run_starts, log)
+        metrics = E.aggregate(records, comps)
+        uncertainty = walkforward_cluster_bootstrap(records)
+        n = int(metrics.get("n") or 0)
+        baseline_ll = metrics.get("base_ll")
+        baseline_brier = metrics.get("base_brier")
+        return {
+            "competitions_modelled": len(selected),
+            "walkforward_matches": n,
+            "logloss": round(float(metrics["logloss"]) / n, 6) if n else None,
+            "brier": round(float(metrics["brier"]) / n, 6) if n else None,
+            "league_baseline_logloss": round(float(baseline_ll) / n, 6)
+                if n and baseline_ll is not None else None,
+            "league_baseline_brier": round(float(baseline_brier) / n, 6)
+                if n and baseline_brier is not None else None,
+            "uncertainty": uncertainty,
+            "serial_dependence_sensitivity": {str(length): walkforward_moving_block_bootstrap(records, block_length=length) for length in (2, 3, 5)},
+            "competition_season_dependence_sensitivity": {str(length): walkforward_competition_season_block_bootstrap(records, block_length=length) for length in (2, 3, 5)},
+        }
+
+    results = []
+    for threshold in values:
+        _, coverage = competition_engine_eligibility(by_comp, comps, threshold)
+        results.append({
+            "minimum_history_matches": threshold,
+            **evaluate(cohorts[threshold]),
+            "coverage": coverage,
+        })
+    matched = evaluate(common) if common else {
+        "competitions_modelled": 0, "walkforward_matches": 0,
+        "logloss": None, "brier": None,
+        "league_baseline_logloss": None, "league_baseline_brier": None,
+        "uncertainty": walkforward_cluster_bootstrap([]),
+        "serial_dependence_sensitivity": {str(length): walkforward_moving_block_bootstrap([], block_length=length) for length in (2, 3, 5)},
+        "competition_season_dependence_sensitivity": {str(length): walkforward_competition_season_block_bootstrap([], block_length=length) for length in (2, 3, 5)},
+    }
+    return {
+        "method": "independent_fresh_engine_walkforward_per_threshold",
+        "same_forecast_start_ordinals": True,
+        "matched_cohort_competitions": sorted(common),
+        "matched_cohort": matched,
+        "matched_cohort_interpretation": (
+            "Fixed reference cohort: every listed competition meets every tested "
+            "history threshold. Its metrics describe performance on unchanged "
+            "coverage; they are not a threshold-specific paired comparison. "
+            "Use the full-cohort threshold results to assess coverage/performance "
+            "trade-offs."
+        ),
+        "thresholds": results,
+    }
+
+
+def pipeline_quality(history_status: dict, fixture_status: dict, gate_ok: bool,
+                    result_provenance: dict | None = None) -> dict:
+    """Separate snapshot completion from feed, fixture, and historical-result quality."""
+    issues = []
+    extra = history_status.get("extra_ingestion") or {}
+    rejected_rows = int(extra.get("rows_rejected", 0) or 0)
+    excluded_results = int((result_provenance or {}).get("excluded_from_model_use", 0) or 0)
+    if history_status.get("errors"):
+        issues.append("historical_feed_errors")
+    if history_status.get("ok", 0) < history_status.get("total", 0):
+        issues.append("historical_feeds_incomplete")
+    if rejected_rows:
+        issues.append("historical_rows_quarantined")
+    if excluded_results:
+        issues.append("historical_results_quarantined")
+    for name, status in fixture_status.items():
+        if status.get("ok") is False or status.get("feed_status") in {"partial", "unavailable"}:
+            issues.append(f"fixture_source:{name}")
+    if not gate_ok:
+        issues.append("model_or_fixture_gate_failed")
+    return {"pipeline_status": "degraded" if issues else "healthy",
+            "pipeline_issues": sorted(set(issues))}
+
+
 def read_json(path, default=None):
     try:
         return json.loads(path.read_text(encoding="utf-8"))
@@ -47,9 +622,31 @@ def read_json(path, default=None):
 
 
 def write_json(path, obj, compact=True):
+    """Atomically replace one JSON snapshot file after flushing its contents."""
     path.parent.mkdir(parents=True, exist_ok=True)
     txt = json.dumps(obj, ensure_ascii=False, separators=(",", ":") if compact else None)
-    path.write_text(txt, encoding="utf-8")
+    fd, temporary_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+    temporary_path = Path(temporary_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(txt)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary_path, path)
+        # Persist the directory entry where the platform supports directory fsync.
+        try:
+            directory_fd = os.open(path.parent, os.O_RDONLY)
+            try:
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
+        except OSError:
+            pass
+    finally:
+        try:
+            temporary_path.unlink()
+        except FileNotFoundError:
+            pass
     return len(txt)
 
 
@@ -57,153 +654,252 @@ def write_json(path, obj, compact=True):
 def collect_fixtures(matches: list[dict], now: datetime, log=log):
     today_eat = now.astimezone(EAT).date()
     horizon = now + timedelta(days=C.FIXTURE_HORIZON_DAYS)
-    resolver = F.TeamResolver(matches)
+    resolver = F.TeamResolver(eligible_result_records(matches))
     sources = {}
     merged: dict[tuple, dict] = {}
 
+    def observation_order(fixture):
+        """Canonicalize feed-row processing so provider row order cannot decide associations."""
+        return (
+            str(fixture.get("comp") or ""),
+            str(fixture.get("date") or ""),
+            F.norm_team(fixture.get("raw_home") or fixture.get("home") or ""),
+            F.norm_team(fixture.get("raw_away") or fixture.get("away") or ""),
+            str(fixture.get("kickoff_utc") or ""),
+            str(fixture.get("provider_event_id") or ""),
+        )
+
+    # Date is part of fixture identity: same teams in the same competition
+    # on different dates are separate events, never merged by team tuple alone.
     def ensure(key, comp, home, away, raw_home, raw_away):
         if key not in merged:
             merged[key] = {
                 "comp": comp, "home": home, "away": away, "raw_home": raw_home, "raw_away": raw_away,
                 "home_key": F.slug(home or raw_home), "away_key": F.slug(away or raw_away),
                 "date": None, "kickoff_utc": None, "sources": {}, "bookmakers": {}, "ou25": {}, "ah": {},
-                "time_tbc": False,
+                "time_tbc": False, "source_conflicts": [], "source_evidence": [], "source_observations": [],
+                "identity_status": "resolved", "identity_issues": [],
             }
         return merged[key]
 
-    def add_source(entry, name, d, kickoff):
-        entry["sources"][name] = kickoff or d
+    def ensure_observation(comp, fixture_date, home, away, raw_home, raw_away,
+                           source, kickoff, provider_event_id=None):
+        """Associate a resolved provider observation only when the match is unique."""
+        observation = {
+            "comp": comp, "date": fixture_date, "home": home, "away": away,
+            "source": source, "kickoff_utc": kickoff,
+            "provider_event_id": provider_event_id,
+        }
+        existing = list(merged.values())
+        decision = fixture_association_decision(observation, existing)
+        if decision["status"] == "matched":
+            return existing[decision["candidate_indices"][0]]
+
+        base_key = fixture_identity_key(comp, fixture_date, home, away)
+        if decision["status"] == "ambiguous":
+            # Existing plausible candidates are quarantined as well as the
+            # incoming observation. Never let a partial association vote through.
+            for index in decision.get("candidate_indices", []):
+                candidate = existing[index]
+                candidate["identity_status"] = "ambiguous"
+                candidate.setdefault("identity_issues", []).append({
+                    "status": "ambiguous",
+                    "reason": decision["reason"],
+                    "provider": provider_key(source),
+                    "detail": "Provider observation has more than one plausible fixture association.",
+                })
+            suffix = str(provider_event_id or kickoff or fixture_date or "unknown")
+            identity_status = "ambiguous"
+            reason = decision["reason"]
+        elif base_key not in merged:
+            key = base_key
+            identity_status = "resolved"
+            reason = None
+        else:
+            # A distinct same-provider event ID, or incompatible kickoff,
+            # must not overwrite an existing same-day team pairing.
+            suffix = str(provider_event_id or kickoff or fixture_date or "unknown")
+            identity_status = "resolved"
+            reason = "distinct_provider_event_or_incompatible_kickoff"
+
+        if decision["status"] == "ambiguous" or base_key in merged:
+            key = base_key + ("association", provider_key(source), suffix)
+        entry = ensure(key, comp, home, away, raw_home, raw_away)
+        if key != base_key:
+            # Persist the collector's distinct-event namespace. It is based on
+            # provider-scoped event evidence, not kickoff, so rescheduling does
+            # not silently mint a new fixture identity.
+            entry["identity_discriminator"] = (
+                provider_key(source) + "-" + F.slug(suffix)
+            )
+        if identity_status == "ambiguous":
+            entry["identity_status"] = "ambiguous"
+            entry.setdefault("identity_issues", []).append({
+                "status": "ambiguous", "reason": reason,
+                "provider": provider_key(source),
+                "detail": "Incoming observation was retained separately because association was not unique.",
+            })
+        return entry
+
+    def add_source(entry, name, d, kickoff, raw_home=None, raw_away=None, provider_event_id=None):
+        observed = kickoff or d
+        entry["sources"][name] = observed
+        entry.setdefault("source_observations", []).append({
+            "source": name, "observed": observed,
+            "raw_home": raw_home, "raw_away": raw_away,
+            "provider_event_id": str(provider_event_id).strip() if provider_event_id not in (None, "") else None,
+        })
         if kickoff and not entry["kickoff_utc"]:
             entry["kickoff_utc"] = kickoff
         if d and (not entry["date"] or d < entry["date"]):
             entry["date"] = d
 
+    def add_unresolved_fixture(provider, fixture):
+        """Retain provider observations whose team identity cannot be resolved safely."""
+        comp = fixture["comp"]
+        raw_home, raw_away = fixture["raw_home"], fixture["raw_away"]
+        details = (
+            ("home", resolver.resolve_detail(comp, raw_home)),
+            ("away", resolver.resolve_detail(comp, raw_away)),
+        )
+        key = fixture_identity_key(comp, fixture["date"], "?" + F.norm_team(raw_home), "?" + F.norm_team(raw_away))
+        entry = ensure(key, comp, None, None, raw_home, raw_away)
+        entry["identity_status"] = (
+            "ambiguous" if any(item["status"] == "ambiguous" for _, item in details)
+            else "unresolved"
+        )
+        entry["identity_issues"] = [
+            {"side": side, "status": item["status"], "reason": item["reason"],
+             "raw_name": raw_home if side == "home" else raw_away}
+            for side, item in details if item["status"] != "resolved"
+        ]
+        add_source(entry, provider, fixture["date"], fixture.get("kickoff_utc"), raw_home, raw_away, fixture.get("provider_event_id"))
+        entry["time_tbc"] = fixture.get("kickoff_utc") is None
+        return entry
+
     # 1) football-data.co.uk fixtures (primary: bookmaker odds + kick-off times)
     try:
         fds = F.fetch_fd_fixtures()
-        for f in fds:
+        for f in sorted(fds, key=observation_order):
             if not f["kickoff_utc"]:
                 continue
-            k = (f["comp"], f["home"], f["away"])
-            e = ensure(k, f["comp"], f["home"], f["away"], f["home"], f["away"])
-            add_source(e, "football-data", f["date"], f["kickoff_utc"])
+            k = fixture_identity_key(f["comp"], f["date"], f["home"], f["away"])
+            e = ensure_observation(f["comp"], f["date"], f["home"], f["away"], f["home"], f["away"], "football-data", f["kickoff_utc"])
+            add_source(e, "football-data", f["date"], f["kickoff_utc"], f["home"], f["away"])
             if f["bookmakers"] and not e["bookmakers"]:
                 e["bookmakers"] = f["bookmakers"]
                 e["ou25"] = f["ou25"]
                 e["ah"] = f["ah"]
+                e["odds_retrieved_at_utc"] = f.get("odds_retrieved_at_utc")
+                e["odds_source"] = f.get("odds_source")
                 e["time_tbc"] = False
-        sources["football-data"] = {"ok": True, "fixtures": len(fds)}
+        sources["football-data"] = {"ok": True, "fixtures": len(fds), **source_audit_fields()}
     except Exception as exc:  # noqa: BLE001
-        sources["football-data"] = {"ok": False, "fixtures": 0, "error": str(exc)[:160]}
+        sources["football-data"] = {"ok": False, "fixtures": 0, "error": str(exc)[:160], **source_audit_fields(available=False)}
         log("[fixtures] football-data failed:", exc)
 
     # 1b) fixturedownload.com public feeds (independent fixture source, UTC times)
     try:
-        fdl = F.fetch_fixturedownload(int(C.OPENFOOTBALL_SEASON[:4]))
+        feed_stats = {}
+        fdl = F.fetch_fixturedownload(int(C.OPENFOOTBALL_SEASON[:4]), audit=feed_stats)
         n_ok = 0
-        for f in fdl:
-            home = resolver.resolve(f["comp"], f["raw_home"])
-            away = resolver.resolve(f["comp"], f["raw_away"])
-            if not (home and away):
-                continue
-            k = (f["comp"], home, away)
-            e = ensure(k, f["comp"], home, away, f["raw_home"], f["raw_away"])
-            add_source(e, "fixturedownload", f["date"], f["kickoff_utc"])
-            if not f["kickoff_utc"]:
-                e["time_tbc"] = True
-            n_ok += 1
-        sources["fixturedownload"] = {"ok": True, "fixtures": len(fdl), "resolved": n_ok}
-    except Exception as exc:  # noqa: BLE001
-        sources["fixturedownload"] = {"ok": False, "fixtures": 0, "error": str(exc)[:160]}
-        log("[fixtures] fixturedownload failed:", exc)
-
-    # 2) openfootball public JSON (fixtures for 8 top divisions)
-    try:
-        ofs = F.fetch_openfootball()
-        n_ok = 0
-        for f in ofs:
+        for f in sorted(fdl, key=observation_order):
             home = resolver.resolve(f["comp"], f["raw_home"])
             away = resolver.resolve(f["comp"], f["raw_away"])
             if home and away:
-                k = (f["comp"], home, away)
-                e = ensure(k, f["comp"], home, away, f["raw_home"], f["raw_away"])
-                add_source(e, "openfootball", f["date"], f["kickoff_utc"])
+                k = fixture_identity_key(f["comp"], f["date"], home, away)
+                e = ensure_observation(f["comp"], f["date"], home, away, f["raw_home"], f["raw_away"], "fixturedownload", f["kickoff_utc"], f.get("provider_event_id"))
+                add_source(e, "fixturedownload", f["date"], f["kickoff_utc"], f["raw_home"], f["raw_away"], f.get("provider_event_id"))
                 if not f["kickoff_utc"]:
                     e["time_tbc"] = True
                 n_ok += 1
             else:
-                k = (f["comp"], "?" + F.norm_team(f["raw_home"]), "?" + F.norm_team(f["raw_away"]))
-                e = ensure(k, f["comp"], None, None, f["raw_home"], f["raw_away"])
-                add_source(e, "openfootball", f["date"], f["kickoff_utc"])
-                e["time_tbc"] = e["kickoff_utc"] is None
-        sources["openfootball"] = {"ok": True, "fixtures": len(ofs), "resolved": n_ok}
+                add_unresolved_fixture("fixturedownload", f)
+        sources["fixturedownload"] = {"ok": feed_stats.get("succeeded", 0) > 0, "fixtures": len(fdl), "resolved": n_ok, **feed_audit_fields(feed_stats), **source_audit_fields()}
     except Exception as exc:  # noqa: BLE001
-        sources["openfootball"] = {"ok": False, "fixtures": 0, "error": str(exc)[:160]}
+        sources["fixturedownload"] = {"ok": False, "fixtures": 0, "error": str(exc)[:160], **source_audit_fields(available=False)}
+        log("[fixtures] fixturedownload failed:", exc)
+
+    # 2) openfootball public JSON (fixtures for 8 top divisions)
+    try:
+        feed_stats = {}
+        ofs = F.fetch_openfootball(audit=feed_stats)
+        n_ok = 0
+        for f in sorted(ofs, key=observation_order):
+            home = resolver.resolve(f["comp"], f["raw_home"])
+            away = resolver.resolve(f["comp"], f["raw_away"])
+            if home and away:
+                k = fixture_identity_key(f["comp"], f["date"], home, away)
+                e = ensure_observation(f["comp"], f["date"], home, away, f["raw_home"], f["raw_away"], "openfootball", f["kickoff_utc"], f.get("provider_event_id"))
+                add_source(e, "openfootball", f["date"], f["kickoff_utc"], f["raw_home"], f["raw_away"], f.get("provider_event_id"))
+                if not f["kickoff_utc"]:
+                    e["time_tbc"] = True
+                n_ok += 1
+            else:
+                add_unresolved_fixture("openfootball", f)
+        sources["openfootball"] = {"ok": feed_stats.get("succeeded", 0) > 0, "fixtures": len(ofs), "resolved": n_ok, **feed_audit_fields(feed_stats), **source_audit_fields()}
+    except Exception as exc:  # noqa: BLE001
+        sources["openfootball"] = {"ok": False, "fixtures": 0, "error": str(exc)[:160], **source_audit_fields(available=False)}
         log("[fixtures] openfootball failed:", exc)
 
     # 2b) TheSportsDB next-listed event per tracked league (verification only)
     try:
-        tnx = F.fetch_tsdb_next()
+        feed_stats = {}
+        tnx = F.fetch_tsdb_next(audit=feed_stats)
         n_ok = 0
-        for f in tnx:
+        for f in sorted(tnx, key=observation_order):
             home = resolver.resolve(f["comp"], f["raw_home"])
             away = resolver.resolve(f["comp"], f["raw_away"])
-            if not (home and away):
-                continue
-            k = (f["comp"], home, away)
-            e = ensure(k, f["comp"], home, away, f["raw_home"], f["raw_away"])
-            add_source(e, "thesportsdb", f["date"], f["kickoff_utc"])
-            n_ok += 1
-        sources["thesportsdb_next"] = {"ok": True, "fixtures": len(tnx), "resolved": n_ok}
+            if home and away:
+                k = fixture_identity_key(f["comp"], f["date"], home, away)
+                e = ensure_observation(f["comp"], f["date"], home, away, f["raw_home"], f["raw_away"], "thesportsdb", f["kickoff_utc"], f.get("provider_event_id"))
+                add_source(e, "thesportsdb", f["date"], f["kickoff_utc"], f["raw_home"], f["raw_away"], f.get("provider_event_id"))
+                n_ok += 1
+            else:
+                add_unresolved_fixture("thesportsdb", f)
+        sources["thesportsdb_next"] = {"ok": feed_stats.get("succeeded", 0) > 0, "fixtures": len(tnx), "resolved": n_ok, **feed_audit_fields(feed_stats), **source_audit_fields()}
     except Exception as exc:  # noqa: BLE001
-        sources["thesportsdb_next"] = {"ok": False, "fixtures": 0, "error": str(exc)[:160]}
+        sources["thesportsdb_next"] = {"ok": False, "fixtures": 0, "error": str(exc)[:160], **source_audit_fields(available=False)}
         log("[fixtures] thesportsdb next failed:", exc)
 
     # 3) OpenLigaDB (verification only)
     try:
         ols = F.fetch_openligadb()
         n_add = 0
-        for f in ols:
+        for f in sorted(ols, key=observation_order):
             home = resolver.resolve("D1", f["raw_home"])
             away = resolver.resolve("D1", f["raw_away"])
             if not (home and away):
+                add_unresolved_fixture("openligadb", {"comp": "D1", **f})
                 continue
-            k = ("D1", home, away)
-            if k in merged:
-                add_source(merged[k], "openligadb", f["date"], f["kickoff_utc"])
-                n_add += 1
-            else:
-                e = ensure(k, "D1", home, away, f["raw_home"], f["raw_away"])
-                add_source(e, "openligadb", f["date"], f["kickoff_utc"])
-                e["time_tbc"] = False
-                n_add += 1
-        sources["openligadb"] = {"ok": True, "fixtures": len(ols), "matched": n_add}
+            e = ensure_observation("D1", f["date"], home, away, f["raw_home"], f["raw_away"], "openligadb", f["kickoff_utc"], f.get("provider_event_id"))
+            add_source(e, "openligadb", f["date"], f["kickoff_utc"], f["raw_home"], f["raw_away"], f.get("provider_event_id"))
+            e["time_tbc"] = f["kickoff_utc"] is None
+            n_add += 1
+        sources["openligadb"] = {"ok": True, "fixtures": len(ols), "matched": n_add, **source_audit_fields(12)}
     except Exception as exc:  # noqa: BLE001
-        sources["openligadb"] = {"ok": False, "fixtures": 0, "error": str(exc)[:160]}
+        sources["openligadb"] = {"ok": False, "fixtures": 0, "error": str(exc)[:160], **source_audit_fields(available=False)}
         log("[fixtures] openligadb failed:", exc)
 
-    # 4) TheSportsDB daily events (other competitions, unrated). Events from a
-    #    tracked league are resolved to canonical team names and merged with the
-    #    main feeds, so they add a verification source instead of a duplicate row.
+    # 4) TheSportsDB daily events (other competitions, unrated)
     try:
-        tss = F.fetch_tsdb(now.astimezone(EAT))
-        for f in tss:
-            comp = f["comp"]
-            if comp in C.MAIN_LEAGUES:
-                home = resolver.resolve(comp, f["raw_home"])
-                away = resolver.resolve(comp, f["raw_away"])
-                if home and away:
-                    k = (comp, home, away)
-                    e = ensure(k, comp, home, away, f["raw_home"], f["raw_away"])
-                    add_source(e, "thesportsdb", f["date"], f["kickoff_utc"])
-                    continue
-            k = (comp, "?" + F.norm_team(f["raw_home"]), "?" + F.norm_team(f["raw_away"]))
-            e = ensure(k, comp, None, None, f["raw_home"], f["raw_away"])
-            add_source(e, "thesportsdb", f["date"], f["kickoff_utc"])
+        feed_stats = {}
+        tss = F.fetch_tsdb(now.astimezone(EAT), audit=feed_stats)
+        for f in sorted(tss, key=observation_order):
+            k = fixture_identity_key(f["comp"], f["date"], "?" + F.norm_team(f["raw_home"]), "?" + F.norm_team(f["raw_away"]))
+            e = ensure(k, f["comp"], None, None, f["raw_home"], f["raw_away"])
+            e["identity_status"] = "unresolved"
+            e["identity_issues"] = [
+                {"side": "home", "status": "unresolved", "reason": "no_competition_scoped_resolution",
+                 "raw_name": f["raw_home"]},
+                {"side": "away", "status": "unresolved", "reason": "no_competition_scoped_resolution",
+                 "raw_name": f["raw_away"]},
+            ]
+            add_source(e, "thesportsdb", f["date"], f["kickoff_utc"], provider_event_id=f.get("provider_event_id"))
             e["ts_league"] = f.get("league")
-        sources["thesportsdb"] = {"ok": True, "fixtures": len(tss)}
+        sources["thesportsdb"] = {"ok": feed_stats.get("succeeded", 0) > 0, "fixtures": len(tss), **feed_audit_fields(feed_stats), **source_audit_fields()}
     except Exception as exc:  # noqa: BLE001
-        sources["thesportsdb"] = {"ok": False, "fixtures": 0, "error": str(exc)[:160]}
+        sources["thesportsdb"] = {"ok": False, "fixtures": 0, "error": str(exc)[:160], **source_audit_fields(available=False)}
         log("[fixtures] thesportsdb failed:", exc)
 
     out = []
@@ -222,197 +918,313 @@ def collect_fixtures(matches: list[dict], now: datetime, log=log):
             e["kickoff_eat"] = None
             e["date_eat"] = e["date"]
             e["time_tbc"] = True
-        # verification: count independent sources that agree with the primary date (+-1 day)
-        srcs = e["sources"]
-        primary = None
-        for name, val in srcs.items():
-            primary = (val or "")[:10]
-            break
-        agree = []
-        for name, val in srcs.items():
-            d2 = (val or "")[:10]
-            if primary and d2:
-                try:
-                    diff = abs((date.fromisoformat(d2) - date.fromisoformat(primary)).days)
-                except ValueError:
-                    diff = 9
-                if diff <= 1:
-                    agree.append(name)
+        # Canonicalize raw evidence before conflict evaluation and serialization.
+        # Feed row order must not change audit output or provider-conflict ordering.
+        e["source_observations"] = sorted(
+            e.get("source_observations", []),
+            key=lambda item: (
+                str(item.get("source") or ""),
+                str(item.get("observed") or ""),
+                str(item.get("raw_home") or ""),
+                str(item.get("raw_away") or ""),
+                str(item.get("provider_event_id") or ""),
+            ),
+        )
+        # First reject providers whose own repeated observations disagree.
+        # A provider contributes at most one independent vote per fixture.
+        internal_conflicts = provider_observation_conflicts(e.get("source_observations", []))
+        source_values = exclude_conflicted_provider_sources(
+            e["sources"], internal_conflicts
+        )
+        # Verification then requires independent providers to agree on date and,
+        # when both publish them, compatible UTC kick-off times.
+        reconciliation = reconcile_fixture_sources(source_values)
+        agree = sorted(reconciliation["agreeing"])
+        e["source_evidence"] = [
+            {"source": item["source"], "provider": item["source"].removesuffix("_next"),
+             "observed": item["observed"], "raw_home": item.get("raw_home"),
+             "raw_away": item.get("raw_away"),
+             "provider_event_id": item.get("provider_event_id")}
+            for item in e.get("source_observations", [])
+        ]
+        e["source_evidence"].sort(key=lambda item: (
+            str(item.get("provider") or ""),
+            str(item.get("observed") or ""),
+            str(item.get("raw_home") or ""),
+            str(item.get("raw_away") or ""),
+            str(item.get("provider_event_id") or ""),
+        ))
+        e["source_conflicts"] = sorted(
+            internal_conflicts + reconciliation["conflicts"],
+            key=lambda item: json.dumps(item, ensure_ascii=False, sort_keys=True, default=str),
+        )
+        e["identity_status"] = fixture_identity_status_after_conflicts(
+            e.get("identity_status", "unresolved"), internal_conflicts
+        )
+        if e["identity_status"] == "ambiguous" and any(
+            item.get("reason") == "provider_internal_event_id_conflict"
+            for item in internal_conflicts
+        ):
+            e.setdefault("identity_issues", []).append({
+                "status": "ambiguous",
+                "reason": "provider_internal_event_id_conflict",
+                "detail": "One provider assigned multiple event IDs to observations grouped as one fixture.",
+            })
+        e["identity_issues"] = sorted(
+            e.get("identity_issues", []),
+            key=lambda item: json.dumps(item, ensure_ascii=False, sort_keys=True, default=str),
+        )
         e["sources"] = agree
-        e["verified"] = len(agree) >= 2
+        # Never retain a kickoff copied from a provider that failed reconciliation.
+        # Date-only evidence can corroborate the fixture date, not its kickoff.
+        e["kickoff_utc"] = confirmed_fixture_kickoff(source_values, agree)
+        e["time_tbc"] = e["kickoff_utc"] is None
+        e["verified"] = (
+            len(agree) >= 2
+            and e.get("identity_status") == "resolved"
+            and not e["source_conflicts"]
+        )
         e["date"] = e["date_eat"]
         out.append(e)
-
-    # Safety net: drop an unrated extra that repeats a rated fixture
-    # (same two teams, same day +-1) even when its league name was not mapped.
-    def same_team(a, b):
-        na, nb = F.norm_team(a or ""), F.norm_team(b or "")
-        if not na or not nb:
-            return False
-        if na == nb:
-            return True
-        if min(len(na), len(nb)) >= 4 and (na in nb or nb in na):
-            return True
-        return SequenceMatcher(None, na, nb).ratio() >= 0.86
-
-    known = [x for x in out if x.get("home") and x.get("away")]
-    kept = []
-    for x in out:
-        if not (x.get("home") and x.get("away")):
-            d0 = date.fromisoformat(x["date_eat"])
-            dup = any(
-                abs((date.fromisoformat(y["date_eat"]) - d0).days) <= 1
-                and same_team(x.get("raw_home"), y.get("home"))
-                and same_team(x.get("raw_away"), y.get("away"))
-                for y in known
-            )
-            if dup:
-                log(f"[fixtures] dropped duplicate unrated fixture: {x.get('raw_home')} vs {x.get('raw_away')}")
-                continue
-        kept.append(x)
-    out = kept
-    out.sort(key=lambda x: (x.get("kickoff_utc") or (x["date_eat"] + "T23:59:59Z"), x["comp"], x["raw_home"]))
+    # Establish canonical fixture indices before recording cross-fixture references.
+    # Otherwise counterpart_index would depend on the order providers were processed.
+    out.sort(key=lambda x: (
+        x.get("kickoff_utc") or (x.get("date_eat") or "") + "T23:59:59Z",
+        str(x.get("comp") or ""),
+        str(x.get("home") or ""),
+        str(x.get("away") or ""),
+        str(x.get("raw_home") or ""),
+        str(x.get("raw_away") or ""),
+        str(x.get("identity_status") or ""),
+        json.dumps(x.get("source_evidence", []), ensure_ascii=False, sort_keys=True, default=str),
+    ))
+    # Flag reversed home/away duplicates without merging or suppressing either row.
+    for candidate in reversed_fixture_duplicate_candidates(out):
+        for index in (candidate["left_index"], candidate["right_index"]):
+            fixture = out[index]
+            fixture.setdefault("source_conflicts", []).append({
+                "source": "cross_fixture_check",
+                "provider": "cross_fixture_check",
+                "reason": candidate["reason"],
+                "observed": candidate["date"],
+                "counterpart_index": (
+                    candidate["right_index"] if index == candidate["left_index"]
+                    else candidate["left_index"]
+                ),
+            })
+            fixture["verified"] = False
+    for fixture in out:
+        fixture["source_conflicts"] = sorted(
+            fixture.get("source_conflicts", []),
+            key=lambda item: json.dumps(item, ensure_ascii=False, sort_keys=True, default=str),
+        )
     log(f"[fixtures] {len(out)} upcoming fixtures, {sum(1 for x in out if x['verified'])} verified")
     return out, sources
 
 
+def assert_unique_fixture_ids(fixtures: list[dict]) -> None:
+    """Fail the refresh before publishing cards or ledger rows with colliding IDs."""
+    seen = set()
+    duplicates = set()
+    for fixture in fixtures:
+        fixture_id = fixture.get("id") if isinstance(fixture, dict) else None
+        if not isinstance(fixture_id, str) or not fixture_id.strip():
+            raise ValueError("Fixture payload contains a missing or invalid public ID")
+        if fixture_id in seen:
+            duplicates.add(fixture_id)
+        seen.add(fixture_id)
+    if duplicates:
+        raise ValueError(
+            "Fixture payload contains duplicate public IDs: "
+            + ", ".join(sorted(duplicates))
+        )
+
+
 # ---------------------------------------------------------- ledger ----------
-LEDGER_EXPIRE_DAYS = 7  # pending entries with no result after this many days become void
-SMALL_SAMPLE = 100       # live hit rates below this many settled matches get a range + label
+LEDGER_EXPIRE_DAYS = 14  # only unmatched results age out; ambiguity and identity failures require review
+
+def build_live_entry(fixture: dict, now: datetime) -> dict:
+    """Capture an immutable pre-match forecast with explicit lifecycle timestamps."""
+    snapshot_utc = now.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    average = next((book for book in fixture.get("books", []) if book.get("key") == "avg"), None)
+    return {
+        "id": fixture["id"],
+        # Keep added_utc for existing consumers; snapshot_utc states its meaning.
+        "added_utc": snapshot_utc,
+        "forecast_snapshot_utc": snapshot_utc,
+        # This is the scheduled kickoff boundary, not a claim that a refresh
+        # observed the match starting at precisely this instant.
+        "scheduled_freeze_utc": fixture.get("kickoff_utc"),
+        "date_eat": fixture["date_eat"],
+        "kickoff_eat": fixture["kickoff_eat"],
+        "kickoff_utc": fixture.get("kickoff_utc"),
+        "comp": fixture["comp"],
+        "league_en": fixture["league_en"],
+        "league_fr": fixture["league_fr"],
+        "home": fixture["home"],
+        "away": fixture["away"],
+        # Retain the provider-scoped IDs captured at forecast time so a later
+        # independently verified result can be linked without fuzzy team/date matching.
+        "source_evidence": fixture.get("source_evidence", []),
+        "selection_eligible": True,
+        "top_pick": fixture["top_pick"],
+        "safest": fixture["safest"],
+        "p1x2": fixture["probs"]["1x2"],
+        "odds_avg": average["odds"] if average else None,
+        "status": "pending",
+    }
 
 
-def _wilson(hits: int, n: int, z: float = 1.96):
-    """95% Wilson score interval for a binomial proportion."""
-    if not n:
-        return None, None
-    p = hits / n
-    d = 1.0 + z * z / n
-    c = (p + z * z / (2.0 * n)) / d
-    h = z * math.sqrt(p * (1.0 - p) / n + z * z / (4.0 * n * n)) / d
-    return rnd(max(0.0, c - h)), rnd(min(1.0, c + h))
+def add_new_live_forecasts(live: list[dict], rated: list[dict], now: datetime) -> list[dict]:
+    """Append eligible fixture IDs once; never refresh an existing forecast snapshot."""
+    existing = {entry.get("id") for entry in live}
+    for fixture in rated:
+        fixture_id = fixture.get("id")
+        if fixture.get("selection_eligible") is not True or fixture_id in existing:
+            continue
+        live.append(build_live_entry(fixture, now))
+        existing.add(fixture_id)
+    return live
 
 
-def _clv_avg(settled: list[dict]):
-    cl = [e["clv"] for e in settled if e.get("clv") is not None]
-    return len(cl), (rnd(sum(cl) / len(cl)) if cl else None)
 
-
-def _kickoff_dt(e: dict):
-    k = e.get("kickoff_utc")
-    if k:
+def settle_ledger(live: list[dict], results_index: dict, resolver, today_eat: date, now: datetime) -> list[dict]:
+    """Settle only unique, identity-resolved result candidates; retain audit metadata."""
+    for entry in live:
+        if entry.get("status") != "pending":
+            continue
+        # Legacy or explicitly ineligible forecasts remain audit-only; do not
+        # settle them as part of the public live-prediction record.
+        if entry.get("selection_eligible") is not True:
+            continue
         try:
-            return datetime.strptime(k, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
-        except ValueError:
-            pass
-    try:
-        d = date.fromisoformat(e["date_eat"])
-        return datetime(d.year, d.month, d.day, tzinfo=EAT).astimezone(UTC) + timedelta(days=1)
-    except Exception:  # noqa: BLE001
-        return None
+            forecast_date = date.fromisoformat(str(entry.get("date_eat", "")))
+            age_days = (today_eat - forecast_date).days
+        except (TypeError, ValueError):
+            forecast_date = None
+            age_days = None
 
+        # A result must not settle a pre-match forecast before its scheduled
+        # kickoff. New entries carry canonical UTC kickoff; legacy entries
+        # without it fail closed for the remainder of their scheduled EAT day.
+        kickoff_text = entry.get("kickoff_utc")
+        kickoff_dt = None
+        kickoff_valid = False
+        if isinstance(kickoff_text, str):
+            try:
+                kickoff_dt = datetime.strptime(kickoff_text, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+                kickoff_valid = kickoff_dt.strftime("%Y-%m-%dT%H:%M:%SZ") == kickoff_text
+            except ValueError:
+                pass
+        if kickoff_valid and now.astimezone(UTC) <= kickoff_dt:
+            outcome = {"status": "not_found", "reason": "forecast_not_due_kickoff", "candidate_count": 0}
+        elif not kickoff_valid and forecast_date is not None and today_eat <= forecast_date:
+            outcome = {"status": "not_found", "reason": "kickoff_time_unverified", "candidate_count": 0}
+        else:
+            outcome = resolve_result(entry, results_index, resolver, today_eat=today_eat)
 
-def refresh_ledger(live: list[dict], rated_by_id: dict, now: datetime) -> None:
-    """Update each pending forecast on every run until kick-off, then freeze it.
-
-    The ledger scores the newest published forecast until the match starts. From
-    kick-off the entry is fixed with a timestamp and stores the closing average
-    odds, so closing-line value (CLV) can be computed when it settles."""
-    nowstr = now.strftime("%Y-%m-%dT%H:%M:%SZ")
-    for e in live:
-        if e.get("status") != "pending" or e.get("frozen_utc"):
+        entry["settlement_audit"] = {
+            "checked_utc": now.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "status": outcome["status"],
+            "reason": outcome.get("reason"),
+            "candidate_count": outcome.get("candidate_count", 0),
+            "candidate_dates": outcome.get("candidate_dates", []),
+            "age_days": age_days,
+            "kickoff_utc": kickoff_text if kickoff_valid else None,
+        }
+        if outcome["status"] != "settled":
+            # Never auto-void ambiguous scores or unresolved team identities:
+            # those require explicit data review, not silent removal.
+            if (outcome.get("reason") == "no_matching_result"
+                    and age_days is not None and age_days > LEDGER_EXPIRE_DAYS):
+                entry["status"] = "void"
+                entry["void_reason"] = "no_result_after_14_days"
+                entry["settled_utc"] = now.strftime("%Y-%m-%dT%H:%M:%SZ")
             continue
-        ko = _kickoff_dt(e)
-        if ko is not None and now >= ko:
-            e["frozen_utc"] = nowstr
-            e["closing_odds_avg"] = e.get("odds_avg")
-            continue
-        f = rated_by_id.get(e["id"])
-        if not f:
-            continue
-        if f.get("kickoff_utc") and not e.get("kickoff_utc"):
-            e["kickoff_utc"] = f["kickoff_utc"]
-        avg = next((b for b in f.get("books", []) if b["key"] == "avg"), None)
-        e["top_pick"] = f["top_pick"]
-        e["safest"] = f["safest"]
-        e["p1x2"] = f["probs"]["1x2"]
-        if avg:
-            e["odds_avg"] = avg["odds"]
-        e["forecast_utc"] = nowstr
-        e["updates"] = int(e.get("updates") or 0) + 1
-
-
-def settle_ledger(live: list[dict], results_index: dict, today_eat: date, now: datetime) -> list[dict]:
-    """Settle pending forecasts against real results. Entries with no result after
-    LEDGER_EXPIRE_DAYS are marked void (never counted as a win or a loss)."""
-    pending = 0
-    for e in live:
-        if e.get("status") != "pending":
-            continue
-        cands = results_index.get((e["comp"], e["home"], e["away"]), [])
-        target = date.fromisoformat(e["date_eat"])
-        hit = None
-        for d, hg, ag, odd in cands:
-            if abs((date.fromisoformat(d) - target).days) <= 2:
-                hit = (hg, ag, odd)
-                break
-        if hit is None:
-            if (today_eat - target).days > LEDGER_EXPIRE_DAYS:
-                e["status"] = "void"
-                e["void_reason"] = "no_result_found"
-                e["settled_utc"] = now.strftime("%Y-%m-%dT%H:%M:%SZ")
-            else:
-                pending += 1
-            continue
-        hg, ag, _ = hit
-        e["score"] = [hg, ag]
-        e["settled_utc"] = now.strftime("%Y-%m-%dT%H:%M:%SZ")
-        tk = e["top_pick"]["pick"]
-        sk = e["safest"]["pick"]
+        entry["status"] = "settled"
+        hg, ag = outcome["score"]
+        entry["status"] = "settled"
+        entry["score"] = [hg, ag]
+        entry["settled_utc"] = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+        entry["settlement_source"] = outcome["source"]
+        entry["settlement_verification"] = outcome["verification"]
+        entry["settlement_match_date"] = outcome["date"]
+        tk = entry["top_pick"]["pick"]
+        sk = entry["safest"]["pick"]
         th = E.pick_hits(tk, hg, ag)
         sh = E.pick_hits(sk, hg, ag)
         y = 0 if hg > ag else (1 if hg == ag else 2)
-        p = e["p1x2"]
+        p = entry["p1x2"]
         onehot = [1.0 if i == y else 0.0 for i in range(3)]
-        e["top_hit"] = bool(th)
-        e["safest_hit"] = None if sh is None else bool(sh)
-        e["brier"] = rnd(sum((p[i] - onehot[i]) ** 2 for i in range(3)))
-        e["logloss"] = rnd(-math.log(max(p[y], 1e-9)))
-        # closing-line value: change in the average price of the top pick from first publish to freeze
-        op = e.get("open_odds_avg") or e.get("odds_avg")
-        cl = e.get("closing_odds_avg") or e.get("odds_avg")
-        idx = {"1": 0, "X": 1, "2": 2}.get(str(tk))
-        e["clv"] = None
-        if idx is not None and op and cl and len(op) == 3 and len(cl) == 3 and op[idx] and cl[idx]:
-            e["clv"] = rnd(float(cl[idx]) / float(op[idx]) - 1.0)
-        e["status"] = "settled"
+        entry["top_hit"] = bool(th)
+        entry["safest_hit"] = None if sh is None else bool(sh)
+        entry["brier"] = rnd(sum((p[i] - onehot[i]) ** 2 for i in range(3)))
+        entry["logloss"] = rnd(-math.log(max(p[y], 1e-9)))
     return live
 
 
 def _settled_window(settled: list[dict]) -> dict:
     n = len(settled)
     if n == 0:
-        return {"settled": 0, "hits": 0, "hit_rate": None, "hit_lo": None, "hit_hi": None, "small_sample": True,
-                "brier": None, "logloss": None,
-                "safest_settled": 0, "safest_hits": 0, "safest_hit_rate": None, "clv_n": 0, "clv_avg": None}
+        return {"settled": 0, "hits": 0, "hit_rate": None, "brier": None, "logloss": None,
+                "safest_settled": 0, "safest_hits": 0, "safest_hit_rate": None}
     hits = sum(1 for e in settled if e.get("top_hit"))
     safest = [e for e in settled if e.get("safest_hit") is not None]
     sh = sum(1 for e in safest if e["safest_hit"])
-    lo, hi = _wilson(hits, n)
-    cn, ca = _clv_avg(settled)
-    return {"settled": n, "hits": hits, "hit_rate": rnd(hits / n), "hit_lo": lo, "hit_hi": hi,
-            "small_sample": n < SMALL_SAMPLE,
+    return {"settled": n, "hits": hits, "hit_rate": rnd(hits / n),
             "brier": rnd(sum(e["brier"] for e in settled) / n),
             "logloss": rnd(sum(e["logloss"] for e in settled) / n),
             "safest_settled": len(safest), "safest_hits": sh,
-            "safest_hit_rate": rnd(sh / len(safest)) if safest else None,
-            "clv_n": cn, "clv_avg": ca}
+            "safest_hit_rate": rnd(sh / len(safest)) if safest else None}
+
+
+def _valid_settled_live_entry(entry: dict) -> bool:
+    """Accept only complete, provenance-labelled settlements in public metrics."""
+    if not isinstance(entry, dict) or entry.get("status") != "settled":
+        return False
+    if entry.get("selection_eligible") is not True:
+        return False
+    if entry.get("settlement_verification") != "independently_verified":
+        return False
+    try:
+        date_text = entry.get("date_eat")
+        if not isinstance(date_text, str) or date.fromisoformat(date_text).isoformat() != date_text:
+            return False
+        score = entry.get("score")
+        probs = entry.get("p1x2")
+        raw_brier, raw_logloss = entry.get("brier"), entry.get("logloss")
+        if (isinstance(raw_brier, bool) or not isinstance(raw_brier, (int, float))
+                or isinstance(raw_logloss, bool) or not isinstance(raw_logloss, (int, float))):
+            return False
+        brier, logloss = float(raw_brier), float(raw_logloss)
+        if (not isinstance(score, list) or len(score) != 2
+                or any(type(x) is not int or x < 0 for x in score)):
+            return False
+        if (not isinstance(probs, list) or len(probs) != 3
+                or any(isinstance(x, bool) or not isinstance(x, (int, float)) or not math.isfinite(float(x)) for x in probs)):
+            return False
+        if any(float(x) < 0 or float(x) > 1 for x in probs):
+            return False
+        if abs(sum(float(x) for x in probs) - 1.0) > 0.02:
+            return False
+        if not (math.isfinite(brier) and 0 <= brier <= 2 and math.isfinite(logloss) and logloss >= 0):
+            return False
+        if type(entry.get("top_hit")) is not bool:
+            return False
+        if entry.get("safest_hit") is not None and type(entry.get("safest_hit")) is not bool:
+            return False
+    except (TypeError, ValueError, OverflowError):
+        return False
+    return True
 
 
 def live_record(live: list[dict], today_eat: date | None = None) -> dict:
-    settled = [e for e in live if e.get("status") == "settled"]
+    # Legacy ledger entries without an explicit eligibility flag are audit-only.
+    eligible = [e for e in live if e.get("selection_eligible") is True]
+    settled = [e for e in eligible if _valid_settled_live_entry(e)]
     n = len(settled)
-    void = sum(1 for e in live if e.get("status") == "void")
-    pending = sum(1 for e in live if e.get("status") == "pending")
+    void = sum(1 for e in eligible if e.get("status") == "void")
+    pending = sum(1 for e in eligible if e.get("status") == "pending")
     # Rolling live windows measured on the match date (never on the backtest).
     ref = today_eat or max((date.fromisoformat(e["date_eat"]) for e in settled if e.get("date_eat")), default=None)
     rolling = {}
@@ -422,29 +1234,50 @@ def live_record(live: list[dict], today_eat: date | None = None) -> dict:
         else:
             cut = (ref - timedelta(days=days)).strftime("%Y-%m-%d")
             rolling[key] = _settled_window([e for e in settled if (e.get("date_eat") or "") >= cut])
-    base = {"void": void, "pending": pending, "rolling": rolling}
-    lo, hi = _wilson(sum(1 for e in settled if e.get("top_hit")), n)
-    cn, ca = _clv_avg(settled)
+    base = {"void": void, "pending": pending, "rolling": rolling, "metrics_validated": True}
     if n == 0:
-        base.update({"settled": 0, "hits": 0, "misses": 0, "hit_rate": None, "hit_lo": None, "hit_hi": None,
-                     "small_sample": True, "brier": None, "logloss": None,
-                     "safest_settled": 0, "safest_hits": 0, "safest_hit_rate": None, "clv_n": 0, "clv_avg": None})
+        base.update({"settled": 0, "hits": 0, "misses": 0, "hit_rate": None, "brier": None, "logloss": None,
+                     "safest_settled": 0, "safest_hits": 0, "safest_hit_rate": None})
         return base
     hits = sum(1 for e in settled if e.get("top_hit"))
     safest = [e for e in settled if e.get("safest_hit") is not None]
     base.update({
         "settled": n, "hits": hits, "misses": n - hits, "hit_rate": rnd(hits / n),
-        "hit_lo": lo, "hit_hi": hi, "small_sample": n < SMALL_SAMPLE,
         "brier": rnd(sum(e["brier"] for e in settled) / n),
         "logloss": rnd(sum(e["logloss"] for e in settled) / n),
         "safest_settled": len(safest), "safest_hits": sum(1 for e in safest if e["safest_hit"]),
         "safest_hit_rate": rnd(sum(1 for e in safest if e["safest_hit"]) / len(safest)) if safest else None,
-        "clv_n": cn, "clv_avg": ca,
     })
     return base
 
 
 # ------------------------------------------------------------ news ----------
+def walkforward_record(r: dict) -> dict:
+    """Serialize one settled OOS forecast, retaining every candidate for counterfactual audits."""
+    picks = E.pick_set(np.array(r["p"]), r["cs"])
+    hit = E.pick_hits(picks["1x2"][0], r["hg"], r["ag"])
+    sh = E.pick_hits(picks["safest"][1], r["hg"], r["ag"])
+    y = 0 if r["hg"] > r["ag"] else (1 if r["hg"] == r["ag"] else 2)
+    candidate_markets = ("1x2", "dc", "ou15", "ou25", "ou35", "btts")
+    candidate_picks = []
+    for market in candidate_markets:
+        pick, probability = picks[market]
+        outcome = E.pick_hits(pick, r["hg"], r["ag"])
+        candidate_picks.append({
+            "market": market, "pick": pick, "p": round(float(probability), 4),
+            "hit": None if outcome is None else bool(outcome),
+        })
+    return {
+        "d": r["d"], "c": r["c"], "h": r["h"], "a": r["a"], "score": f"{r['hg']}-{r['ag']}",
+        "p1x2": [round(x, 3) for x in r["p"][:3]], "pick": picks["1x2"][0], "p_pick": round(picks["1x2"][1], 4),
+        "hit": bool(hit), "safest": picks["safest"][1], "p_safest": round(picks["safest"][2], 4),
+        "safest_market": picks["safest"][0], "safest_hit": None if sh is None else bool(sh),
+        "candidate_picks": candidate_picks,
+        "brier": rnd(sum(((r["p"][i] - (1.0 if i == y else 0.0)) ** 2) for i in range(3))),
+        "logloss": rnd(-math.log(max(r["p"][y], 1e-9))),
+    }
+
+
 def pick_label(pick: str, lang: str) -> str:
     en = {"1": "Home win", "X": "Draw", "2": "Away win", "H": "Home (draw no bet)", "A": "Away (draw no bet)",
           "1X": "Home or draw (1X)", "X2": "Draw or away (X2)", "12": "Home or away (12)",
@@ -467,7 +1300,7 @@ def pct(x: float) -> str:
 
 
 def build_news(predictions: list[dict], perf: dict, meta: dict, gate: dict) -> list[dict]:
-    rated = [f for f in predictions if f.get("rated")]
+    rated = [f for f in predictions if f.get("rated") and f.get("selection_eligible") is True]
     news = []
     if not rated:
         return news
@@ -487,7 +1320,13 @@ def build_news(predictions: list[dict], perf: dict, meta: dict, gate: dict) -> l
         f"{label_en}: {len(slate)} rated fixtures in {comps_n} competitions. {with_odds} carry bookmaker odds.",
         f"{label_fr} : {len(slate)} matchs notés dans {comps_n} compétitions. {with_odds} avec cotes bookmakers.")
 
-    safest_sorted = sorted(slate, key=lambda f: -f["safest"]["p"])
+    # Only promote a safest pick to editorial highlights when it clears
+    # the configured confidence floor; retain lower-confidence picks in
+    # fixture-level analysis with an explicit qualification flag.
+    safest_sorted = sorted(
+        (f for f in slate if f.get("safest", {}).get("qualified") is True),
+        key=lambda f: -f["safest"]["p"],
+    )
     for f in safest_sorted[:2]:
         s = f["safest"]
         en = f"Safest pick: {f['home']} vs {f['away']} ({f['league_en']}) — {pick_label(s['pick'], 'en')} at {pct(s['p'])} confidence."
@@ -496,22 +1335,21 @@ def build_news(predictions: list[dict], perf: dict, meta: dict, gate: dict) -> l
 
     vals = []
     for f in slate:
+        # Defense in depth: editorial value claims require explicit, validated
+        # pre-kickoff odds provenance, even if upstream payloads are malformed.
+        if (f.get("odds_provenance") or {}).get("eligible") is not True:
+            continue
         for v in f.get("value", []):
             vals.append((v["ev"], f, v))
     vals.sort(key=lambda x: -x[0])
-    vr = perf.get("value") or {}
-    roi_txt = "—" if vr.get("roi") is None else pct(vr["roi"])
-    v_n = vr.get("picks", 0)
     for ev, f, v in vals[:2]:
         mkt_p = v["p"]
         fair = 1.0 / max(mkt_p, 1e-6)
         market_p = min(1.0, 1.0 / v["odds"])
-        en = (f"Model edge: {pick_label(v['pick'], 'en')} in {f['home']} vs {f['away']} at {v['odds']:.2f} "
-              f"({v['book']}). Model {pct(mkt_p)} vs market {pct(market_p)} (fair {fair:.2f}), EV {pct(v['ev'])}. "
-              f"Walk-forward ROI of this rule: {roi_txt} on {v_n} paper bets.")
-        fr = (f"Écart modèle : {pick_label(v['pick'], 'fr')} sur {f['home']} vs {f['away']} à {v['odds']:.2f} "
-              f"({v['book']}). Modèle {pct(mkt_p)} contre marché {pct(market_p)} (juste {fair:.2f}), EV {pct(v['ev'])}. "
-              f"ROI en marche avant de cette règle : {roi_txt} sur {v_n} paris fictifs.")
+        en = (f"Value edge: {pick_label(v['pick'], 'en')} in {f['home']} vs {f['away']} at {v['odds']:.2f} "
+              f"({v['book']}). Model {pct(mkt_p)} vs market {pct(market_p)} (fair {fair:.2f}), EV {pct(v['ev'])}.")
+        fr = (f"Valeur détectée : {pick_label(v['pick'], 'fr')} sur {f['home']} vs {f['away']} à {v['odds']:.2f} "
+              f"({v['book']}). Modèle {pct(mkt_p)} contre marché {pct(market_p)} (juste {fair:.2f}), EV {pct(v['ev'])}.")
         add("value", f["date_eat"], f["comp"], en, fr)
 
     bankers = sorted(slate, key=lambda f: -f["top_pick"]["p"])
@@ -525,6 +1363,10 @@ def build_news(predictions: list[dict], perf: dict, meta: dict, gate: dict) -> l
     # model vs market disagreements (upset watch) and draw watch
     disagree = []
     for f in slate:
+        # Market-disagreement highlights are odds-derived too; do not compare
+        # model probabilities with prices lacking pre-kickoff retrieval proof.
+        if (f.get("odds_provenance") or {}).get("eligible") is not True:
+            continue
         avg = next((b for b in f.get("books", []) if b["key"] == "avg"), None)
         if not avg:
             continue
@@ -584,8 +1426,14 @@ def main() -> int:
 
     # 1) data
     matches, comps, hist_status = F.fetch_history()
+    result_provenance = result_provenance_summary(matches)
+    # Preserve the complete feed result set for provenance reporting, but only
+    # use records with known-safe provenance in model training and team mapping.
+    model_matches = eligible_result_records(matches)
+    excluded_model_rows = len(matches) - len(model_matches)
+    log(f"[history] excluded {excluded_model_rows} disputed, ambiguous, or unclassified score records from model use")
     by_comp = defaultdict(list)
-    for m in matches:
+    for m in model_matches:
         by_comp[m["comp"]].append(m)
 
     # 2) fixtures
@@ -593,16 +1441,16 @@ def main() -> int:
 
     # 3) walk-forward audit
     engines, starts = {}, {}
-    for c, rows in by_comp.items():
-        if len(rows) < 120 or c not in comps:
-            continue
+    eligible_competitions, competition_coverage = competition_engine_eligibility(by_comp, comps)
+    for c in sorted(eligible_competitions):
+        rows = by_comp[c]
         grp = comps[c]["group"]
         st = E.day_ord(C.BACKTEST_START_MAIN if grp == "main" else C.BACKTEST_START_EXTRA)
         if st > today_eat.date().toordinal() - 200:
             st = today_eat.date().toordinal() - 200
         engines[c] = E.CompEngine(c, rows)
         starts[c] = st
-    log(f"[omega] engines: {len(engines)} competitions")
+    log(f"[omega] engines: {len(engines)} competitions; excluded: {competition_coverage['excluded']}")
     records, weights, calib, buffer = E.run_walkforward(engines, starts, log)
     t_wf = time.time()
     log(f"[walkforward] done in {time.time() - t0:.1f}s, {len(records)} out-of-sample forecasts")
@@ -615,68 +1463,55 @@ def main() -> int:
         c = fx["comp"]
         meta_c = comps.get(c) or {"name_en": fx.get("ts_league") or c, "name_fr": fx.get("ts_league") or c,
                                   "country_en": "Other", "country_fr": "Autres"}
-        payload = E.fixture_payload(fx, engines.get(c), meta_c, weights, calib, today_ord)
+        payload = E.fixture_payload(fx, engines.get(c), meta_c, weights, calib, today_ord, now)
         if not payload.get("rated"):
             payload["league_en"] = payload["league_en"] or meta_c.get("name_en")
         fixtures_payload.append(payload)
+    assert_unique_fixture_ids(fixtures_payload)
     rated = [f for f in fixtures_payload if f.get("rated")]
     log(f"[predictions] {len(rated)} rated fixtures of {len(fixtures_payload)} upcoming")
+
+    # Build and validate the current prediction contract before mutating any
+    # persistent public snapshot, including the live ledger.
+    predictions_payload = {
+        "schema_version": 2,
+        "generated_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "today_eat": today_eat.strftime("%Y-%m-%d"),
+        "dates": sorted({f["date_eat"] for f in fixtures_payload}),
+        "fixtures": fixtures_payload,
+    }
+    validate_predictions_payload_contract(predictions_payload)
 
     # 5) ledger
     ledger_path = C.DATA_DIR / "ledger.json"
     ledger = read_json(ledger_path, {"live": []}) or {"live": []}
     live = ledger.get("live", [])
-    results_index = defaultdict(list)
-    for m in matches:
-        results_index[(m["comp"], m["home"], m["away"])].append((m["date"], m["hg"], m["ag"], m.get("odd_h")))
-    for c in results_index:
-        results_index[c].sort(key=lambda x: x[0], reverse=True)
-    nowstr = now.strftime("%Y-%m-%dT%H:%M:%SZ")
-    rated_by_id = {f["id"]: f for f in rated}
-    refresh_ledger(live, rated_by_id, now)          # update until kick-off, then freeze
-    live = settle_ledger(live, results_index, today_eat.date(), now)
-    existing = {e["id"] for e in live}
-    for f in rated:
-        if f["id"] in existing:
-            continue
-        ko = None
-        if f.get("kickoff_utc"):
-            try:
-                ko = datetime.strptime(f["kickoff_utc"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
-            except ValueError:
-                ko = None
-        if ko is not None and ko <= now:
-            continue  # never open a ledger entry after kick-off
-        avg = next((b for b in f.get("books", []) if b["key"] == "avg"), None)
-        live.append({
-            "id": f["id"], "added_utc": nowstr, "forecast_utc": nowstr, "updates": 1,
-            "kickoff_utc": f.get("kickoff_utc"),
-            "date_eat": f["date_eat"], "kickoff_eat": f["kickoff_eat"], "comp": f["comp"],
-            "league_en": f["league_en"], "league_fr": f["league_fr"], "home": f["home"], "away": f["away"],
-            "top_pick": f["top_pick"], "safest": f["safest"], "p1x2": f["probs"]["1x2"],
-            "odds_avg": avg["odds"] if avg else None, "open_odds_avg": avg["odds"] if avg else None,
-            "frozen_utc": None, "closing_odds_avg": None, "status": "pending",
-        })
+    results_index = build_result_index(model_matches)
+    settlement_resolver = F.TeamResolver(model_matches)
+    # Keep the public settlement audit on the same explicit eligibility
+    # boundary as the live record; legacy/ineligible pending rows remain stored
+    # for audit history but must not inflate public live-settlement diagnostics.
+    eligible_live = [e for e in live if e.get("selection_eligible") is True]
+    settlement_diagnostics = build_settlement_diagnostics(
+        eligible_live, results_index, settlement_resolver, today_eat=today_eat.date()
+    )
+    log(
+        "[settlement-audit] pending={total_pending_checked} "
+        "would_settle={would_settle} ambiguous={ambiguous} not_found={not_found} "
+        "delayed_or_overdue={delayed_or_overdue} needs_review={needs_review}".format(
+            **settlement_diagnostics
+        )
+    )
+    live = settle_ledger(live, results_index, settlement_resolver, today_eat.date(), now)
+    live = add_new_live_forecasts(live, rated, now)
     pending = [e for e in live if e.get("status") == "pending"]
     void = sorted([e for e in live if e.get("status") == "void"], key=lambda e: e.get("settled_utc") or "", reverse=True)
     settled = sorted([e for e in live if e.get("status") == "settled"], key=lambda e: e.get("settled_utc") or "", reverse=True)
     live = pending + void[:200] + settled[:600]
     lr = live_record(live, today_eat.date())
-    # walk-forward ledger (latest 320 settled forecasts)
-    wf_ledger = []
-    for r in records[-320:]:
-        picks = E.pick_set(np.array(r["p"]), r["cs"])
-        hit = E.pick_hits(picks["1x2"][0], r["hg"], r["ag"])
-        sh = E.pick_hits(picks["safest"][1], r["hg"], r["ag"])
-        y = 0 if r["hg"] > r["ag"] else (1 if r["hg"] == r["ag"] else 2)
-        wf_ledger.append({
-            "d": r["d"], "c": r["c"], "h": r["h"], "a": r["a"], "score": f"{r['hg']}-{r['ag']}",
-            "p1x2": [round(x, 3) for x in r["p"][:3]], "pick": picks["1x2"][0], "p_pick": round(picks["1x2"][1], 4),
-            "hit": bool(hit), "safest": picks["safest"][1], "p_safest": round(picks["safest"][2], 4),
-            "safest_market": picks["safest"][0], "safest_hit": None if sh is None else bool(sh),
-            "brier": rnd(sum(((r["p"][i] - (1.0 if i == y else 0.0)) ** 2) for i in range(3))),
-            "logloss": rnd(-math.log(max(r["p"][y], 1e-9))),
-        })
+    # Walk-forward ledger (latest 320 settled forecasts). Preserve all candidate
+    # market forecasts so future strategy comparisons can be run out-of-sample.
+    wf_ledger = [walkforward_record(r) for r in records[-320:]]
     wf_ledger.reverse()
     write_json(ledger_path, {"generated_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "live": live, "walkforward": wf_ledger})
 
@@ -696,16 +1531,12 @@ def main() -> int:
     leagues = []
     for c, v in agg["league"].items():
         m = comps.get(c, {"name_en": c, "name_fr": c, "country_en": "", "country_fr": ""})
-        n_c = max(v[0], 1)
-        base_ll_c, p12_ll_c = v[6] / n_c, v[8] / n_c
+        n_c = v[0]
+        skill = E.league_skill_metrics(v)
         leagues.append({"key": c, "name_en": m["name_en"], "name_fr": m["name_fr"], "country_en": m["country_en"],
-                        "country_fr": m["country_fr"], "n": v[0], "hit_rate": rnd(v[1] / v[0]),
-                        "brier": rnd(v[2] / v[0]), "logloss": rnd(v[3] / v[0]),
-                        "safest_hit_rate": rnd(v[4] / v[5]) if v[5] else None,
-                        "baseline_logloss": rnd(base_ll_c), "baseline_hit_rate": rnd(v[9] / n_c),
-                        "prev12_logloss": rnd(p12_ll_c),
-                        "skill_vs_baseline": rnd(base_ll_c - v[3] / n_c),
-                        "skill_vs_prev12": rnd(p12_ll_c - v[3] / n_c)})
+                        "country_fr": m["country_fr"], "n": n_c, "hit_rate": rnd(v[1] / n_c) if n_c else None,
+                        "brier": rnd(v[2] / n_c) if n_c else None, "logloss": rnd(v[3] / n_c) if n_c else None,
+                        "safest_hit_rate": rnd(v[4] / v[5]) if v[5] else None, **skill})
     leagues.sort(key=lambda x: x["name_en"])
     seasons = [{"season": k, "n": v[0], "hit_rate": rnd(v[1] / v[0]), "brier": rnd(v[2] / v[0]), "logloss": rnd(v[3] / v[0])}
                for k, v in sorted(agg["season"].items())]
@@ -715,18 +1546,33 @@ def main() -> int:
              for k, v in sorted(agg["bands"].items()) if v[1] > 0]
     bands_safest = [{"band": k, "n": v[1], "hits": v[0], "hit_rate": rnd(v[0] / v[1]), "avg_pred": rnd(v[2] / v[1])}
                     for k, v in sorted(agg["bands_safest"].items()) if v[1] > 0]
+    bands_safest_by_market = [
+        {"market": market, "ece": rnd(agg["ece_safest_by_market"].get(market)),
+         "bands": [{"band": band, "n": values[1], "hits": values[0],
+                    "hit_rate": rnd(values[0] / values[1]),
+                    "avg_pred": rnd(values[2] / values[1])}
+                   for band, values in sorted(market_bands.items()) if values[1] > 0]}
+        for market, market_bands in sorted(agg["bands_safest_by_market"].items())
+    ]
+    thresholds_safest_by_market = [
+        {"market": market,
+         "thresholds": [{"threshold": threshold, "n": counts[1], "hits": counts[0],
+                         "hit_rate": rnd(counts[0] / counts[1]) if counts[1] else None}
+                        for threshold, counts in values.items()]}
+        for market, values in sorted(agg["thresholds_safest_by_market"].items())
+    ]
     thresholds = [{"threshold": k, "n": v[1], "hits": v[0], "hit_rate": rnd(v[0] / v[1]) if v[1] else None}
                   for k, v in agg["thresholds"].items()]
     v = agg["value"]
-    value = {"picks": v["n"], "wins": v["wins"], "staked": rnd(v["staked"], 2), "profit": rnd(v["profit"], 2),
-             "roi": rnd(v["profit"] / v["staked"]) if v["staked"] else None, "avg_ev": rnd(v["ev_sum"] / v["n"]) if v["n"] else None,
-             "by_market": {k: {"picks": a, "wins": b, "profit": rnd(c, 2)} for k, (a, b, c) in v["by_market"].items()},
-             "by_ev": [{"min_ev": float(k), "picks": a, "wins": b, "profit": rnd(c, 2), "roi": rnd(c / a) if a else None}
-                       for k, (a, b, c) in sorted(v["by_ev"].items())],
-             "by_conf": [{"key": k, "picks": a, "wins": b, "profit": rnd(c, 2), "roi": rnd(c / a) if a else None}
-                         for k, (a, b, c) in v["by_conf"].items()],
-             "min_ev": C.VALUE_MIN_EV, "recent": v["picks"][-40:],
-             "promoted": bool(v["staked"] > 0 and v["n"] >= 500 and v["profit"] / v["staked"] >= 0)}
+    # Historical prices have no per-selection capture timestamps or verified
+    # pre-kickoff availability. Do not serialize inferred value picks, profit,
+    # ROI, or edge breakdowns from those prices, even as "unavailable" metrics.
+    value = {"status": "unavailable",
+             "reason": "Historical odds lack per-selection capture timestamps and verified pre-kickoff availability; historical value and ROI metrics are suppressed.",
+             "picks": 0, "wins": 0, "staked": 0.0, "profit": 0.0,
+             "roi": None, "avg_ev": None,
+             "by_market": {}, "by_ev": [], "by_conf": [],
+             "min_ev": None, "recent": []}
     # bookmaker margins (current season, real historical odds)
     season_start = (today_eat.year if today_eat.month >= 7 else today_eat.year - 1)
     cut = f"{season_start}-07-01"
@@ -741,22 +1587,24 @@ def main() -> int:
                 ov.append(1 / a + 1 / b + 1 / c - 1.0)
         if ov:
             margins[key] = {"name": E.BOOK_NAMES[key], "matches": len(ov), "avg_overround": rnd(sum(ov) / len(ov))}
-    # models: six matrix families plus the market consensus, whose weight is the shrink weight
-    w_m = float((calib.get("market_w") or {}).get("1x2", 0.0))
-    mw = {k: round(float(x) * (1.0 - w_m), 4) for k, x in zip(MODEL_NAMES, weights)}
-    mw[E.MARKET_MODEL] = round(w_m, 4)
-    mkagg = agg["market"]
+    # models
+    mw = {k: rnd(x) for k, x in zip(MODEL_NAMES, weights)}
     models = [{"key": k, "name": MODEL_LABELS[k], "logloss": rnd(agg["model_ll"][i]), "brier": rnd(agg["model_brier"][i]),
                "weight": mw[k]} for i, k in enumerate(MODEL_NAMES)]
-    models.append({"key": E.MARKET_MODEL, "name": "Market consensus",
-                   "logloss": rnd(mkagg["ll"] / mkagg["n"]) if mkagg["n"] else None,
-                   "brier": rnd(mkagg["brier"] / mkagg["n"]) if mkagg["n"] else None,
-                   "hit_rate": rnd(mkagg["hits"] / mkagg["n"]) if mkagg["n"] else None,
-                   "matches": mkagg["n"], "weight": mw[E.MARKET_MODEL]})
+    for m in models:
+        m["weight"] = round(m["weight"], 4)
 
     counts = {
-        "historical_matches": len(matches), "competitions_total": len(comps),
-        "competitions_history": len(engines), "walkforward_matches": agg["n"],
+        # Count only rows admitted to model history; expose the wider raw feed
+        # and excluded rows separately for transparent provenance reporting.
+        "historical_matches": len(model_matches),
+        "historical_records_total": len(matches),
+        "historical_excluded_from_model": excluded_model_rows,
+        "competitions_total": len(comps),
+        "competitions_with_eligible_history": len(by_comp),
+        "competitions_history": len(engines),
+        "competitions_excluded_from_walkforward": competition_coverage["competitions_excluded"],
+        "walkforward_matches": agg["n"],
         "fixtures_total": len(fixtures_payload), "fixtures_rated": len(rated),
         "fixtures_with_odds": sum(1 for f in fixtures_payload if f.get("books")),
         "fixtures_verified": sum(1 for f in fixtures_payload if f.get("verified")),
@@ -776,20 +1624,46 @@ def main() -> int:
     band_bad = [b for b in bands if b["n"] >= 100 and abs(b["hit_rate"] - b["avg_pred"]) > 0.08]
     check("calibration_bands", len(band_bad) == 0, len(band_bad), "0 bands with n>=100 off by > 0.08")
     check("active_models", sum(1 for w in mw.values() if w >= 0.05) >= 4, sum(1 for w in mw.values() if w >= 0.05), ">= 4 models with weight >= 5%")
-    check("fixture_sources", sum(1 for s in fix_status.values() if s.get("ok")) >= 2, sum(1 for s in fix_status.values() if s.get("ok")), ">= 2 live sources")
+    active_fixture_sources = independent_source_count(fix_status)
+    check("fixture_sources", active_fixture_sources >= 2, active_fixture_sources,
+          ">= 2 sources returning usable fixtures")
     check("fixture_verification", counts["fixtures_total"] > 0 and counts["fixtures_verified"] / counts["fixtures_total"] >= 0.5,
           counts["fixtures_verified"], ">= 50% verified by 2+ sources")
     gate_ok = all(c["ok"] for c in checks)
     gate = {"ok": gate_ok, "checks": checks}
+
+    safest_hits, safest_n = agg["markets"]["safest"]
+    uncertainty = {
+        "method": "95% Wilson score interval for binomial hit rates",
+        "one_x_two": {
+            "hits": agg["hit1x2"], "n": agg["n"],
+            "hit_rate_ci": wilson_interval(agg["hit1x2"], agg["n"]),
+        },
+        "safest": {
+            "hits": safest_hits, "n": safest_n,
+            "hit_rate_ci": wilson_interval(safest_hits, safest_n),
+        },
+        "small_sample_threshold": 100,
+        "warning": "Intervals describe sampling uncertainty in hit rates; they do not measure model drift, source errors, market-price availability, or profitability.",
+    }
 
     perf = {
         "generated_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "today_eat": today_eat.strftime("%Y-%m-%d"),
         "omega": omega, "league_baseline": league_baseline, "prev12": prev12,
         "models": models, "markets": markets, "leagues": leagues, "seasons": seasons, "monthly": monthly,
-        "bands": bands, "bands_safest": bands_safest, "thresholds": thresholds, "value": value,
+        "uncertainty": uncertainty, "result_provenance": result_provenance,
+        "bands": bands, "bands_safest": bands_safest,
+        "bands_safest_by_market": bands_safest_by_market,
+        "candidate_market_audit": {
+            "description": "Retrospective out-of-sample diagnostics. Market targets differ, so cross-market Brier differences and intervals are exploratory descriptions, not valid tests of market superiority or live selection rules.",
+            "markets": agg["candidate_market_audit"],
+        },
+        "thresholds": thresholds, "thresholds_safest_by_market": thresholds_safest_by_market,
+        "value": value,
         "bookmaker_margins": margins, "live_record": lr, "gate": gate,
         "calibration": calib, "weights": mw,
+        "weighting": {**E.weighting_diagnostics(records, weights), "stability": E.rolling_model_stability(records)},
         "window": {"start_main": C.BACKTEST_START_MAIN, "start_extra": C.BACKTEST_START_EXTRA,
                    "end": max((r["d"] for r in records), default=None)},
         "counts": counts,
@@ -809,28 +1683,39 @@ def main() -> int:
                              "baseline_logloss": rnd(cur_agg["base_ll"]) if cur_agg["n"] else None}
 
     # 8) write files
+    quality = pipeline_quality(hist_status, fix_status, gate_ok, result_provenance)
     meta = {
-        "schema": 1, "generated_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "schema": 1, **quality, "generated_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "generated_at_eat": today_eat.strftime("%Y-%m-%d %H:%M"),
         "today_eat": today_eat.strftime("%Y-%m-%d"), "refresh_minutes": 30,
         "site": C.SITE_URL, "repo": C.REPO,
-        "counts": counts, "sources": {"history": hist_status, "fixtures": fix_status},
-        "weights": mw, "calibration": calib, "gate_ok": gate_ok, "gate": gate,
+        "counts": counts, "competition_coverage": competition_coverage,
+        "result_provenance": result_provenance, "sources": {"history": hist_status, "fixtures": fix_status},
+        "weights": mw, "weighting": perf["weighting"], "calibration": calib, "gate_ok": gate_ok, "gate": gate,
         "current_season": perf["season_record"]["season"],
     }
+    meta["settlement_audit"] = {
+        key: value for key, value in settlement_diagnostics.items()
+        if key != "entries"
+    }
     sizes = {}
+    sizes["settlement_audit"] = write_json(
+        C.DATA_DIR / "settlement-audit.json", {
+            "generated_at": meta["generated_at"],
+            **settlement_diagnostics,
+        }
+    )
     sizes["meta"] = write_json(C.DATA_DIR / "meta.json", meta)
-    sizes["predictions"] = write_json(C.DATA_DIR / "predictions.json", {
-        "generated_at": meta["generated_at"], "today_eat": meta["today_eat"],
-        "dates": sorted({f["date_eat"] for f in fixtures_payload}),
-        "fixtures": fixtures_payload,
-    })
+    sizes["predictions"] = write_json(C.DATA_DIR / "predictions.json", predictions_payload)
     sizes["performance"] = write_json(C.DATA_DIR / "performance.json", perf)
     news = build_news(fixtures_payload, perf, meta, gate)
     sizes["news"] = write_json(C.DATA_DIR / "news.json", {"generated_at": meta["generated_at"], "items": news})
     health = {
-        "status": "ok", "last_run_utc": meta["generated_at"], "duration_s": round(time.time() - t0, 1),
-        "history": hist_status, "fixtures": fix_status, "counts": counts, "gate_ok": gate_ok,
+        # "ok" means the snapshot completed and can be loaded atomically by the
+        # frontend; pipeline_status separately reports degraded source/model quality.
+        "status": "ok", **quality, "last_run_utc": meta["generated_at"], "duration_s": round(time.time() - t0, 1),
+        "history": hist_status, "fixtures": fix_status, "counts": counts,
+        "competition_coverage": competition_coverage, "gate_ok": gate_ok,
     }
     sizes["health"] = write_json(C.DATA_DIR / "health.json", health)
     log(f"[omega] wrote {sizes}")

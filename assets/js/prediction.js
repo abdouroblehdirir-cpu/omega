@@ -17,7 +17,6 @@
     view: "simple",
     open: new Set(),
     openOdds: new Set(),
-    openSplit: new Set(),
     catOpen: new Set(),
     focus: null,
     shellBuilt: false,
@@ -28,14 +27,28 @@
     const so = JSON.parse(localStorage.getItem("omega_pred_drawers") || "null");
     if (so && so.open) so.open.forEach((id) => st.open.add(id));
     if (so && so.odds) so.odds.forEach((id) => st.openOdds.add(id));
-    if (so && so.split) so.split.forEach((id) => st.openSplit.add(id));
   } catch (e) { /* ignore */ }
   function persistDrawers() {
-    try { localStorage.setItem("omega_pred_drawers", JSON.stringify({ open: Array.from(st.open).slice(-200), odds: Array.from(st.openOdds).slice(-200), split: Array.from(st.openSplit).slice(-200) })); } catch (e) { /* ignore */ }
+    try { localStorage.setItem("omega_pred_drawers", JSON.stringify({ open: Array.from(st.open).slice(-200), odds: Array.from(st.openOdds).slice(-200) })); } catch (e) { /* ignore */ }
   }
   function isShort(s) { return s && s.fair != null && s.fair <= 1.15; }
-  function valuePerf() { return (O.state.performance && O.state.performance.value) || {}; }
-  function valueRoiTxt() { const v = valuePerf(); return v.roi == null ? "—" : (v.roi >= 0 ? "+" : "") + O.pct(v.roi); }
+  function isRenderableRatedFixture(f) {
+    if (!f || f.rated !== true) return false;
+    const probability = (x) => typeof x === "number" && Number.isFinite(x) && x >= 0 && x <= 1;
+    const pair = (x) => Array.isArray(x) && x.length === 2 && typeof x[0] === "string" && probability(x[1]);
+    const p = f.probs, k = f.picks;
+    return !!p && Array.isArray(p["1x2"]) && p["1x2"].length === 3 &&
+      p["1x2"].every(probability) && !!p.dc && ["1X", "X2", "12"].every((x) => probability(p.dc[x])) &&
+      !!p.dnb && Array.isArray(p.dnb) && p.dnb.length === 2 && p.dnb.every(probability) &&
+      !!p.ou && ["1.5", "2.5", "3.5"].every((x) => Array.isArray(p.ou[x]) && p.ou[x].length === 2 && p.ou[x].every(probability)) &&
+      Array.isArray(p.btts) && p.btts.length === 2 && p.btts.every(probability) &&
+      !!f.xg && ["home", "away", "total"].every((x) => typeof f.xg[x] === "number" && Number.isFinite(f.xg[x])) &&
+      !!f.ratings && typeof f.ratings.elo_diff === "number" && Number.isFinite(f.ratings.elo_diff) &&
+      Array.isArray(f.top_scores) && f.top_scores.length > 0 && f.top_scores.every(pair) &&
+      !!f.top_pick && typeof f.top_pick.pick === "string" && probability(f.top_pick.p) &&
+      !!f.safest && typeof f.safest.pick === "string" && probability(f.safest.p) &&
+      !!k && ["ou15", "ou25", "ou35", "btts", "cs", "1x2", "dc", "dnb"].every((x) => pair(k[x]));
+  }
 
   function pred() { return O.state.predictions; }
   function dates() { return ((pred() && pred().dates) || []).slice().sort(); }
@@ -46,9 +59,11 @@
     return ds.find((d) => d >= today) || ds[ds.length - 1] || today;
   }
   function liveState(f) {
-    if (!f.kickoff_utc) return { live: false, soon: false };
+    const status = String(f.status || "").trim().toLowerCase();
+    const live = status === "live" || status === "in_progress";
+    if (!f.kickoff_utc) return { live: live, soon: false };
     const mins = (new Date(f.kickoff_utc).getTime() - Date.now()) / 60000;
-    return { live: mins <= 0 && mins >= -115, soon: mins > 0 && mins <= 60, mins: mins };
+    return { live: live, soon: !live && mins > 0 && mins <= 60, mins: mins };
   }
   function filtered() {
     const p = pred();
@@ -58,7 +73,11 @@
     if (st.win !== "all") {
       const hrs = WINDOWS[st.win];
       const now = Date.now();
-      list = list.filter((f) => f.kickoff_utc && new Date(f.kickoff_utc).getTime() - now <= hrs * 36e5);
+      list = list.filter((f) => {
+        if (!f.kickoff_utc) return false;
+        const delta = new Date(f.kickoff_utc).getTime() - now;
+        return Number.isFinite(delta) && delta >= 0 && delta <= hrs * 36e5;
+      });
     }
     return list.slice().sort((a, b) => String(a.kickoff_utc || a.date_eat + "T23:59").localeCompare(String(b.kickoff_utc || b.date_eat + "T23:59")));
   }
@@ -71,7 +90,7 @@
     (p.fixtures || []).forEach((f) => {
       if (!f.date_eat || f.date_eat <= (st.date || "")) return;
       anyBy[f.date_eat] = (anyBy[f.date_eat] || 0) + 1;
-      if (f.rated) ratedBy[f.date_eat] = (ratedBy[f.date_eat] || 0) + 1;
+      if (isRenderableRatedFixture(f) && f.selection_eligible === true) ratedBy[f.date_eat] = (ratedBy[f.date_eat] || 0) + 1;
     });
     const ds = Object.keys(mode === "rated" ? ratedBy : anyBy).sort();
     if (mode !== "rated") return ds[0] || null;
@@ -79,7 +98,7 @@
   }
 
   function sparseHTML(list) {
-    const ratedN = list.filter((f) => f.rated).length;
+    const ratedN = list.filter((f) => isRenderableRatedFixture(f) && f.selection_eligible === true).length;
     const unratedN = list.length - ratedN;
     if (list.length === 0) {
       const filteredActive = st.comp !== "all" || st.win !== "all";
@@ -144,22 +163,6 @@
       '<p class="tiny dim" style="margin:8px 0 0">' + esc(t("top_scores")) + ": " + f.top_scores.slice(0, 3).map((s) => s[0] + " " + O.pct(s[1])).join(" · ") + "</p></div>";
   }
 
-  function splitDrawer(f) {
-    const m = f.model_1x2;
-    if (!m) return "";
-    const w = (O.state.performance && O.state.performance.weights) || {};
-    const order = ["poisson", "dixon_coles", "bivariate_poisson", "elo", "trueskill", "form", "market"];
-    const e = f.probs["1x2"];
-    const ens = '<div class="mkt-row"><span class="m-name"><b>' + esc(t("ensemble")) + '</b></span><span class="m-pick"></span>' + O.pbar(e[0], "lime") + '<span class="m-p">' + O.pct(e[0]) + " / " + O.pct(e[1]) + " / " + O.pct(e[2]) + "</span></div>";
-    const rows = order.filter((k) => Array.isArray(m[k])).map((k) => {
-      const q = m[k];
-      return '<div class="mkt-row"><span class="m-name">' + esc(I.mname(k)) + '</span><span class="m-pick">' + (w[k] != null ? O.pct(w[k]) : "—") + "</span>" + O.pbar(q[0], "cyan") + '<span class="m-p">' + O.pct(q[0]) + " / " + O.pct(q[1]) + " / " + O.pct(q[2]) + "</span></div>";
-    }).join("");
-    return '<div class="fx-drawer' + (st.openSplit.has(f.id) ? " open" : "") + '" id="sp-' + esc(f.id) + '">' +
-      '<h4 class="pixel" style="font-size:10px;color:var(--cyan);margin:0 0 8px">' + esc(t("split_title")) + "</h4>" +
-      ens + rows + '<p class="tiny dim" style="margin:8px 0 0">' + esc(t("split_note")) + "</p></div>";
-  }
-
   function oddsDrawer(f) {
     if (!f.books || !f.books.length) return "";
     const bookRows = f.books.map((b) => "<tr><td class=\"name\">" + esc(b.name) + '</td><td class="num">' + O.num(b.odds[0]) + '</td><td class="num">' + O.num(b.odds[1]) + '</td><td class="num">' + O.num(b.odds[2]) + '</td><td class="num">' + O.pct(b.implied[0]) + "</td><td class=\"num\">" + O.pct(b.implied[1]) + "</td><td class=\"num\">" + O.pct(b.implied[2]) + '</td><td class="num orange">' + O.pct(b.overround) + "</td></tr>").join("");
@@ -169,23 +172,35 @@
       const nm = key === "b365" ? "Bet365" : (key === "avg" ? t("col_book") + " · avg" : t("col_book") + " · max");
       return "<tr><td class=\"name\">" + esc(nm) + '</td><td class="num">' + O.num(b.odds[0]) + " (" + O.pct(b.implied[0]) + ')</td><td class="num">' + O.num(b.odds[1]) + " (" + O.pct(b.implied[1]) + ')</td><td class="num orange">' + O.pct(b.overround) + "</td></tr>";
     }).join("");
-    const vals = (f.value || []).map((v) => '<span class="chip"><b>' + esc(O.pickLabel(v.pick)) + "</b> @ " + O.num(v.odds) + " · " + esc(v.book) + " · " + esc(t("ev_label")) + " +" + O.pct(v.ev) + " · " + esc(t("col_prob")) + " " + O.pct(v.p) + " (" + esc(t("fair")) + " " + O.num(v.fair) + ")</span>").join("");
-    return '<div class="fx-drawer' + (st.openOdds.has(f.id) ? " open" : "") + '" id="od-' + esc(f.id) + '">' +
+    const vals = (f.selection_eligible === true && f.odds_provenance && f.odds_provenance.eligible === true ? (f.value || []) : []).map((v) => '<span class="chip"><b>' + esc(O.pickLabel(v.pick)) + "</b> @ " + O.num(v.odds) + " · " + esc(v.book) + " · " + esc(t("ev_label")) + " +" + O.pct(v.ev) + " · " + esc(t("col_prob")) + " " + O.pct(v.p) + " (" + esc(t("fair")) + " " + O.num(v.fair) + ")</span>").join("");
+    const timingNote = f.odds_provenance && f.odds_provenance.eligible === true
+      ? '<p class="tiny dim">'+ esc(t("odds_retrieved_note")) + " · " + esc(f.odds_provenance.retrieved_at_utc || "") + "</p>"
+      : '<p class="tiny dim">'+ esc(t("odds_timing_unverified")) + "</p>";
+    return '<div class="fx-drawer' + (st.openOdds.has(f.id) ? " open" : "") + '" id="od-' + esc(f.id) + '">' + timingNote +
       '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>' + esc(t("col_book")) + '</th><th class="num">1</th><th class="num">X</th><th class="num">2</th><th class="num">' + esc(t("col_implied")) + " 1</th><th class=\"num\">" + esc(t("col_implied")) + ' X</th><th class="num">' + esc(t("col_implied")) + ' 2</th><th class="num">' + esc(t("col_margin")) + "</th></tr></thead><tbody>" + bookRows + "</tbody></table></div>" +
       (ouRows ? '<div class="tbl-wrap" style="margin-top:10px"><table class="tbl"><thead><tr><th>O/U 2.5</th><th class="num">' + esc(t("pick_O2_5")) + '</th><th class="num">' + esc(t("pick_U2_5")) + '</th><th class="num">' + esc(t("col_margin")) + "</th></tr></thead><tbody>" + ouRows + "</tbody></table></div>" : "") +
-      '<div class="value-strip">' + (vals || '<span class="chip">' + esc(t("no_value")) + "</span>") + "</div>" +
-      (vals ? '<p class="tiny dim" style="margin:6px 0 0">' + esc(t("value_roi_note", { roi: valueRoiTxt(), n: O.int(valuePerf().picks || 0) })) + "</p>" : "") +
-      '<p class="tiny dim" style="margin:6px 0 0">' + esc(t("best_price")) + " · " + esc(t("ev_label")) + " = " + esc(t("col_prob")) + " × " + esc(t("col_odds")) + " − 1</p></div>";
+      '<div class="value-strip">' + (vals || '<span class="chip">' + esc(t(f.books && f.books.length ? (f.odds_provenance && f.odds_provenance.eligible ? "no_value" : "odds_timing_unverified") : "odds_unavailable")) + "</span>") + "</div>" +
+      '<p class="tiny dim" style="margin:6px 0 0">' + esc(t("best_price")) + " · " + esc(t("ev_label")) + " = " + esc(t("col_prob")) + " × " + esc(t("col_odds")) + " − 1</p>" + "</div>";
   }
 
   function card(f) {
     const ls = liveState(f);
-    const rated = f.rated;
+    const rated = isRenderableRatedFixture(f);
     const flags = [O.flag(f.country_en || "")];
     const badges = [];
     if (f.verified) badges.push('<span class="badge ok" title="' + esc(t("b_verification_note")) + '"><span class="dot"></span>' + esc(t("b_verified")) + "</span>");
     else badges.push('<span class="badge warn"><span class="dot"></span>' + esc(t("b_single")) + "</span>");
-    if (f.books && f.books.length) badges.push('<span class="badge info"><span class="dot"></span>' + esc(t("b_odds")) + "</span>");
+    if (f.source_conflicts && f.source_conflicts.length) badges.push('<span class="badge bad" title="' + esc(t("b_source_conflict_note")) + '"><span class="dot"></span>' + esc(t("b_source_conflict")) + " · " + f.source_conflicts.length + "</span>");
+    if (rated && f.selection_eligible !== true) {
+      const known = typeof f.selection_eligible === "boolean";
+      const label = known ? t("b_not_eligible") : t("b_eligibility_unavailable");
+      const note = known ? t("b_not_eligible_note") : t("b_eligibility_unavailable_note");
+      badges.push('<span class="badge ' + (known ? "bad" : "warn") + '" title="' + esc(note) + '"><span class="dot"></span>' + esc(label) + "</span>");
+    }
+    if (f.identity_status && f.identity_status !== "resolved") badges.push('<span class="badge bad" title="' + esc(t("b_identity_note")) + '"><span class="dot"></span>' + esc(t("b_identity_unresolved")) + "</span>");
+    if (f.books && f.books.length && f.odds_provenance && f.odds_provenance.eligible === true) badges.push('<span class="badge info"><span class="dot"></span>' + esc(t("b_odds")) + "</span>");
+    else if (f.books && f.books.length) badges.push('<span class="badge warn"><span class="dot"></span>' + esc(t("b_odds_unverified")) + "</span>");
+    else badges.push('<span class="badge warn"><span class="dot"></span>' + esc(t("b_no_odds")) + "</span>");
     if (ls.live) badges.push('<span class="badge hot"><span class="dot"></span>' + esc(t("b_live")) + "</span>");
     else if (ls.soon) badges.push('<span class="badge hot"><span class="dot"></span>' + esc(t("b_soon")) + "</span>");
     if (f.time_tbc) badges.push('<span class="badge warn"><span class="dot"></span>' + esc(t("b_tbc")) + "</span>");
@@ -194,24 +209,26 @@
     let body = "";
     if (rated) {
       const p = f.probs, s = f.safest, tp = f.top_pick;
-      const vals = (f.value || []).map((v) => '<span class="chip"><b>' + esc(O.pickLabel(v.pick)) + "</b> @ " + O.num(v.odds) + " · EV +" + O.pct(v.ev) + "</span>").join("");
-      const xgRow = '<div class="xg-line"><span>xG <b>' + O.num(f.xg.home) + " – " + O.num(f.xg.away) + '</b></span><span>Total <b>' + O.num(f.xg.total) + '</b></span><span>Elo Δ <b>' + (f.ratings.elo_diff > 0 ? "+" : "") + O.num(f.ratings.elo_diff, 0) + "</b></span><span>" + O.stars(f.stars) + "</span></div>";
+      const eligible = f.selection_eligible === true;
+      const vals = (eligible ? (f.value || []) : []).map((v) => '<span class="chip"><b>' + esc(O.pickLabel(v.pick)) + "</b> @ " + O.num(v.odds) + " · EV +" + O.pct(v.ev) + "</span>").join("");
+      const xgRow = '<div class="xg-line"><span>xG <b>' + O.num(f.xg.home) + " – " + O.num(f.xg.away) + '</b></span><span>Total <b>' + O.num(f.xg.total) + '</b></span><span>Elo Δ <b>' + (f.ratings.elo_diff > 0 ? "+" : "") + O.num(f.ratings.elo_diff, 0) + "</b></span></div>";
       const chipsRow = '<div class="chips">' + f.top_scores.slice(0, 3).map((x) => '<span class="chip">' + esc(x[0]) + " <b>" + O.pct(x[1]) + "</b></span>").join("") + "</div>";
       body = '' +
         probRow(O.pickLabel("1"), p["1x2"][0], "cyan") + probRow(O.pickLabel("X"), p["1x2"][1], "violet") + probRow(O.pickLabel("2"), p["1x2"][2], "magenta") +
         '<div class="fx-secondary">' + xgRow + chipsRow + "</div>" +
         '<details class="fx-more"><summary>' + esc(t("xg_label") + " · " + t("top_scores")) + '</summary><div class="fx-more-body">' + xgRow + chipsRow + "</div></details>" +
-        '<div class="picks-row">' +
-        '<div class="pick-box"><span class="pb-lab">' + esc(t("top_pick")) + '</span><span class="pb-pick">' + esc(O.pickLabel(tp.pick)) + '</span><div class="pb-meta">' + O.pct(tp.p) + " · " + esc(t("fair_odds")) + " " + O.num(tp.fair) + "</div></div>" +
-        '<div class="pick-box safest"><span class="pb-lab">' + esc(t("safest_pick")) + '</span><span class="pb-pick">' + esc(O.pickLabel(s.pick)) + '</span><div class="pb-meta">' + O.pct(s.p) + " · " + esc(t("fair_odds")) + " " + O.num(s.fair) + " · " + esc(t("mkt_" + s.market).split(" (")[0]) + "</div></div>" +
-        "</div>" +
-        '<div class="value-strip">' + vals + "</div>" +
-        (vals ? '<p class="tiny dim" style="margin:4px 0 0">' + esc(t("value_roi_note", { roi: valueRoiTxt(), n: O.int(valuePerf().picks || 0) })) + "</p>" : "") +
+        (eligible
+          ? '<div class="picks-row">' +
+            '<div class="pick-box"><span class="pb-lab">' + esc(t("top_pick")) + '</span><span class="pb-pick">' + esc(O.pickLabel(tp.pick)) + '</span><div class="pb-meta">' + O.pct(tp.p) + " · " + esc(t("fair_odds")) + " " + O.num(tp.fair) + "</div></div>" +
+            '<div class="pick-box safest"><span class="pb-lab">' + esc(t("safest_pick")) + '</span><span class="pb-pick">' + esc(O.pickLabel(s.pick)) + '</span><div class="pb-meta">' + O.pct(s.p) + " · " + esc(t("fair_odds")) + " " + O.num(s.fair) + " · " + esc(t("mkt_" + s.market).split(" (")[0]) + "</div></div>" +
+            "</div>" +
+            '<p class="tiny dim">' + esc(t("safest_note")) + "</p>"
+          : '<p class="tiny dim">' + esc(f.selection_eligible === false ? t("b_not_eligible") : t("b_eligibility_unavailable")) + "</p>") +
+        '<div class="value-strip">' + (vals || '<span class="chip">' + esc(eligible ? t("no_value") : (f.selection_eligible === false ? t("b_not_eligible") : t("b_eligibility_unavailable"))) + "</span>") + "</div>" +
         '<div class="fx-actions">' +
         '<button type="button" class="btn small ghost" data-act="markets" data-id="' + esc(f.id) + '" aria-expanded="' + (st.open.has(f.id) ? "true" : "false") + '" aria-controls="mk-' + esc(f.id) + '">' + esc(st.open.has(f.id) ? t("hide_markets") : t("all_markets")) + " ▾</button>" +
         (f.books && f.books.length ? '<button type="button" class="btn small ghost" data-act="odds" data-id="' + esc(f.id) + '" aria-expanded="' + (st.openOdds.has(f.id) ? "true" : "false") + '" aria-controls="od-' + esc(f.id) + '">' + esc(st.openOdds.has(f.id) ? t("hide_odds") : t("odds_value")) + " ▾</button>" : "") +
-        (f.model_1x2 ? '<button type="button" class="btn small ghost" data-act="split" data-id="' + esc(f.id) + '" aria-expanded="' + (st.openSplit.has(f.id) ? "true" : "false") + '" aria-controls="sp-' + esc(f.id) + '">' + esc(st.openSplit.has(f.id) ? t("hide_model_split") : t("model_split")) + " ▾</button>" : "") +
-        "</div>" + marketsDrawer(f) + oddsDrawer(f) + splitDrawer(f);
+        "</div>" + marketsDrawer(f) + oddsDrawer(f);
     } else {
       body = '<p class="small muted">' + esc(t("unrated_note")) + "</p>";
     }
@@ -229,17 +246,20 @@
     const rows = list.map((f) => {
       const ko = f.kickoff_eat ? f.kickoff_eat.slice(11) + " EAT" : t("tbc");
       const when = O.fmtDateShort(f.date_eat) + " · " + ko;
-      if (!f.rated) {
+      const eligible = f.selection_eligible === true;
+      if (!isRenderableRatedFixture(f)) {
         return '<div class="fx-row unrated" role="listitem"><span class="fr-time">' + esc(when) + '</span><span class="fr-match"><b>' + esc(f.home || f.raw_home) + " vs " + esc(f.away || f.raw_away) + "</b><small>" + O.flag(f.country_en) + " " + esc(O.lname(f, "league")) + '</small></span><span class="fr-pick"><span class="badge bad"><span class="dot"></span>' + esc(t("b_unrated")) + '</span></span><span class="fr-value"></span><span class="fr-go"></span></div>';
       }
       const ls = liveState(f), s = f.safest;
-      const best = (f.value || []).slice().sort((a, b) => b.ev - a.ev)[0];
+      const best = (f.odds_provenance && f.odds_provenance.eligible === true ? (f.value || []) : []).slice().sort((a, b) => b.ev - a.ev)[0];
       const liveBadge = ls.live ? ' <span class="badge hot"><span class="dot"></span>' + esc(t("b_live")) + "</span>" : (ls.soon ? ' <span class="badge hot"><span class="dot"></span>' + esc(t("b_soon")) + "</span>" : "");
       return '<div class="fx-row" role="listitem">' +
         '<span class="fr-time">' + esc(when) + liveBadge + "</span>" +
         '<span class="fr-match"><b>' + esc(f.home) + " vs " + esc(f.away) + "</b><small>" + O.flag(f.country_en) + " " + esc(O.lname(f, "league")) + " · " + esc(f.verified ? t("b_verified") : t("b_single")) + "</small></span>" +
-        '<span class="fr-pick"><b class="lime">' + esc(O.pickLabel(s.pick)) + "</b><small>" + O.pct(s.p) + " · " + esc(t("fair_odds")) + " <b>" + O.num(s.fair) + "</b>" + (isShort(s) ? ' · <span class="orange">' + esc(t("short_price")) + "</span>" : "") + "</small></span>" +
-        '<span class="fr-value">' + (best ? '<span class="chip"><b>' + esc(O.pickLabel(best.pick)) + "</b> @ " + O.num(best.odds) + " · EV +" + O.pct(best.ev) + "</span><small class=\"dim\"> " + esc(t("roi_short", { roi: valueRoiTxt() })) + "</small>" : "") + "</span>" +
+        (eligible
+          ? '<span class="fr-pick"><b class="lime">' + esc(O.pickLabel(s.pick)) + "</b><small>" + O.pct(s.p) + " · " + esc(t("fair_odds")) + " <b>" + O.num(s.fair) + "</b>" + (isShort(s) ? ' · <span class="orange">' + esc(t("short_price")) + "</span>" : "") + "</small></span>"
+          : '<span class="fr-pick"><span class="badge ' + (f.selection_eligible === false ? "bad" : "warn") + '">' + esc(f.selection_eligible === false ? t("b_not_eligible") : t("b_eligibility_unavailable")) + "</span></span>") +
+        '<span class="fr-value">' + (eligible && f.odds_provenance && f.odds_provenance.eligible === true && best ? '<span class="chip"><b>' + esc(O.pickLabel(best.pick)) + "</b> @ " + O.num(best.odds) + " · EV +" + O.pct(best.ev) + "</span>" : "") + "</span>" +
         '<span class="fr-go"><button type="button" class="btn small ghost" data-open-match="' + esc(f.id) + '">' + esc(t("view_details")) + " ▸</button></span></div>";
     }).join("");
     return note + '<div class="simple-list" role="list" aria-label="' + esc(t("nav_pred")) + '">' + rows + "</div>";
@@ -261,20 +281,18 @@
   // ------------------------------------------------------------- boards
   function boardHTML(list) {
     let html = "";
-    const rated = list.filter((f) => f.rated);
+    const rated = list.filter(isRenderableRatedFixture);
+    const eligible = rated.filter((f) => f.selection_eligible === true);
     if (st.safest) {
-      const safe = rated.slice().sort((a, b) => {
-        const sa = isShort(a.safest) ? 1 : 0, sb = isShort(b.safest) ? 1 : 0;
-        return sa - sb || b.safest.p - a.safest.p;
-      }).slice(0, 8);
+      const safe = eligible.filter((f) => f.safest && f.safest.qualified === true).slice().sort((a, b) => b.safest.p - a.safest.p).slice(0, 8);
       const allVals = [];
-      rated.forEach((f) => (f.value || []).forEach((v) => allVals.push({ f: f, v: v })));
+      eligible.filter((f) => f.odds_provenance && f.odds_provenance.eligible === true).forEach((f) => (f.value || []).forEach((v) => allVals.push({ f: f, v: v })));
       allVals.sort((a, b) => b.v.ev - a.v.ev);
       const evMin = parseFloat(st.valEv || "0");
       const pMin = parseFloat(st.valMinP || "0");
       const vals = allVals.filter((x) => x.v.ev >= evMin - 1e-9 && x.v.p >= pMin - 1e-9);
       const perfV = (O.state.performance && O.state.performance.value) || {};
-      const roiTxt = perfV.roi == null ? "—" : (perfV.roi >= 0 ? "+" : "") + O.pct(perfV.roi);
+      const roiTxt = perfV.status !== "verified" || perfV.roi == null ? "—" : (perfV.roi >= 0 ? "+" : "") + O.pct(perfV.roi);
       const evSel = [["0", "min_edge_any"], ["0.05", "min_edge_5"], ["0.10", "min_edge_10"], ["0.15", "min_edge_15"]]
         .map((o) => '<option value="' + o[0] + '"' + (o[0] === String(st.valEv) ? " selected" : "") + ">" + esc(t(o[1])) + "</option>").join("");
       const pSel = [["0", "val_any_p"], ["0.3", "min_prob_30"], ["0.4", "min_prob_40"], ["0.5", "min_prob_50"]]
@@ -284,7 +302,6 @@
           '<div class="vb-filters"><label class="vb-ctl" for="v-ev"><span>' + esc(t("col_min_edge")) + '</span><select id="v-ev">' + evSel + '</select></label>' +
           '<label class="vb-ctl" for="v-p"><span>' + esc(t("col_min_prob")) + '</span><select id="v-p">' + pSel + "</select></label></div></div>" +
           '<p class="tbl-note">' + esc(t("value_board_caution", { roi: roiTxt })) + "</p>" +
-          '<p class="tbl-note">' + esc(t("value_max_note")) + "</p>" +
           (vals.length
             ? '<p class="tbl-note"><b class="lime">' + esc(t("value_board_count", { shown: Math.min(vals.length, 8), total: allVals.length })) + "</b></p>" +
               '<div class="tbl-wrap"><table class="tbl" style="min-width:0"><thead><tr><th>' + esc(t("col_match")) + '</th><th>' + esc(t("col_pick")) + '</th><th class="num">' + esc(t("col_odds")) + '</th><th class="num">' + esc(t("col_prob")) + '</th><th class="num">' + esc(t("col_edge")) + '</th></tr></thead><tbody>' +
@@ -294,7 +311,7 @@
         : "";
       const safeTable = safe.length
         ? '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>#</th><th>' + esc(t("col_match")) + '</th><th>' + esc(t("col_comp")) + '</th><th>' + esc(t("col_kickoff")) + '</th><th>' + esc(t("col_pick")) + '</th><th>' + esc(t("col_conf")) + '</th><th class="num">' + esc(t("col_fair")) + "</th><th></th></tr></thead><tbody>" +
-          safe.map((f, i) => "<tr><td class=\"num\">" + (i + 1) + '</td><td class="name">' + esc(f.home) + " vs " + esc(f.away) + '</td><td>' + esc(O.lname(f, "league")) + '</td><td class="nowrap">' + esc(f.kickoff_eat ? f.kickoff_eat.slice(11) : "TBC") + '</td><td class="lime">' + esc(O.pickLabel(f.safest.pick)) + '</td><td class="nowrap">' + O.pct(f.safest.p) + " " + O.asciiBar(f.safest.p, 8) + '</td><td class="num nowrap">' + O.num(f.safest.fair) + (isShort(f.safest) ? ' <span class="chip short-chip">' + esc(t("short_price")) + "</span>" : "") + '</td><td class="nowrap">' + O.stars(f.stars) + "</td></tr>").join("") + "</tbody></table></div>"
+          safe.map((f, i) => "<tr><td class=\"num\">" + (i + 1) + '</td><td class="name">' + esc(f.home) + " vs " + esc(f.away) + '</td><td>' + esc(O.lname(f, "league")) + '</td><td class="nowrap">' + esc(f.kickoff_eat ? f.kickoff_eat.slice(11) : "TBC") + '</td><td class="lime">' + esc(O.pickLabel(f.safest.pick)) + '</td><td class="nowrap">' + O.pct(f.safest.p) + " " + O.asciiBar(f.safest.p, 8) + '</td><td class="num nowrap">' + O.num(f.safest.fair) + (isShort(f.safest) ? ' <span class="chip short-chip">' + esc(t("short_price")) + "</span>" : "") + "</td></tr>").join("") + "</tbody></table></div>"
         : '<div class="empty">' + esc(t("empty_filtered")) + "</div>";
       html += '<div class="card panel-lime tilt"><div class="sec-head"><h3 class="sec-title" style="font-size:14px">' + esc(t("board_safest_title")) + '</h3><span class="badge ok"><span class="dot"></span>TOP ' + safe.length + "</span></div>" +
         '<p class="sec-sub" style="margin-bottom:8px">' + esc(t("board_safest_sub")) + "</p>" +
@@ -305,7 +322,7 @@
         "</div>";
     }
     if (st.live) {
-      const liveOnes = rated.filter((f) => { const ls = liveState(f); return ls.live || ls.soon; });
+      const liveOnes = rated.filter((f) => f.selection_eligible === true && (() => { const ls = liveState(f); return ls.live || ls.soon; })());
       html += '<div class="card panel-hot tilt"><div class="sec-head"><h3 class="sec-title" style="font-size:14px">' + esc(t("board_live_title")) + '</h3><span class="badge hot"><span class="dot"></span>' + liveOnes.length + "</span></div>" +
         '<p class="sec-sub" style="margin-bottom:8px">' + esc(t("board_live_sub")) + "</p>" +
         (liveOnes.length ? '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>' + esc(t("col_match")) + '</th><th>' + esc(t("col_comp")) + '</th><th>' + esc(t("col_kickoff")) + '</th><th>' + esc(t("col_pick")) + '</th><th>' + esc(t("col_conf")) + '</th><th>' + esc(t("col_status_r")) + "</th></tr></thead><tbody>" +
@@ -377,15 +394,14 @@
       const btn = e.target.closest("button[data-act]");
       if (!btn) return;
       const id = btn.dataset.id;
-      const act = btn.dataset.act;
-      const set = act === "markets" ? st.open : (act === "odds" ? st.openOdds : st.openSplit);
+      const set = btn.dataset.act === "markets" ? st.open : st.openOdds;
       const open = !set.has(id);
       if (open) set.add(id); else set.delete(id);
       persistDrawers();
       btn.setAttribute("aria-expanded", open ? "true" : "false");
-      const panel = document.getElementById((act === "markets" ? "mk-" : (act === "odds" ? "od-" : "sp-")) + id);
+      const panel = document.getElementById((btn.dataset.act === "markets" ? "mk-" : "od-") + id);
       if (panel) panel.classList.toggle("open", open);
-      btn.textContent = act === "markets" ? (open ? t("hide_markets") : t("all_markets")) + " ▾" : (act === "odds" ? (open ? t("hide_odds") : t("odds_value")) : (open ? t("hide_model_split") : t("model_split"))) + " ▾";
+      btn.textContent = btn.dataset.act === "markets" ? (open ? t("hide_markets") : t("all_markets")) + " ▾" : (open ? t("hide_odds") : t("odds_value")) + " ▾";
     });
     // remember sub-drawer (details) state inside market cards
     grid.addEventListener("toggle", (e) => {
@@ -427,7 +443,7 @@
 
   function applyFilters() {
     const list = filtered();
-    const rated = list.filter((f) => f.rated);
+    const rated = list.filter(isRenderableRatedFixture);
     const sum = $("#summary");
     if (sum) {
       const chips = [
@@ -488,7 +504,7 @@
           st.focus = q.get("match");
           st.view = "detailed";
           const f = (p.fixtures || []).find((x) => x.id === q.get("match"));
-          if (f) { st.date = f.date_eat; st.comp = f.comp; st.open.add(f.id); st.openOdds.add(f.id); st.openSplit.add(f.id); }
+          if (f) { st.date = f.date_eat; st.comp = f.comp; st.open.add(f.id); st.openOdds.add(f.id); }
         }
       } catch (e) { /* ignore */ }
     }

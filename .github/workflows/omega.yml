@@ -24,6 +24,7 @@ concurrency:
 
 jobs:
   update:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -105,6 +106,7 @@ jobs:
           gh issue create --title "$TITLE" --label "omega-alert" --body "$BODY" || true
 
   deploy:
+    if: github.ref == 'refs/heads/main'
     needs: update
     runs-on: ubuntu-latest
     permissions:
@@ -120,12 +122,10 @@ jobs:
         uses: actions/deploy-pages@v4
 
   tick:
-    # GitHub's cron scheduler can delay a */30 schedule by hours. This job waits
-    # for the next half-hour slot and dispatches the next run itself, so the site
-    # really refreshes every 30 minutes. The schedule above stays as a backup:
-    # if a newer run already exists at that moment, this job does not dispatch.
+    # Keep production's self-dispatch refresh chain, but never dispatch from
+    # feature branches or manually selected non-main refs.
     needs: [update, deploy]
-    if: always()
+    if: always() && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
