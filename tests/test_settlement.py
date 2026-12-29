@@ -199,6 +199,25 @@ class SettlementResolverTests(unittest.TestCase):
         self.assertEqual(result["status"], "ambiguous")
         self.assertEqual(result["reason"], "result_provenance_conflict")
 
+    def test_conflicting_result_event_identity_blocks_exact_id_settlement(self):
+        row = dict(self.history[0], _result_verification="independently_verified",
+                   _provider_event_id_conflicts=["openligadb"])
+        entry = dict(self.entry, source_evidence=[{
+            "source": "openligadb", "provider": "openligadb",
+            "provider_event_id": "match-42",
+        }])
+        result = resolve_result(entry, build_result_index([row]), self.resolver)
+        self.assertEqual(result["status"], "ambiguous")
+        self.assertEqual(result["reason"], "provider_event_identity_conflict")
+
+    def test_conflicting_result_event_identity_blocks_date_fallback(self):
+        row = dict(self.history[0], _result_verification="independently_verified",
+                   _provider_event_id_conflicts=["openligadb"])
+        entry = dict(self.entry, source_evidence=[])
+        result = resolve_result(entry, build_result_index([row]), self.resolver)
+        self.assertEqual(result["status"], "ambiguous")
+        self.assertEqual(result["reason"], "result_provenance_conflict")
+
     def test_unresolved_primary_duplicate_remains_visible_and_does_not_settle(self):
         rows = [dict(self.history[0], _result_verification="unresolved_duplicate_primary")]
         index = build_result_index(rows)
