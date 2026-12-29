@@ -62,6 +62,13 @@ def run_experiment(bundle: dict, digest: str, thresholds: tuple[int, ...]) -> di
         raise ValueError("bundle.matches must be a list")
     if not isinstance(comps, dict):
         raise ValueError("bundle.competitions must be an object")
+    malformed_rows = [index for index, row in enumerate(matches)
+                      if not isinstance(row, dict)]
+    if malformed_rows:
+        preview = ", ".join(str(index) for index in malformed_rows[:10])
+        suffix = " ..." if len(malformed_rows) > 10 else ""
+        raise ValueError("bundle.matches entries must be objects; invalid indices: "
+                         + preview + suffix)
     malformed_metadata = sorted(
         str(comp) for comp, meta in comps.items() if not isinstance(meta, dict)
     )
