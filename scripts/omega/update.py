@@ -145,19 +145,37 @@ def walkforward_cluster_bootstrap(records: list[dict], samples: int = 1000,
         raise ValueError("bootstrap samples must be an integer of at least 100")
     if isinstance(seed, bool) or not isinstance(seed, int):
         raise ValueError("bootstrap seed must be an integer")
+    if not isinstance(records, list):
+        raise ValueError("walk-forward records must be a list")
     if not records:
         return {"method": "paired_match_date_cluster_percentile_bootstrap",
                 "samples": samples, "date_clusters": 0, "walkforward_matches": 0,
                 "confidence_level": 0.95, "intervals": None}
     clusters = defaultdict(list)
     for index, record in enumerate(records):
+        if not isinstance(record, dict):
+            raise ValueError(f"walk-forward record at index {index} must be an object")
         day = record.get("d")
-        if not isinstance(day, str) or not day:
-            raise ValueError("walk-forward record is missing a valid date key 'd'")
+        if not isinstance(day, str):
+            raise ValueError(f"walk-forward record at index {index} has an invalid date key 'd'")
+        try:
+            parsed_day = datetime.strptime(day, "%Y-%m-%d")
+        except ValueError as exc:
+            raise ValueError(f"walk-forward record at index {index} has an invalid ISO date") from exc
+        if parsed_day.strftime("%Y-%m-%d") != day:
+            raise ValueError(f"walk-forward record at index {index} has a non-canonical ISO date")
         try:
             p = np.asarray(record["p"][:3], dtype=float)
             base = np.asarray(record["base"][:3], dtype=float)
-            hg, ag = int(record["hg"]), int(record["ag"])
+            raw_hg, raw_ag = record["hg"], record["ag"]
+            if (isinstance(raw_hg, bool) or isinstance(raw_ag, bool)
+                    or not isinstance(raw_hg, (int, float))
+                    or not isinstance(raw_ag, (int, float))
+                    or not math.isfinite(raw_hg) or not math.isfinite(raw_ag)
+                    or raw_hg < 0 or raw_ag < 0
+                    or not float(raw_hg).is_integer() or not float(raw_ag).is_integer()):
+                raise ValueError("scores must be finite non-negative integers")
+            hg, ag = int(raw_hg), int(raw_ag)
         except (KeyError, TypeError, ValueError, IndexError) as exc:
             raise ValueError(f"invalid walk-forward record at index {index}") from exc
         if p.shape != (3,) or base.shape != (3,) or not np.all(np.isfinite(p)) or not np.all(np.isfinite(base)):
