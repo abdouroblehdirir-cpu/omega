@@ -130,6 +130,80 @@ def competition_engine_eligibility(by_comp: dict, comps: dict,
 
 
 
+def walkforward_cluster_bootstrap(records: list[dict], samples: int = 1000,
+                                  seed: int = 20261229) -> dict:
+    """Paired percentile intervals, resampling whole match dates (not individual games).
+
+    Model and league-baseline losses are resampled together, preserving their
+    pairing. Date-cluster resampling partially accounts for same-day dependence.
+    This is descriptive uncertainty, not a causal test of threshold policy.
+    """
+    if isinstance(samples, bool) or not isinstance(samples, int) or samples < 100:
+        raise ValueError("bootstrap samples must be an integer of at least 100")
+    if isinstance(seed, bool) or not isinstance(seed, int):
+        raise ValueError("bootstrap seed must be an integer")
+    if not records:
+        return {"method": "paired_match_date_cluster_percentile_bootstrap",
+                "samples": samples, "date_clusters": 0, "walkforward_matches": 0,
+                "confidence_level": 0.95, "intervals": None}
+    clusters = defaultdict(list)
+    for index, record in enumerate(records):
+        day = record.get("d")
+        if not isinstance(day, str) or not day:
+            raise ValueError("walk-forward record is missing a valid date key 'd'")
+        try:
+            p = np.asarray(record["p"][:3], dtype=float)
+            base = np.asarray(record["base"][:3], dtype=float)
+            hg, ag = int(record["hg"]), int(record["ag"])
+        except (KeyError, TypeError, ValueError, IndexError) as exc:
+            raise ValueError(f"invalid walk-forward record at index {index}") from exc
+        if p.shape != (3,) or base.shape != (3,) or not np.all(np.isfinite(p)) or not np.all(np.isfinite(base)):
+            raise ValueError(f"invalid probability vector at walk-forward record {index}")
+        if np.any(p < 0) or np.any(base < 0) or not np.isclose(p.sum(), 1.0) or not np.isclose(base.sum(), 1.0):
+            raise ValueError(f"probability vectors must be normalized at walk-forward record {index}")
+        if hg < 0 or ag < 0:
+            raise ValueError(f"invalid score at walk-forward record {index}")
+        outcome = 0 if hg > ag else (1 if hg == ag else 2)
+        onehot = np.zeros(3, dtype=float)
+        onehot[outcome] = 1.0
+        clusters[day].append((
+            -math.log(max(float(p[outcome]), 1e-9)),
+            -math.log(max(float(base[outcome]), 1e-9)),
+            float(np.square(p - onehot).sum()),
+            float(np.square(base - onehot).sum()),
+        ))
+    days = sorted(clusters)
+    daily = np.asarray([
+        np.sum(np.asarray(clusters[day], dtype=float), axis=0) for day in days
+    ], dtype=float)
+    daily_n = np.asarray([len(clusters[day]) for day in days], dtype=float)
+    rng = np.random.default_rng(seed)
+    draws = rng.integers(0, len(days), size=(samples, len(days)))
+    sums = daily[draws].sum(axis=1)
+    counts = daily_n[draws].sum(axis=1)
+    values = np.column_stack((
+        sums[:, 0] / counts, sums[:, 1] / counts,
+        sums[:, 2] / counts, sums[:, 3] / counts,
+        (sums[:, 0] - sums[:, 1]) / counts,
+        (sums[:, 2] - sums[:, 3]) / counts,
+    ))
+    names = ("model_logloss", "baseline_logloss", "model_brier",
+             "baseline_brier", "paired_logloss_delta_model_minus_baseline",
+             "paired_brier_delta_model_minus_baseline")
+    intervals = {}
+    for column, name in enumerate(names):
+        low, high = np.quantile(values[:, column], [0.025, 0.975])
+        intervals[name] = {"lower_95": round(float(low), 6),
+                           "upper_95": round(float(high), 6)}
+    return {
+        "method": "paired_match_date_cluster_percentile_bootstrap",
+        "samples": samples, "seed": seed, "date_clusters": len(days),
+        "walkforward_matches": len(records), "confidence_level": 0.95,
+        "intervals": intervals,
+        "interpretation": "Intervals resample match dates and preserve paired model/baseline losses; they do not establish causality or correct for all temporal dependence.",
+    }
+
+
 def competition_threshold_sensitivity(by_comp: dict, comps: dict, starts: dict,
                                        thresholds=(60, 90, 120, 150), log=print) -> dict:
     """Compare history thresholds and separately score their shared competition cohort.
@@ -160,6 +234,7 @@ def competition_threshold_sensitivity(by_comp: dict, comps: dict, starts: dict,
         run_starts = {comp: starts[comp] for comp in engines}
         records, _, _, _ = E.run_walkforward(engines, run_starts, log)
         metrics = E.aggregate(records, comps)
+        uncertainty = walkforward_cluster_bootstrap(records)
         n = int(metrics.get("n") or 0)
         baseline_ll = metrics.get("base_ll")
         baseline_brier = metrics.get("base_brier")
@@ -172,6 +247,7 @@ def competition_threshold_sensitivity(by_comp: dict, comps: dict, starts: dict,
                 if n and baseline_ll is not None else None,
             "league_baseline_brier": round(float(baseline_brier) / n, 6)
                 if n and baseline_brier is not None else None,
+            "uncertainty": uncertainty,
         }
 
     results = []
@@ -186,6 +262,7 @@ def competition_threshold_sensitivity(by_comp: dict, comps: dict, starts: dict,
         "competitions_modelled": 0, "walkforward_matches": 0,
         "logloss": None, "brier": None,
         "league_baseline_logloss": None, "league_baseline_brier": None,
+        "uncertainty": walkforward_cluster_bootstrap([]),
     }
     return {
         "method": "independent_fresh_engine_walkforward_per_threshold",
