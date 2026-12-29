@@ -201,6 +201,25 @@ class SettlementResolverTests(unittest.TestCase):
         self.assertEqual(result["reason"], "multiple_result_event_identities")
         self.assertEqual(result["candidate_count"], 2)
 
+    def test_rescheduled_event_id_blocks_stale_in_window_date_fallback(self):
+        original = dict(
+            self.history[0],
+            _provider_event_ids={"openligadb": "match-42"},
+        )
+        rescheduled = dict(
+            self.history[0],
+            date="2027-01-05",
+            _provider_event_ids={"openligadb_verification": "match-42"},
+        )
+        entry = dict(self.entry, source_evidence=[])
+        result = resolve_result(
+            entry, build_result_index([original, rescheduled]), self.resolver,
+            today_eat=date(2027, 1, 6),
+        )
+        self.assertEqual(result["status"], "ambiguous")
+        self.assertEqual(result["reason"], "rescheduled_event_has_competing_dates")
+        self.assertEqual(result["candidate_dates"], ["2026-12-22", "2027-01-05"])
+
     def test_conflicted_result_provenance_does_not_settle(self):
         rows = [dict(self.history[0], _result_verification="conflict")]
         result = resolve_result(self.entry, build_result_index(rows), self.resolver)
