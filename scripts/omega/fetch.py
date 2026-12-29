@@ -682,7 +682,10 @@ def _deduplicate_history_records(matches: list[dict]) -> list[dict]:
         # Retain all provider IDs when the same event is corroborated by
         # different sources; never overwrite a conflicting provider identity.
         merged_ids = dict(existing_ids)
-        id_conflicts = set(existing.get("_provider_event_id_conflicts") or [])
+        id_conflicts = (
+            set(existing.get("_provider_event_id_conflicts") or [])
+            | set(row.get("_provider_event_id_conflicts") or [])
+        )
         for provider, event_id in incoming_ids.items():
             previous_id = merged_ids.get(provider)
             if previous_id is not None and previous_id != event_id:
