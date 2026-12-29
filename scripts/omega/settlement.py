@@ -34,15 +34,22 @@ def build_result_index(matches: list[dict]) -> dict:
     for row in matches:
         if not isinstance(row, dict) or row.get("_result_verification") not in indexable:
             continue
-        required = ("comp", "date", "home", "away", "hg", "ag")
+        required = ("comp", "date", "home", "away")
         if any(row.get(k) in (None, "") for k in required):
             continue
         try:
             date.fromisoformat(str(row["date"]))
         except (TypeError, ValueError):
             continue
-        hg, ag = _validated_score(row["hg"]), _validated_score(row["ag"])
-        if hg is None or ag is None:
+        hg, ag = _validated_score(row.get("hg")), _validated_score(row.get("ag"))
+        verification = row.get("_result_verification")
+        unsafe_provenance = {
+            "conflict", "unresolved_duplicate_secondary", "unresolved_duplicate_primary",
+        }
+        # Keep identity-valid disputed rows visible even when their score is
+        # malformed; otherwise an old forecast can be mislabeled as having no
+        # result and automatically voided instead of remaining under review.
+        if (hg is None or ag is None) and verification not in unsafe_provenance:
             continue
         index[str(row["comp"])].append(row)
     return dict(index)
@@ -163,7 +170,19 @@ def resolve_result(entry: dict, index: dict, resolver: TeamResolver,
         return {
             "status": "ambiguous", "reason": "result_provenance_conflict",
             "candidate_count": len(candidates),
-            "candidate_scores": sorted([list(x) for x in {(int(r["hg"]), int(r["ag"])) for r in candidates}]),
+            "candidate_scores": sorted([
+                list(x) for x in {
+                    (_validated_score(r.get("hg")), _validated_score(r.get("ag")))
+                    for r in candidates
+                    if _validated_score(r.get("hg")) is not None
+                    and _validated_score(r.get("ag")) is not None
+                }
+            ]),
+            "invalid_score_candidate_count": sum(
+                _validated_score(r.get("hg")) is None
+                or _validated_score(r.get("ag")) is None
+                for r in candidates
+            ),
         }
     signatures = {(str(r["date"]), int(r["hg"]), int(r["ag"])) for r in candidates}
     scores = {(int(r["hg"]), int(r["ag"])) for r in candidates}
