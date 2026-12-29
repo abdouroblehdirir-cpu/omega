@@ -91,6 +91,12 @@ class OfflineThresholdExperimentTests(unittest.TestCase):
                  "p": [0.8, 0.2, 0.2], "base": [0.4, 0.3, 0.3]}
             ], samples=100)
 
+    def test_threshold_sensitivity_rejects_non_integer_thresholds(self):
+        for thresholds in ((True,), (60.5,), ("60",), (), (0,)):
+            with self.subTest(thresholds=thresholds):
+                with self.assertRaisesRegex(ValueError, "positive integer match counts"):
+                    U.competition_threshold_sensitivity({}, {}, {}, thresholds=thresholds)
+
     def test_run_experiment_rejects_empty_or_nonpositive_thresholds(self):
         bundle = self._bundle()
         for thresholds in ((), (0,), (-1,), (True,)):
