@@ -187,6 +187,20 @@ class SettlementResolverTests(unittest.TestCase):
         result = resolve_result(self.entry, build_result_index(rows), self.resolver)
         self.assertEqual(result["status"], "ambiguous")
 
+    def test_distinct_same_provider_event_ids_block_same_day_same_score_fallback(self):
+        rows = [
+            dict(self.history[0], _provider_event_ids={"openligadb": "event-100"}),
+            dict(self.history[0], _provider_event_ids={"openligadb": "event-200"}),
+        ]
+        result = resolve_result(
+            dict(self.entry, source_evidence=[]),
+            build_result_index(rows),
+            self.resolver,
+        )
+        self.assertEqual(result["status"], "ambiguous")
+        self.assertEqual(result["reason"], "multiple_result_event_identities")
+        self.assertEqual(result["candidate_count"], 2)
+
     def test_conflicted_result_provenance_does_not_settle(self):
         rows = [dict(self.history[0], _result_verification="conflict")]
         result = resolve_result(self.entry, build_result_index(rows), self.resolver)
