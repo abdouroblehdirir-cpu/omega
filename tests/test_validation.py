@@ -1587,6 +1587,20 @@ class ResultProvenanceTests(unittest.TestCase):
         row = reconcile_result_records(primary, secondary)[0]
         self.assertEqual(row["_result_verification"], "conflict")
 
+    def test_conflict_only_provenance_is_not_mislabeled_single_source(self):
+        summary = result_provenance_summary([{
+            "hg": 2, "ag": 1, "_result_verification": "conflict",
+        }])
+        self.assertEqual(summary["single_source"], 0)
+        self.assertEqual(summary["conflicts"], 1)
+        self.assertEqual(summary["status"], "unverified")
+
+    def test_unclassified_only_provenance_is_not_mislabeled_single_source(self):
+        summary = result_provenance_summary([{"hg": 2, "ag": 1}])
+        self.assertEqual(summary["single_source"], 0)
+        self.assertEqual(summary["unclassified"], 1)
+        self.assertEqual(summary["status"], "unverified")
+
     def test_empty_result_provenance_is_unavailable(self):
         summary = result_provenance_summary([])
         self.assertEqual(summary["total"], 0)
