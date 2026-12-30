@@ -28,6 +28,23 @@
     return '<span class="' + cls + '">' + (d >= 0 ? "+" : "") + O.pct(d) + "</span>";
   }
 
+  function resultProvenanceNote(resultProv) {
+    if (!resultProv || resultProv.total == null) {
+      return '<p class="disclaimer"><b>' + esc(t("result_provenance_unavailable")) + '</b></p>';
+    }
+    const duplicates = (resultProv.unresolved_duplicate_primary || 0) +
+      (resultProv.unresolved_duplicate_secondary || 0);
+    return '<p class="disclaimer"><b>' + esc(t("result_provenance_note", {
+      single: O.int(resultProv.single_source || 0),
+      verified: O.int(resultProv.independently_verified || 0),
+      coverage: O.int(resultProv.coverage_pct || 0),
+      conflicts: O.int(resultProv.conflicts || 0),
+      excluded: O.int(resultProv.excluded_from_model_use || 0),
+      duplicates: O.int(duplicates),
+      unclassified: O.int(resultProv.unclassified || 0)
+    })) + '</b></p>';
+  }
+
   function render() {
     const main = $("#main");
     const meta = O.state.meta;
@@ -222,14 +239,7 @@
         esc(intervalText(uncertainty.one_x_two)) + ' · Safest: ' + esc(intervalText(uncertainty.safest)) + "</p>"
       : "";
     const resultProv = perf.result_provenance || {};
-    const provenanceLine = resultProv.total != null
-      ? '<p class="disclaimer"><b>' + esc(t("result_provenance_note", {
-          single: O.int(resultProv.single_source || 0),
-          verified: O.int(resultProv.independently_verified || 0),
-          coverage: O.int(resultProv.coverage_pct || 0),
-          conflicts: O.int(resultProv.conflicts || 0)
-        })) + '</b></p>'
-      : '<p class="disclaimer"><b>' + esc(t("result_provenance_unavailable")) + '</b></p>';
+    const provenanceLine = resultProvenanceNote(resultProv);
     const btBody = '<p class="sec-sub">' + esc(t("bt_note", { a: perf.window.start_main, b: perf.window.start_extra, c: perf.window.end || perf.today_eat })) + "</p>" + provenanceLine +
       tbl([{ label: t("col_system") }, { label: t("col_matches"), num: true }, { label: t("col_brier"), num: true }, { label: t("col_logloss"), num: true }, { label: t("hit_rate"), num: true }], btRows) +
       uncertaintyLine +
