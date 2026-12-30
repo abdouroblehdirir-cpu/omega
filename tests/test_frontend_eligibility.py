@@ -259,3 +259,12 @@ def test_performance_labels_fixed_july_june_window_not_universal_league_season()
     assert 'ne correspond pas au calendrier officiel de chaque championnat' in i18n
     assert 'cur_season = f"{season_start}-07-01"' in update
     assert 'def _season_of(d: str)' in engine
+
+def test_performance_discloses_when_historical_provenance_is_unavailable():
+    root = Path(__file__).parents[1]
+    source = (root / "assets/js/performance.js").read_text(encoding="utf-8")
+    translations = (root / "assets/js/i18n.js").read_text(encoding="utf-8")
+    assert 't("result_provenance_unavailable")' in source
+    assert "Missing provenance data does not mean zero conflicts or independent verification." in translations
+    assert "L’absence de données de provenance ne signifie pas" in translations
+
