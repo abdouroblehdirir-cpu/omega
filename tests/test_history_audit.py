@@ -7,7 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from omega.audit_history import audit_cache_directory
+from omega.audit_history import audit_cache_directory, audit_secondary_provider_cache
 
 
 class HistoricalCacheAuditTests(unittest.TestCase):
@@ -62,6 +62,55 @@ class HistoricalCacheAuditTests(unittest.TestCase):
             self.assertEqual(report["score_conflict_groups"], 0)
             self.assertEqual(report["raw_rows_parsed"], 2)
             self.assertEqual(first.read_bytes(), second.read_bytes())
+
+    def test_cached_openligadb_result_is_counted_only_after_exact_score_match(self):
+        import json
+
+        with tempfile.TemporaryDirectory() as temp:
+            primary = [{
+                "comp": "D1", "date": "2025-08-22", "home": "Bayern Munich",
+                "away": "RB Leipzig", "hg": 2, "ag": 1,
+                "_result_source": "football-data.co.uk",
+                "_result_verification": "single_source",
+            }]
+            payload = [{
+                "matchID": 98765,
+                "matchIsFinished": True,
+                "matchDateTime": "2025-08-22T20:30:00",
+                "team1": {"teamName": "FC Bayern München"},
+                "team2": {"teamName": "RB Leipzig"},
+                "matchResults": [{
+                    "resultTypeKind": "After90Minutes",
+                    "pointsTeam1": 2, "pointsTeam2": 1,
+                }],
+            }]
+            path = Path(temp) / "openligadb_bl1_2025.json"
+            path.write_text(json.dumps(payload), encoding="utf-8")
+
+            report = audit_secondary_provider_cache(
+                temp, primary, openligadb_seasons=[2025], openfootball_files={},
+            )
+
+            self.assertEqual(report["secondary_results_total"], 1)
+            self.assertEqual(report["provenance"]["independently_verified"], 1)
+            self.assertEqual(report["provenance"]["single_source"], 0)
+            self.assertEqual(report["providers"][0]["files_found"], 1)
+            self.assertEqual(report["providers"][0]["parse_errors"], [])
+            self.assertEqual(path.read_text(encoding="utf-8"), json.dumps(payload))
+
+    def test_absent_secondary_cache_is_unknown_not_zero_verified(self):
+        with tempfile.TemporaryDirectory() as temp:
+            report = audit_secondary_provider_cache(
+                temp,
+                [{"comp": "D1", "date": "2025-08-22", "home": "A", "away": "B",
+                  "hg": 1, "ag": 0, "_result_source": "football-data.co.uk",
+                  "_result_verification": "single_source"}],
+                openligadb_seasons=[2025], openfootball_files={},
+            )
+            self.assertEqual(report["providers"][0]["files_found"], 0)
+            self.assertEqual(report["providers"][0]["files_missing"], 1)
+            self.assertEqual(report["provenance"]["single_source"], 1)
+            self.assertIn("coverage is unknown", report["warning"])
 
     def test_missing_cache_is_reported_without_network_or_creation(self):
         with tempfile.TemporaryDirectory() as temp:
