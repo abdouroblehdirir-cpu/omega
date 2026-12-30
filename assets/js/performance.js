@@ -229,7 +229,7 @@
           coverage: O.int(resultProv.coverage_pct || 0),
           conflicts: O.int(resultProv.conflicts || 0)
         })) + '</b></p>'
-      : "";
+      : '<p class="disclaimer"><b>' + esc(t("result_provenance_unavailable")) + '</b></p>';
     const btBody = '<p class="sec-sub">' + esc(t("bt_note", { a: perf.window.start_main, b: perf.window.start_extra, c: perf.window.end || perf.today_eat })) + "</p>" + provenanceLine +
       tbl([{ label: t("col_system") }, { label: t("col_matches"), num: true }, { label: t("col_brier"), num: true }, { label: t("col_logloss"), num: true }, { label: t("hit_rate"), num: true }], btRows) +
       uncertaintyLine +
