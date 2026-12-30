@@ -15,12 +15,15 @@ from pathlib import Path
 
 from . import config as C
 from .fetch import (
+    TeamResolver,
     _deduplicate_history_records,
     _parse_fd_extra,
     _parse_fd_season,
+    _parse_openfootball_result_season,
+    _parse_openligadb_season,
     _validate_fd_csv_schema,
 )
-from .validation import eligible_result_records
+from .validation import eligible_result_records, reconcile_result_records, result_provenance_summary
 
 
 def _fixture_key(row: dict) -> tuple[str, str, str, str]:
@@ -30,6 +33,84 @@ def _fixture_key(row: dict) -> tuple[str, str, str, str]:
 
 def _score_key(row: dict) -> tuple[int | None, int | None]:
     return row.get("hg"), row.get("ag")
+
+
+def audit_secondary_provider_cache(
+    cache_dir: str | Path,
+    primary_rows: list[dict],
+    *,
+    openligadb_seasons: list[int] | None = None,
+    openfootball_files: dict | None = None,
+) -> dict:
+    """Inspect cached independent result feeds and reconcile them without network access."""
+    root = Path(cache_dir)
+    seasons = sorted(
+        {int("20" + code[:2]) for code in C.SEASONS}
+        if openligadb_seasons is None else openligadb_seasons
+    )
+    football_files = C.OPENFOOTBALL if openfootball_files is None else openfootball_files
+    reconciled = _deduplicate_history_records([dict(row) for row in primary_rows])
+    resolver = TeamResolver(reconciled)
+    provider_reports = []
+    secondary_totals = {}
+
+    sources = [
+        ("OpenLigaDB", [
+            (f"openligadb_bl1_{season}.json", season, None)
+            for season in seasons
+        ]),
+        ("OpenFootball", [
+            (f"openfootball_results_{C.OPENFOOTBALL_SEASON}_{filename}.json", filename, comp)
+            for filename, (comp, _tz) in football_files.items()
+        ]),
+    ]
+    for provider, expected in sources:
+        found, parsed, errors, records = [], [], [], []
+        for filename, identity, competition in expected:
+            path = root / filename
+            if not path.is_file():
+                continue
+            found.append(filename)
+            try:
+                payload = path.read_text(encoding="utf-8")
+                decoded = json.loads(payload)
+                if provider == "OpenLigaDB":
+                    if not isinstance(decoded, list):
+                        raise ValueError("expected a JSON match list")
+                    rows = _parse_openligadb_season(payload, resolver)
+                else:
+                    if not isinstance(decoded, dict) or not isinstance(decoded.get("matches"), list):
+                        raise ValueError("expected a season document with a matches list")
+                    rows = _parse_openfootball_result_season(payload, resolver, competition)
+                records.extend(rows)
+                parsed.append({"file": filename, "records": len(rows)})
+            except (OSError, UnicodeError, ValueError, TypeError) as exc:
+                errors.append({"file": filename, "error": str(exc)[:200]})
+        reconciled = reconcile_result_records(reconciled, records)
+        secondary_totals[provider] = len(records)
+        provider_reports.append({
+            "provider": provider,
+            "files_expected": len(expected),
+            "files_found": len(found),
+            "files_missing": len(expected) - len(found),
+            "files": parsed,
+            "secondary_results_parsed": len(records),
+            "parse_errors": errors,
+        })
+
+    provenance = result_provenance_summary(reconciled)
+    return {
+        "audit_mode": "offline_read_only",
+        "providers": provider_reports,
+        "secondary_results_total": sum(secondary_totals.values()),
+        "reconciled_primary_rows": len(reconciled),
+        "provenance": provenance,
+        "warning": (
+            "Only cached provider records are counted. Missing cache files mean "
+            "coverage is unknown, not zero; source agreement does not establish "
+            "that either provider's original record is error-free."
+        ),
+    }
 
 
 def audit_cache_directory(
@@ -149,6 +230,7 @@ def audit_cache_directory(
         "excluded_rows": len(reconciled) - len(eligible),
         "verification_status_counts": dict(sorted(statuses.items())),
         "conflict_reason_counts": dict(sorted(conflict_reasons.items())),
+        "secondary_provider_audit": audit_secondary_provider_cache(root, reconciled),
         "examples": {
             "repeated_fixture_identities": repeated[:50],
             "score_conflicts": score_conflicts[:50],
