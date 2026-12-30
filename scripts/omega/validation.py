@@ -668,19 +668,29 @@ def result_provenance_summary(matches: list[dict]) -> dict:
     unknown = sum(1 for m in matches if m.get("_result_verification") not in
                   {"single_source", "independently_verified", "conflict",
                    "unresolved_duplicate_secondary", "unresolved_duplicate_primary"})
+    single_source = sum(
+        1 for m in matches if m.get("_result_verification") == "single_source"
+    )
+    status = (
+        "unavailable" if total == 0
+        else "independently_verified" if verified == total
+        else "mixed" if verified > 0
+        else "single_source" if single_source == total
+        else "unverified"
+    )
     return {
         "total": total,
         "model_eligible": model_eligible,
         "excluded_from_model_use": total - model_eligible,
         "invalid_score_records": invalid_scores,
         "independently_verified": verified,
-        "single_source": sum(1 for m in matches if m.get("_result_verification") == "single_source"),
+        "single_source": single_source,
         "conflicts": conflicts,
         "unresolved_duplicate_secondary": duplicate,
         "unresolved_duplicate_primary": duplicate_primary,
         "unclassified": unknown,
         "providers": providers,
-        "status": "unavailable" if total == 0 else ("single_source" if verified == 0 else ("mixed" if verified < total else "independently_verified")),
+        "status": status,
         "coverage_pct": round(100.0 * verified / total, 2) if total else None,
         "warning": "Only exact competition/date/home/away matches with a matching regulation-time score are independently verified. Unmatched and ambiguous records remain unverified.",
         "attribution": "Contains information from OpenLigaDB (ODbL v1.0) and, where listed, OpenFootball (public domain).",
