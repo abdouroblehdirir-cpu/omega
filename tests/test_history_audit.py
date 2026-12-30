@@ -98,6 +98,69 @@ class HistoricalCacheAuditTests(unittest.TestCase):
             self.assertEqual(report["providers"][0]["parse_errors"], [])
             self.assertEqual(path.read_text(encoding="utf-8"), json.dumps(payload))
 
+    def test_cached_openfootball_result_is_reconciled_and_non_final_rows_are_ignored(self):
+        import json
+
+        with tempfile.TemporaryDirectory() as temp:
+            primary = [{
+                "comp": "E0", "date": "2026-12-01", "home": "Arsenal",
+                "away": "Chelsea", "hg": 2, "ag": 1,
+                "_result_source": "football-data.co.uk",
+                "_result_verification": "single_source",
+            }]
+            payload = {
+                "name": "Premier League",
+                "matches": [
+                    {"date": "2026-12-01", "team1": "Arsenal", "team2": "Chelsea",
+                     "score": {"ft": [2, 1]}, "status": "played"},
+                    {"date": "2026-12-02", "team1": "Arsenal", "team2": "Chelsea",
+                     "score": {"ft": [3, 0]}, "status": "postponed"},
+                ],
+            }
+            path = Path(temp) / "openfootball_results_2026-27_eng.1.json"
+            path.write_text(json.dumps(payload), encoding="utf-8")
+
+            report = audit_secondary_provider_cache(
+                temp, primary, openligadb_seasons=[],
+                openfootball_files={"eng.1": ("E0", "UTC")},
+            )
+
+            self.assertEqual(report["secondary_results_total"], 1)
+            self.assertEqual(report["provenance"]["independently_verified"], 1)
+            self.assertEqual(report["provenance"]["single_source"], 0)
+            self.assertEqual(report["providers"][1]["files_found"], 1)
+            self.assertEqual(report["providers"][1]["secondary_results_parsed"], 1)
+            self.assertEqual(report["providers"][1]["parse_errors"], [])
+
+    def test_cached_secondary_score_disagreement_is_quarantined(self):
+        import json
+
+        with tempfile.TemporaryDirectory() as temp:
+            primary = [{
+                "comp": "E0", "date": "2026-12-01", "home": "Arsenal",
+                "away": "Chelsea", "hg": 2, "ag": 1,
+                "_result_source": "football-data.co.uk",
+                "_result_verification": "single_source",
+            }]
+            payload = {
+                "matches": [{
+                    "date": "2026-12-01", "team1": "Arsenal", "team2": "Chelsea",
+                    "score": {"ft": [0, 1]}, "status": "played",
+                }],
+            }
+            path = Path(temp) / "openfootball_results_2026-27_eng.1.json"
+            path.write_text(json.dumps(payload), encoding="utf-8")
+
+            report = audit_secondary_provider_cache(
+                temp, primary, openligadb_seasons=[],
+                openfootball_files={"eng.1": ("E0", "UTC")},
+            )
+
+            self.assertEqual(report["secondary_results_total"], 1)
+            self.assertEqual(report["provenance"]["conflicts"], 1)
+            self.assertEqual(report["provenance"]["independently_verified"], 0)
+            self.assertEqual(report["provenance"]["single_source"], 0)
+
     def test_absent_secondary_cache_is_unknown_not_zero_verified(self):
         with tempfile.TemporaryDirectory() as temp:
             report = audit_secondary_provider_cache(
