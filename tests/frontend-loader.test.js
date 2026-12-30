@@ -381,3 +381,51 @@ test("prediction odds badge and drawer disclose unverified quote timing", () => 
   assert.match(translations, /b_odds: \["Odds retrieved before kick-off", "Cotes récupérées avant le coup d’envoi"\]/);
   assert.match(translations, /b_odds_unverified: \["Odds timing unverified", "Horaire des cotes non vérifié"\]/);
 });
+
+
+const PROVENANCE_RENDERER_PATH = path.join(__dirname, "..", "assets", "js", "performance.js");
+
+function provenanceRenderer() {
+  const source = fs.readFileSync(PROVENANCE_RENDERER_PATH, "utf8");
+  const start = source.indexOf("function resultProvenanceNote");
+  const close = source.indexOf("\n  }\n", start);
+  const end = close < 0 ? -1 : close + 5;
+  assert.ok(start >= 0 && end > start, "provenance disclosure renderer must be present");
+  const calls = [];
+  const renderer = vm.runInNewContext(
+    source.slice(start, end) + "\n resultProvenanceNote",
+    {
+      O: { int: (value) => String(value) },
+      esc: (value) => value,
+      t: (key, values) => { calls.push({ key, values }); return key; },
+    }
+  );
+  return { renderer, calls };
+}
+
+test("historical provenance disclosure includes excluded, duplicate, and unclassified records", () => {
+  const { renderer, calls } = provenanceRenderer();
+  const html = renderer({
+    total: 100,
+    single_source: 70,
+    independently_verified: 20,
+    coverage_pct: 20,
+    conflicts: 4,
+    excluded_from_model_use: 80,
+    unresolved_duplicate_primary: 3,
+    unresolved_duplicate_secondary: 2,
+    unclassified: 5,
+  });
+  assert.match(html, /result_provenance_note/);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[0].values)), {
+    single: "70", verified: "20", coverage: "20", conflicts: "4",
+    excluded: "80", duplicates: "5", unclassified: "5",
+  });
+});
+
+test("historical provenance disclosure explicitly reports unavailable snapshots", () => {
+  const { renderer, calls } = provenanceRenderer();
+  const html = renderer({});
+  assert.match(html, /result_provenance_unavailable/);
+  assert.equal(calls[0].key, "result_provenance_unavailable");
+});
