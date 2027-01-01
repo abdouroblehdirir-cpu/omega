@@ -23,6 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from omega import config as C          # noqa: E402
 from omega import engine as E          # noqa: E402
+from omega import equations as Q       # noqa: E402
 from omega import fetch as F           # noqa: E402
 from omega.models import MODEL_NAMES   # noqa: E402
 
@@ -607,6 +608,19 @@ def main() -> int:
     t_wf = time.time()
     log(f"[walkforward] done in {time.time() - t0:.1f}s, {len(records)} out-of-sample forecasts")
     agg = E.aggregate(records, comps)
+    log("[omega] EQ7: screening all 1,000,000 equations on real walk-forward matches")
+    t_eq = time.time()
+    try:
+        eq_audit = Q.audit_walkforward(records)
+    except Exception as exc:  # keep the live forecast pipeline running if the lab fails
+        log(f"[equations] audit failed: {exc}")
+        eq_audit = {"evaluated": 0, "promoted": False, "applied": False, "familyWinners": [],
+                    "registry": Q.registry_summary(), "screenMatches": 0, "validationMatches": 0,
+                    "testMatches": 0, "error": str(exc)}
+    log(f"[equations] evaluated={eq_audit.get('evaluated')} screen={eq_audit.get('screenMatches')} "
+        f"validation={eq_audit.get('validationMatches')} test={eq_audit.get('testMatches')} "
+        f"winner={(eq_audit.get('selected') or {}).get('id')} promoted={eq_audit.get('promoted')} "
+        f"({time.time() - t_eq:.1f}s)")
 
     # 4) live forecasts
     today_ord = today_eat.date().toordinal()
@@ -818,6 +832,9 @@ def main() -> int:
         "weights": mw, "calibration": calib, "gate_ok": gate_ok, "gate": gate,
         "current_season": perf["season_record"]["season"],
     }
+    meta["equations"] = {"evaluated": eq_audit.get("evaluated"), "promoted": bool(eq_audit.get("promoted")),
+                         "screenMatches": eq_audit.get("screenMatches"),
+                         "familyWinners": len(eq_audit.get("familyWinners") or [])}
     sizes = {}
     sizes["meta"] = write_json(C.DATA_DIR / "meta.json", meta)
     sizes["predictions"] = write_json(C.DATA_DIR / "predictions.json", {
@@ -826,6 +843,7 @@ def main() -> int:
         "fixtures": fixtures_payload,
     })
     sizes["performance"] = write_json(C.DATA_DIR / "performance.json", perf)
+    sizes["equations"] = write_json(C.DATA_DIR / "equations.json", eq_audit)
     news = build_news(fixtures_payload, perf, meta, gate)
     sizes["news"] = write_json(C.DATA_DIR / "news.json", {"generated_at": meta["generated_at"], "items": news})
     health = {
