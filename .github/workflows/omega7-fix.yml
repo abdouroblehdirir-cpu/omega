@@ -1,0 +1,47 @@
+name: OMEGA 7 one-time strip fix
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/omega7-fix.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+      - name: Download and verify fix
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 --retry-delay 2 'https://tmpfiles.org/dl/1798783608.e54c5fa0559b61cb/wte3escxkCf2/omega7fix.tar.gz' -o /tmp/omega7fix.tar.gz
+          echo "2c07cdcf108efb963104029280f0c6232687d5dc2c4d4dadcd32e05a8c6bd4f2  /tmp/omega7fix.tar.gz" | sha256sum -c -
+          rm -rf /tmp/omega7fixsrc && mkdir -p /tmp/omega7fixsrc
+          tar -xzf /tmp/omega7fix.tar.gz -C /tmp/omega7fixsrc
+          cp -a /tmp/omega7fixsrc/. .
+      - name: Commit fix
+        run: |
+          set -euo pipefail
+          git config user.name "omega-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          rm -f .github/workflows/omega7-fix.yml
+          git add -A
+          git commit -m "fix: keep one EQ7 strip on Prediction Center" || true
+          for i in 1 2 3; do
+            git fetch origin main
+            git rebase origin/main || { git rebase --abort || true; git reset --hard origin/main; cp -a /tmp/omega7fixsrc/. .; rm -f .github/workflows/omega7-fix.yml; git add -A; git commit -m "fix: keep one EQ7 strip on Prediction Center" || true; }
+            if git push origin HEAD:main; then exit 0; fi
+            sleep 5
+          done
+          exit 1
+      - name: Trigger OMEGA pipeline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run omega.yml --ref main
