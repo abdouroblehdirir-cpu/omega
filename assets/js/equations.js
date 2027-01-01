@@ -172,7 +172,7 @@
   }
   function predHtml() {
     const t = tt(), x = audit || {};
-    return '<section class="section eq7-strip"><div class="eq7-home-inner"><div><span class="kicker">' + esc(t.kicker) + '</span><b>' + Number(x.evaluated || 0).toLocaleString() + ' ' + esc(t.evaluated.toLowerCase()) + '</b></div><a class="btn" href="performance.html#eq7-lab">' + esc(t.openLab) + ' <span aria-hidden="true">→</span></a></div></section>';
+    return '<section class="section eq7-strip" id="eq7-strip"><div class="eq7-home-inner"><div><span class="kicker">' + esc(t.kicker) + '</span><b>' + Number(x.evaluated || 0).toLocaleString() + ' ' + esc(t.evaluated.toLowerCase()) + '</b></div><a class="btn" href="performance.html#eq7-lab">' + esc(t.openLab) + ' <span aria-hidden="true">→</span></a></div></section>';
   }
   function runLookup() {
     const box = document.getElementById("eq7-result"); if (!box) return;
