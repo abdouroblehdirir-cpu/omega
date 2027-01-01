@@ -1,0 +1,66 @@
+name: OMEGA 7 one-time source install
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/omega7-install.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+
+      - name: Download and verify OMEGA 7 source
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 --retry-delay 2 'https://tmpfiles.org/dl/1798781950.693363850ff98136/w0eReucGf2eY/omega7.tar.gz' -o /tmp/omega7.tar.gz
+          echo "e4b8f9330bca16a940790e7dccdc6dc4868f7d0ac2e9f009a95ca2d71edd6797  /tmp/omega7.tar.gz" | sha256sum -c -
+          rm -rf /tmp/omega7src && mkdir -p /tmp/omega7src
+          tar -xzf /tmp/omega7.tar.gz -C /tmp/omega7src
+          cp -a /tmp/omega7src/. .
+
+      - name: Commit source upgrade
+        run: |
+          set -euo pipefail
+          git config user.name "omega-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          rm -f .github/workflows/omega7-install.yml
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No source change."
+          else
+            git commit -m "feat: add OMEGA 7 EQ7 1,000,000-equation lab and visual layer"
+            for i in 1 2 3; do
+              git fetch origin main
+              if ! git rebase origin/main; then
+                git rebase --abort || true
+                git reset --hard origin/main
+                cp -a /tmp/omega7src/. .
+                rm -f .github/workflows/omega7-install.yml
+                git add -A
+                git commit -m "feat: add OMEGA 7 EQ7 1,000,000-equation lab and visual layer" || true
+              fi
+              if git push origin HEAD:main; then
+                echo "Pushed source upgrade."
+                exit 0
+              fi
+              sleep 5
+            done
+            echo "Could not push source upgrade"
+            exit 1
+          fi
+
+      - name: Trigger OMEGA pipeline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run omega.yml --ref main
